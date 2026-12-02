@@ -54,7 +54,7 @@ test('conversões e backups usam a raiz técnica sem criar outro Sistema',async 
  assert.ok(writes.every(item=>item.parents[0]===technical));
 });
 
-test('destino técnico público ou dentro da raiz acadêmica é recusado antes de gravar',async t=>{
+test('destino técnico público ou sem acesso limitado na raiz do Portal é recusado antes de gravar',async t=>{
  configured(t);let writes=0;
  const mock=t.mock.method(globalThis,'fetch',async(input:unknown,init?:RequestInit)=>{
   if(init?.method==='POST')writes++;
@@ -65,7 +65,7 @@ test('destino técnico público ou dentro da raiz acadêmica é recusado antes d
  await assert.rejects(resolvePortalTechnicalRoot('test-token',academic),/compartilhada/);
  mock.mock.restore();
  t.mock.method(globalThis,'fetch',async()=>reply({id:technical,mimeType:'application/vnd.google-apps.folder',parents:[academic],capabilities:{canAddChildren:true}}));
- await assert.rejects(resolvePortalTechnicalRoot('test-token',academic),/fora da raiz/);
+ await assert.rejects(resolvePortalTechnicalRoot('test-token',academic),/ative o acesso limitado/i);
  assert.equal(writes,0);
 });
 
@@ -75,4 +75,29 @@ test('produção sem destino técnico configurado falha sem recriar pastas acad�
  t.after(()=>{if(previous===undefined)delete process.env.PORTAL_DRIVE_TECHNICAL_FOLDER_ID;else process.env.PORTAL_DRIVE_TECHNICAL_FOLDER_ID=previous;if(previousMode===undefined)delete process.env.NODE_ENV;else process.env.NODE_ENV=previousMode;});
  t.mock.method(globalThis,'fetch',async()=>{throw new Error('Não deve chamar o provedor.');});
  await assert.rejects(resolvePortalTechnicalRoot('test-token',academic),/PORTAL_DRIVE_TECHNICAL_FOLDER_ID/);
+});
+
+test('aceita suporte técnico como filho direto do Portal com acesso ao conteúdo só do proprietário',async t=>{
+ configured(t);
+ const folder='application/vnd.google-apps.folder';
+ const owner={type:'user',role:'owner'};
+ const metadataOnly={type:'user',role:'reader',view:'metadata'};
+ let permissions:Array<{type:string;role:string;view?:string}>=[owner,metadataOnly];
+ const mock=t.mock.method(globalThis,'fetch',async(input:unknown)=>{
+  const url=new URL(String(input));
+  if(url.pathname.endsWith('/permissions'))return reply({permissions});
+  if(url.pathname.endsWith('/files/'+technical)){
+   assert.match(url.searchParams.get('fields')||'',/inheritedPermissionsDisabled/);
+   return reply({id:technical,mimeType:folder,parents:[academic],inheritedPermissionsDisabled:true,capabilities:{canAddChildren:true}});
+  }
+  throw new Error('A pasta técnica já é filha direta da raiz.');
+ });
+ assert.equal(await resolvePortalTechnicalRoot('test-token',academic),technical);
+ assert.equal(mock.mock.callCount(),2);
+ permissions=[owner,{type:'user',role:'reader'}];
+ await assert.rejects(resolvePortalTechnicalRoot('test-token',academic),/somente à conta proprietária/);
+ permissions=[owner,{type:'group',role:'reader',view:'metadata'}];
+ await assert.rejects(resolvePortalTechnicalRoot('test-token',academic),/somente à conta proprietária/);
+ permissions=[];
+ await assert.rejects(resolvePortalTechnicalRoot('test-token',academic),/somente à conta proprietária/);
 });
