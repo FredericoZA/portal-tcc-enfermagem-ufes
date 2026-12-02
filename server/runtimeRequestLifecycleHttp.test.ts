@@ -99,6 +99,7 @@ globalThis.fetch=async(input,init={})=>{
    return Response.json(secrets.has(provider)?[structuredClone(secrets.get(provider))]:[]);
   }
   if(url.pathname.endsWith('/rpc/portal_read_runtime_projection_v1')){
+   emit({kind:'lite-read'});
    if(denyRevision)return Response.json({}, {status:403});
    const {auditLogs,...lite}=structuredClone(payload);
    return Response.json([{revision,fingerprint:'1'.repeat(64),payload:lite}]);
@@ -214,6 +215,7 @@ test('HTTP: desconexão durante envio mantém exclusão até Gmail e commit, sem
     assert.deepEqual((await signedIn.json()).globalRoles,['COMMISSION_PRESIDENT']);
     assert.match(signedIn.headers.get('set-cookie')||'',/portal_tcc_session=/);
     assert.equal(events.filter(event=>event.kind==='hydrate').length,before,'Confirmar o código não hidrata o runtime compartilhado.');
+    assert.equal(events.filter(event=>event.kind==='lite-read').length,0,'Revisão confirmada reaproveita o snapshot já em memória.');
     first.destroy();
     let readFinished=false,retryFinished=false;
     const read=fetch(base+'/api/admin/email-deliveries',{headers}).then(async response=>{readFinished=true;assert.equal(response.status,200);return response.json();});
