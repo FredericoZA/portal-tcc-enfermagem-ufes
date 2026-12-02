@@ -123,7 +123,7 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
   onUpdateFormat,
   isModal = true
 }) => {
-  const { isAuthenticated, userEmail, isMasterAdmin, isCommissionPresident, memberships, settings } = useAuth();
+  const { isAuthenticated, userEmail, isMasterAdmin, isCommissionPresident, memberships, settings, accountView } = useAuth();
   const installationProfile = resolveInstallationProfile(settings);
   const automaticAsten = settings?.automaticAstenEnabled === true;
   const [recoveryVersion,setRecoveryVersion]=useState(0);
@@ -566,8 +566,8 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
   const isEvaluationSubmitted = Boolean(process.avaliacao?.submittedAt) || process.avaliacao?.status === 'CONCLUIDO' || process.avaliacao?.notaFinal !== undefined;
   const isAcervoSubmitted = Boolean(process.acervo?.submittedAt);
   const hasReservationReceipt = Boolean(process.defesa.departmentResponse || process.defesa.reservationHistory?.some(item=>item.departmentResponse||item.localConfirmedAt) || (process.defesa as { hasReservationReceipt?: boolean }).hasReservationReceipt);
-  const canSubmitAcervo = isAuthenticated && isStudent;
-  const canChangePublication=isAuthenticated&&(isMasterAdmin||(!process.legacyRecord&&isStudent))&&(process.legacyRecord||process.status==='CONCLUIDO');
+  const canSubmitAcervo = isAuthenticated && isStudent && !accountView;
+  const canChangePublication=isAuthenticated&&!accountView&&(isMasterAdmin||(!process.legacyRecord&&isStudent))&&(process.legacyRecord||process.status==='CONCLUIDO');
   const deliveryBlocker = finalDeliveryBlocker(process, ataIsArchived);
   const acervoFieldsLocked = publicationEditing ? (!canChangePublication||publicationBusy||isSubmittingAcervo||Boolean(acervoUploading)) : !canSubmitAcervo || isAcervoSubmitted || Boolean(deliveryBlocker) || isSubmittingAcervo || Boolean(acervoUploading);
   const openPublicationEditing=async()=>{

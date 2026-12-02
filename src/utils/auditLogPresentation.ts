@@ -108,7 +108,7 @@ const fields: Record<string, string> = {
   allowPublicFullText: 'Publicação do TCC autorizada', allowPublicExtendedAbstract: 'Publicação do resumo expandido autorizada',
   updatedBy: 'Alterado por', createdBy: 'Criado por', courseName: 'Nome do curso', institutionalName: 'Nome da instituição',
   portalName: 'Nome do Portal', masterEmail: 'E-mail do Master', commissionPresidentEmail: 'E-mail da presidência',
-  viewedAccountEmail: 'Conta consultada', commissionPresidentName: 'Nome da presidência', contactEmail: 'E-mail de contato', title: 'Título', description: 'Descrição',
+  viewedAccountEmail: 'Perfil selecionado', commissionPresidentName: 'Nome da presidência', contactEmail: 'E-mail de contato', title: 'Título', description: 'Descrição',
   headerLogo: 'Imagem do cabeçalho', logoUrl: 'Imagem do cabeçalho', imageUrl: 'Imagem', image: 'Imagem', headerImage: 'Imagem do cabeçalho',
   body: 'Texto do modelo', name: 'Nome', text: 'Texto', enabled: 'Disponível', format: 'Formato', imageMimeType: 'Formato da imagem',
   checked: 'Itens verificados', failed: 'Pendências', cleanupStatus: 'Situação da limpeza', cleanupPending: 'Limpeza pendente', deleteFiles: 'Limpeza de arquivos solicitada',

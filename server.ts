@@ -109,6 +109,7 @@ import {applyStudioImage} from './server/studioImages';
 import {withEmailImages} from './server/workflow/emailImages';
 import {consolidateProcessForms} from './src/utils/processFormConsolidation';
 import {evaluationPreviewToken,readEvaluationPreview} from './server/security/evaluationPreview';
+import {isAccountViewProcessOperation} from './src/utils/accountViewOperations';
 import {bindReservationContact,reservationDepartmentEnabled} from './src/utils/reservationContact';
 import {canRecoverRepositorySignature,repositorySignatureEvent,safeRepositorySignatureError} from './server/workflow/automaticRepositorySignatureRecovery';
 import {reservationDepartmentEmail,reservationCopies,reservationReceiptRecipients} from './server/workflow/reservationEmail';
@@ -1076,8 +1077,14 @@ function escapeHtml(v:string){return v.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'
 function documentPreviewSummary(type:'CONVITE'|'ATA'|'TERMO'|'DECLARACAO',p:ProcessData):string{return `${type} • ${p.protocolo} • ${formatStudentsString(p.aluno1,p.aluno2)} • ${p.titulo}. A aparência final é preservada a partir do modelo ativo no Google Drive do Master.`;}
 function publicPortalBaseUrl():string{const explicit=String(process.env.PORTAL_PUBLIC_URL||process.env.APP_URL||'').trim();if(explicit)return explicit.replace(/\/$/,'');const vercel=String(process.env.VERCEL_PROJECT_PRODUCTION_URL||'').trim();return vercel?`https://${vercel.replace(/^https?:\/\//,'').replace(/\/$/,'')}`:'';}
 function buildDocumentVerificationCode(p:ProcessData,type:'ATA'|'TERMO'|'DECLARACAO',documentVersion=1):string{const secret=String(process.env.PORTAL_VERIFICATION_SECRET||process.env.PORTAL_SESSION_SECRET||(productionRuntime?'':'portal-tcc-development-verification-secret')).trim();return documentVerificationCode({secret,installationId:resolveInstallationProfile(currentSettings).installationId,processId:p.id,documentType:type,dataRevision:p.dataRevision,documentVersion});}
-function evaluationPreviewBinding(p:ProcessData,actor:string,evaluation:ReturnType<typeof acceptEvaluation>,provider:string){return {processId:p.id,dataRevision:p.dataRevision,schemaRevision:currentSettings.integrationStudio?.revision||0,modelFingerprint:ataModelFingerprint(currentSettings.documentModels?.ATA),actor:normalizeEmail(actor),provider,ataSignerPolicy:'BOARD_AUTHORS_V1',signaturePolicyDigest:captureSignaturePolicySnapshot({...p,avaliacao:{...p.avaliacao,...evaluation}},'ATA',currentSettings).digest,coadvisorPresent:evaluation.coadvisorPresent,result: evaluation.resultadoCode,answers:evaluation.answers,parecer:evaluation.parecer,documentText:evaluation.documentText};}
+function evaluationPreviewBinding(p:ProcessData,actor:string,evaluation:ReturnType<typeof acceptEvaluation>,provider:string,operator=actor){return {processId:p.id,dataRevision:p.dataRevision,schemaRevision:currentSettings.integrationStudio?.revision||0,modelFingerprint:ataModelFingerprint(currentSettings.documentModels?.ATA),actor:normalizeEmail(actor),provider,ataSignerPolicy:'BOARD_AUTHORS_V1',signaturePolicyDigest:captureSignaturePolicySnapshot({...p,avaliacao:{...p.avaliacao,...evaluation}},'ATA',currentSettings).digest,coadvisorPresent:evaluation.coadvisorPresent,result: evaluation.resultadoCode,answers:evaluation.answers,parecer:evaluation.parecer,documentText:evaluation.documentText,...(operator!==actor?{operator:normalizeEmail(operator)}:{})};}
 function evaluationPreviewSecret(){return String(process.env.PORTAL_SESSION_SECRET||(productionRuntime?'':'local-evaluation-preview-secret'));}
+function processOperator(res:express.Response,email:string,roles:AuditLog['actorRoles']=[]){
+  const masterEmail=res.locals.accountView?.masterEmail as string|undefined;
+  return masterEmail
+    ?{email:masterEmail,roles:['MASTER_ADMIN'] as AuditLog['actorRoles'],context:{viewedAccountEmail:email}}
+    :{email,roles,context:{}};
+}
 function buildOfficialTemplateReplacements(p:ProcessData,verificationCode?:string,extraVariables?:Record<string,unknown>,documentType?:string):Record<string,string>{
   const students=authorNames(p);const banca=(p.banca||[]).map(item=>`${academicName(item)}${item.instituicao?` (${item.instituicao})`:''}`).join(', ');const date=p.defesa?.startAt?formatDateExtensoWithWeekday(p.defesa.startAt):'';const time=p.defesa?.startAt?formatTime24h(p.defesa.startAt):'';const dateTime=[date,time&&`às ${time}`].filter(Boolean).join(' ');const local=p.defesa?.local||'';const result=p.avaliacao?.resultadoLabel||p.avaliacao?.resultadoCode||'';const replacements:Record<string,string>={
     CAMPO_01:students,CAMPO_02:p.titulo,CAMPO_03:p.orientador.nome,CAMPO_04:dateTime,CAMPO_06:banca,CAMPO_07_LOCAL:local,CAMPO_09:result,CAMPO_10:'',CAMPO_11:p.avaliacao?.parecer||'',CAMPO_12:p.protocolo,CAMPO_13:p.driveFolderUrl||'',CAMPO_COORIENTADOR:p.coorientador?.nome||'',
@@ -2855,6 +2862,7 @@ export async function createPortalApp() {
     /^\/repository\/document-availability$/,
     /^\/registration\/(?:bootstrap|draft)$/,
     /^\/forms\/registration-(?:schema|suggestions)$/,
+    /^\/files\/previews\/[^/]+$/,
   ];
   app.use('/api', (req, res, next) => {
     // Logout always revokes the actual authenticated session.
@@ -2867,12 +2875,13 @@ export async function createPortalApp() {
       if (req.method === 'GET' && req.path === '/me') writeAccountViewCookie(res, actor, null);
       return res.status(403).json({ error: 'A conta selecionada não está mais disponível para consulta.', code: 'ACCOUNT_VIEW_EXPIRED' });
     }
-    if (req.method !== 'GET' || !accountViewReadPaths.some(path => path.test(req.path))) {
-      return res.status(403).json({ error: 'A visão de outra conta é somente para consulta.', code: 'ACCOUNT_VIEW_READ_ONLY' });
+    const canRead=req.method==='GET'&&accountViewReadPaths.some(path=>path.test(req.path));
+    if (!canRead&&!isAccountViewProcessOperation(req.method,req.path)) {
+      return res.status(403).json({ error: 'Esta ação exige a sessão do titular ou a visão Master, conforme a permissão da operação.', code: 'ACCOUNT_VIEW_READ_ONLY' });
     }
     res.locals.viewingAccount = target.email;
     res.locals.accountView = { targetName: target.name, masterEmail: actor.email };
-    const effective = { ...actor, email: target.email, uid: `account-view:${target.email}`, authTime: 0 };
+    const effective = { ...actor, email: target.email, uid: `account-view:${actor.uid}:${target.email}`, authTime: 0 };
     (req as express.Request & { portalIdentity: typeof effective }).portalIdentity = effective;
     next();
   });
@@ -5225,9 +5234,10 @@ export async function createPortalApp() {
     if (!dataReview && !scheduleChanged && Object.keys(acceptedUpdates).every(key => isDeepStrictEqual(
       existing[key as keyof ProcessData], updated[key as keyof ProcessData],
     ))) return res.json(existing);
+    const operator=processOperator(res,actorEmail,[...globalRoles,...activeRoles]);
     const reservationRestarted = !dataReview && (scheduleChanged || revalidateInvitation) &&
       canRestartReservation(existing) && !hasIssuedSignature;
-    if(reservationRestarted)updated=restartReservation(existing,updated,actorEmail,updated.updatedAt);
+    if(reservationRestarted)updated=restartReservation(existing,updated,operator.email,updated.updatedAt);
     const renamedFolder=updated.protocolo!==existing.protocolo&&Boolean(existing.driveFolderId);
     if(renamedFolder)await renamePortalProcessFolder({accessToken:await getGoogleWorkspaceAccessToken(),fileId:existing.driveFolderId!,previousProtocol:existing.protocolo,protocol:updated.protocolo,rootFolderId:currentSettings.driveRootFolderId||'',processId:existing.id,studentNames:[updated.aluno1.nome,updated.aluno2?.nome].filter(Boolean) as string[]});
     const reviewRollback=dataReview?{memberships:structuredClone(membershipsStore),access:structuredClone(authorizedStudentsStore),jobs:structuredClone(signatureJobsStore),auditLength:auditLogsStore.length}:undefined;
@@ -5235,7 +5245,7 @@ export async function createPortalApp() {
       status:'PENDING',revision:updated.dataRevision,updatedAt:updated.updatedAt,fileId:existing.driveDataSync?.fileId,
     };
     processesStore[procIndex] = updated;
-    synchronizeProcessParticipants(updated,actorEmail);
+    synchronizeProcessParticipants(updated,operator.email);
 
     if(overriddenConflicts.length)auditLogsStore.push({id:`log-${randomBytes(12).toString('hex')}-conflict`,processId:updated.id,actorEmail,actorRoles:globalRoles,action:'SOBRESCRITA_CONFLITO_DEFESA',entityType:'defense_schedule',entityId:updated.id,after:{reason:conflictOverrideReason,conflicts:overriddenConflicts},timestamp:updated.updatedAt});
 
@@ -5243,18 +5253,18 @@ export async function createPortalApp() {
     auditLogsStore.push({
       id: `log-${Date.now()}`,
       processId: existing.id,
-      actorEmail,
-      actorRoles: [...globalRoles,...activeRoles],
+      actorEmail:operator.email,
+      actorRoles:operator.roles,
       action: dataReview?'REVISAO_DADOS_PARA_ATA':'EDICAO_DADOS_PROCESSO',
       entityType: 'processo',
       entityId: existing.id,
       before:reviewedDelta?reviewedDelta.previous:before,
-      after:dataReview?{confirmed:true,sourceDataRevision:existing.dataRevision,dataRevision:updated.dataRevision,fields:reviewedDelta!.fields,changes:reviewedDelta!.changes}:updated,
+      after:{...(dataReview?{confirmed:true,sourceDataRevision:existing.dataRevision,dataRevision:updated.dataRevision,fields:reviewedDelta!.fields,changes:reviewedDelta!.changes}:updated),...operator.context},
       timestamp: new Date().toISOString()
     });
 
     signatureJobsStore.forEach(job=>{if(job.processId===existing.id&&['WAITING_INTEGRATION','QUEUED','READY_FOR_REVIEW','APPROVED'].includes(job.status)){job.status='CANCELED';job.lastError='Item invalidado porque os dados do TCC foram alterados.';job.updatedAt=new Date().toISOString();}});
-    if(reservationRestarted)auditLogsStore.push({id:`log-${Date.now()}-reservation-restart`,processId:updated.id,actorEmail,actorRoles:[...globalRoles,...activeRoles],action:'REINICIO_SOLICITACAO_RESERVA',entityType:'processo',entityId:updated.id,before:{defesa:before.defesa},after:{defesa:updated.defesa},timestamp:updated.updatedAt});
+    if(reservationRestarted)auditLogsStore.push({id:`log-${Date.now()}-reservation-restart`,processId:updated.id,actorEmail:operator.email,actorRoles:operator.roles,action:'REINICIO_SOLICITACAO_RESERVA',entityType:'processo',entityId:updated.id,before:{defesa:before.defesa},after:{defesa:updated.defesa,...operator.context},timestamp:updated.updatedAt});
     try{await persistPortalStateDurably();}catch(error){
       // A failed CAS may already have loaded the canonical remote state. Do not
       // replace that recovery with the stale pre-review process and permissions.
@@ -5271,7 +5281,7 @@ export async function createPortalApp() {
       const savedRevision=updated.dataRevision,savedReservation=updated.defesa.reservationRevision;
       afterReservationChangeResponse(req,res,async()=>{
         if(!processesStore.includes(updated)||updated.dataRevision!==savedRevision||updated.defesa.reservationRevision!==savedReservation)return;
-        await executeConfiguredWorkflowEvent(updated,RESERVATION_RESCHEDULED,actorEmail);
+        await executeConfiguredWorkflowEvent(updated,RESERVATION_RESCHEDULED,operator.email);
         await persistPortalStateDurably();
       },{retain:beginRuntimeRequestTask,waitUntil:process.env.VERCEL?waitUntil:undefined,
         onError:()=>{console.error('[Reserva] Alteração salva; comunicação automática permanece pendente.');}});
@@ -5525,7 +5535,7 @@ export async function createPortalApp() {
     const previous=evaluationDraftsStore.get(process.id);
     const modelFingerprint=ataModelFingerprint(currentSettings.documentModels?.ATA);
     if(documentText!==undefined&&modelFingerprint&&req.body?.expectedModelFingerprint!==modelFingerprint)return res.status(409).json({error:'O modelo da ata mudou. Atualize a página para recuperar o modelo padrão.',code:'ATA_MODEL_CHANGED'});
-    const draft:EvaluationAutosaveDraft={modelFingerprint,documentText,processId:process.id,dataRevision:process.dataRevision,answers,savedAt:new Date().toISOString(),savedBy:email};
+    const draft:EvaluationAutosaveDraft={modelFingerprint,documentText,processId:process.id,dataRevision:process.dataRevision,answers,savedAt:new Date().toISOString(),savedBy:processOperator(res,email).email};
     evaluationDraftsStore.set(process.id,draft);
     try{await persistPortalStateDurably();}catch{
       if(previous)evaluationDraftsStore.set(process.id,previous);else evaluationDraftsStore.delete(process.id);
@@ -5546,10 +5556,11 @@ export async function createPortalApp() {
     try{
       const provider=req.body?.signatureProvider||'ASTEN';if(!['ASTEN','GOV_BR'].includes(provider))return res.status(400).json({error:'Provedor inválido.'});
       if(req.body?.documentText!==undefined&&ataModelFingerprint(currentSettings.documentModels?.ATA)&&req.body?.expectedModelFingerprint!==ataModelFingerprint(currentSettings.documentModels?.ATA))return res.status(409).json({error:'O modelo da ata mudou. Atualize a página antes de usar um texto revisado.',code:'ATA_MODEL_CHANGED'});
-      const evaluation=acceptEvaluation(p,{...req.body,dataConfirmed:true},currentSettings,actor,new Date(),{previewOnly:true});
-      const binding=evaluationPreviewBinding(p,actor,evaluation,provider);
+      const operator=processOperator(res,actor);
+      const evaluation=acceptEvaluation(p,{...req.body,dataConfirmed:true},currentSettings,operator.email,new Date(),{previewOnly:true});
+      const binding=evaluationPreviewBinding(p,actor,evaluation,provider,operator.email);
       const candidate={...p,avaliacao:{...p.avaliacao,...evaluation}};
-      const variables=buildProcessVariables({process:candidate,eventCode:'EVALUATION_PREVIEW',actorEmail:actor,actorRoles:getActiveProcessRoles(actor,p.id)});variables.DEFESA_DATA_HORA=p.defesa.startAt;
+      const variables=buildProcessVariables({process:candidate,eventCode:'EVALUATION_PREVIEW',actorEmail:operator.email,actorRoles:getActiveProcessRoles(actor,p.id)});variables.DEFESA_DATA_HORA=p.defesa.startAt;
       let documentText='';
       let rendered:Awaited<ReturnType<typeof renderGoogleDriveTemplateToPdf>>|undefined;
       const version=1+Math.max(0,...signatureJobsStore.filter(job=>job.processId===p.id&&job.documentType==='ATA').map(job=>job.documentVersion));
@@ -5559,7 +5570,7 @@ export async function createPortalApp() {
         ?await createDrivePreviewTransfer({rootFolderId:currentSettings.driveRootFolderId||'',bytes:pdf,fileName:'PREVIA_ATA.pdf',mimeType:'application/pdf',processId:p.id,requesterBinding:sessionUploadBinding(getPortalIdentity(req)!),expiresInSeconds:600}):null;
       if(!download&&pdf.length>2*1024*1024)throw new Error('O transporte privado é necessário para esta prévia.');
       const live=processesStore.find(item=>item.id===p.id);
-      if(!live||JSON.stringify(binding)!==JSON.stringify(evaluationPreviewBinding(live,actor,evaluation,provider)))return res.status(409).json({error:'Os dados ou o modelo mudaram durante a prévia. Visualize a Ata novamente.'});
+      if(!live||JSON.stringify(binding)!==JSON.stringify(evaluationPreviewBinding(live,actor,evaluation,provider,operator.email)))return res.status(409).json({error:'Os dados ou o modelo mudaram durante a prévia. Visualize a Ata novamente.'});
       const source=rendered?.previewFileId?{fileId:rendered.previewFileId,version,verificationCode}:undefined;
       const token=evaluationPreviewToken(evaluationPreviewSecret(),binding,Date.now()+30*60_000,source);
       res.setHeader('Cache-Control','private, no-store');return res.json({previewToken:token,documentText:documentText||evaluation.documentText,documentLayout:rendered?.documentLayout,downloadUrl:download?.url,contentBase64:download?undefined:pdf.toString('base64')});
@@ -5579,6 +5590,7 @@ export async function createPortalApp() {
     if(!canAccessProcess(actorEmail,proc.id))return res.status(404).json({error:'Processo não encontrado.'});
     const activeRoles=getActiveProcessRoles(actorEmail,proc.id);
     if(!activeRoles.includes('ADVISOR'))return res.status(403).json({error:'Somente o orientador responsável pode registrar o conceito e a ata.'});
+    const operator=processOperator(res,actorEmail,[...getUserRolesForEmail(actorEmail).globalRoles,...activeRoles]);
     const input=req.body||{};
     const submissionSha256=typeof input.previewToken==='string'
       ?createHash('sha256').update(JSON.stringify([
@@ -5586,7 +5598,7 @@ export async function createPortalApp() {
         input.expectedModelFingerprint,input.resultadoCode,input.parecer,input.answers,input.documentText,input.correctedDocumentText,
       ])).digest('hex'):undefined;
     if(proc.avaliacao.status==='CONCLUIDO'&&submissionSha256&&proc.avaliacao.submissionSha256===submissionSha256
-      &&normalizeEmail(proc.avaliacao.submittedBy||'')===normalizeEmail(actorEmail)){
+      &&normalizeEmail(proc.avaliacao.submittedBy||'')===normalizeEmail(operator.email)){
       return res.json({...proc,documents:processDocumentsFor(proc,actorEmail)});
     }
     if(proc.avaliacao.status==='CONCLUIDO'||signatureJobsStore.some(job=>job.processId===proc.id&&job.documentType==='ATA'&&job.sourceDataRevision===proc.dataRevision&&job.status!=='CANCELED'))return res.status(409).json({error:'Conceito e ata já registrados. Somente uma reabertura formal pode criar nova versão.',code:'EVALUATION_ALREADY_SUBMITTED'});
@@ -5595,19 +5607,19 @@ export async function createPortalApp() {
     if(!['ASTEN','GOV_BR'].includes(signatureProvider))return res.status(400).json({error:'Provedor de assinatura inválido.'});
     if(req.body?.documentText!==undefined&&ataModelFingerprint(currentSettings.documentModels?.ATA)&&req.body?.expectedModelFingerprint!==ataModelFingerprint(currentSettings.documentModels?.ATA))return res.status(409).json({error:'O modelo da ata mudou. Atualize a página antes de usar um texto revisado.',code:'ATA_MODEL_CHANGED'});
     let evaluation: ReturnType<typeof acceptEvaluation>;
-    try { evaluation = acceptEvaluation(proc, req.body, currentSettings, actorEmail); }
+    try { evaluation = acceptEvaluation(proc, req.body, currentSettings, operator.email); }
     catch (error) {
       if (error instanceof EvaluationError) return res.status(error.status).json({ error: error.message, code: error.code });
       throw error;
     }
     let binding:ReturnType<typeof evaluationPreviewBinding>;
-    try{binding=evaluationPreviewBinding(proc,actorEmail,evaluation,signatureProvider);}catch(error){return res.status(409).json({error:error instanceof Error?error.message:'Confira os signatários da ata.',code:'SIGNATURE_POLICY_INVALID'});}
+    try{binding=evaluationPreviewBinding(proc,actorEmail,evaluation,signatureProvider,operator.email);}catch(error){return res.status(409).json({error:error instanceof Error?error.message:'Confira os signatários da ata.',code:'SIGNATURE_POLICY_INVALID'});}
     const reviewed=readEvaluationPreview(req.body?.previewToken,evaluationPreviewSecret(),binding);
     if(!reviewed||(!reviewed.source&&!localDocumentModelsEnabled()))return res.status(409).json({error:'Visualize a ata atualizada antes de confirmar o registro.',code:'ATA_PREVIEW_REQUIRED'});
     const missing=missingDocumentModels(['ATA']);if(missing.length)return res.status(409).json({error:'O Master precisa cadastrar o modelo da ata antes do registro.',code:'DOCUMENT_MODEL_REQUIRED',missingModels:missing});
     const correction=req.body?.correctedDocumentText;
     if(correction!==undefined){
-      try{evaluation=acceptEvaluation(proc,{...req.body,documentText:correction},currentSettings,actorEmail);}
+      try{evaluation=acceptEvaluation(proc,{...req.body,documentText:correction},currentSettings,operator.email);}
       catch(error){if(error instanceof EvaluationError)return res.status(error.status).json({error:error.message,code:error.code});throw error;}
     }
     if(evaluationSaveInFlight.has(proc.id))return res.status(409).json({error:'A ata já está sendo salva. Aguarde a confirmação.'});
@@ -5626,7 +5638,7 @@ export async function createPortalApp() {
           ...evaluation,
           submissionSha256,
           documentRevision: proc.dataRevision + 1,
-          submittedBy: actorEmail,
+          submittedBy: operator.email,
           submittedAt: nowISO,
           updatedAt: nowISO
         },
@@ -5652,7 +5664,7 @@ export async function createPortalApp() {
             verificationCode:reviewed.source.verificationCode,text:correction===undefined?undefined:evaluation.documentText,
           });
           const live=processesStore[procIndex];
-          if(live!==proc||JSON.stringify(binding)!==JSON.stringify(evaluationPreviewBinding(live,actorEmail,acceptEvaluation(proc,req.body,currentSettings,actorEmail),signatureProvider))||!getActiveProcessRoles(actorEmail,proc.id).includes('ADVISOR')){
+          if(live!==proc||JSON.stringify(binding)!==JSON.stringify(evaluationPreviewBinding(live,actorEmail,acceptEvaluation(proc,req.body,currentSettings,operator.email),signatureProvider,operator.email))||!getActiveProcessRoles(actorEmail,proc.id).includes('ADVISOR')){
             await discardAtaCopy(accessToken,savedFileId);
             return res.status(409).json({error:'Os dados ou o acesso mudaram durante a correção. Confira a ata atualizada.'});
           }
@@ -5672,13 +5684,13 @@ export async function createPortalApp() {
       auditLogsStore.push({
         id: `log-${Date.now()}`,
         processId: proc.id,
-        actorEmail,
-        actorRoles: [...getUserRolesForEmail(actorEmail).globalRoles, ...activeRoles],
+        actorEmail:operator.email,
+        actorRoles:operator.roles,
         action: 'CONCLUSAO_AVALIACAO',
         entityType: 'avaliacao',
         entityId: proc.id,
         before,
-        after: updated.avaliacao,
+        after: {...updated.avaliacao,...operator.context},
         timestamp: nowISO
       });
 
@@ -5698,8 +5710,8 @@ export async function createPortalApp() {
         const followup=new Promise<void>(resolve=>setImmediate(resolve)).then(async()=>{
           if(!processesStore.includes(updated))return;
           try{
-            const run=await executeConfiguredWorkflowEvent(updated,'EVALUATION_SUBMITTED',actorEmail);
-            if(!run||run.status==='COMPLETED')await executeAutomaticAsten(updated,'ATA',actorEmail);
+            const run=await executeConfiguredWorkflowEvent(updated,'EVALUATION_SUBMITTED',operator.email);
+            if(!run||run.status==='COMPLETED')await executeAutomaticAsten(updated,'ATA',operator.email);
           }finally{
             const intent=updated.astenSignatureIntent;
             if(intent?.documentType==='ATA'&&processesStore.includes(updated)){
@@ -5711,7 +5723,7 @@ export async function createPortalApp() {
         if(process.env.VERCEL)waitUntil(followup);
         return res.status(202).json({...updated,documents:processDocumentsFor(updated,actorEmail)});
       }
-      const evaluationRun=await executeConfiguredWorkflowEvent(updated,'EVALUATION_SUBMITTED',actorEmail).catch(()=>{
+      const evaluationRun=await executeConfiguredWorkflowEvent(updated,'EVALUATION_SUBMITTED',operator.email).catch(()=>{
         console.error('[Ata] Registro confirmado; ações posteriores pendentes.');
         return undefined;
       });
@@ -6033,6 +6045,7 @@ export async function createPortalApp() {
     }
 
     const proc = processesStore[procIndex];
+    const operator=processOperator(res,actorEmail,[...globalRoles,...getActiveProcessRoles(actorEmail,proc.id)]);
     if(proc.acervo?.submittedAt||proc.acervo?.firstSubmittedAt||proc.status==='CONCLUIDO')return res.status(409).json({error:'A entrega final já foi registrada. O registro de conceito e ata permanece encerrado.',code:'EVALUATION_LOCKED_BY_REPOSITORY'});
     const reason=String(req.body?.reason||'').trim();
     if(reason.length<10)return res.status(400).json({error:'Informe o motivo da reabertura com pelo menos 10 caracteres.'});
@@ -6064,13 +6077,13 @@ export async function createPortalApp() {
     auditLogsStore.push({
       id: `log-${Date.now()}`,
       processId: proc.id,
-      actorEmail,
-      actorRoles: [...globalRoles,...getActiveProcessRoles(actorEmail,proc.id)],
+      actorEmail:operator.email,
+      actorRoles:operator.roles,
       action: 'REABERTURA_AVALIACAO',
       entityType: 'processo',
       entityId: proc.id,
       before,
-      after: {...updated,reopenReason:reason},
+      after: {...updated,reopenReason:reason,...operator.context},
       timestamp: now
     });
 
@@ -6174,12 +6187,13 @@ export async function createPortalApp() {
     if(!canInitiateSignature(identity.email,process,type))return res.status(403).json({error:'Seu perfil não pode solicitar a assinatura deste documento.'});
     if(provider==='ASTEN'&&automaticAstenEnabled(type))return res.status(409).json({error:'O encaminhamento Asten é automático. Acompanhe a situação do documento ou utilize o Gov.br.',code:'ASTEN_AUTOMATIC_WORKFLOW'});
     const missing=type==='ATA'&&process.avaliacao.reviewedAta?[]:missingDocumentModels([type]);if(missing.length)return res.status(409).json({error:`O modelo de ${type} ainda não foi cadastrado pelo Master.`,code:'DOCUMENT_MODEL_REQUIRED',missingModels:missing});
+    const operator=processOperator(res,identity.email,[...getUserRolesForEmail(identity.email).globalRoles,...getActiveProcessRoles(identity.email,process.id)]);
     try{
-      const job=await createSignatureJob(process,type,identity.email,{},provider);
+      const job=await createSignatureJob(process,type,operator.email,{},provider);
       process.signatureProviderPreferences={...process.signatureProviderPreferences,[type]:provider};
       if(provider==='ASTEN')await dispatchSignatureJobAutomatically(job);
-      await executeConfiguredWorkflowEvent(process,'SIGNATURE_REQUESTED',identity.email);
-      auditLogsStore.push({id:`log-${Date.now()}`,processId:process.id,actorEmail:identity.email,actorRoles:[...getUserRolesForEmail(identity.email).globalRoles,...getActiveProcessRoles(identity.email,process.id)],action:'SOLICITACAO_ASSINATURA',entityType:'signature_job',entityId:job.id,after:{documentType:type,status:job.status,provider,contentSha256:job.contentSha256,providerEnvelopeId:job.providerEnvelopeId},timestamp:new Date().toISOString()});
+      await executeConfiguredWorkflowEvent(process,'SIGNATURE_REQUESTED',operator.email);
+      auditLogsStore.push({id:`log-${Date.now()}`,processId:process.id,actorEmail:operator.email,actorRoles:operator.roles,action:'SOLICITACAO_ASSINATURA',entityType:'signature_job',entityId:job.id,after:{documentType:type,status:job.status,provider,contentSha256:job.contentSha256,providerEnvelopeId:job.providerEnvelopeId,...operator.context},timestamp:new Date().toISOString()});
       persistPortalState();
       // Recolhe avisos que chegaram enquanto o envio ainda estava SENDING.
       if(job.status==='SENT')scheduleAstenCallbackReconciliation();
@@ -6187,7 +6201,7 @@ export async function createPortalApp() {
       res.status(status).json({job:publicSignatureJob(job),message:job.status==='SENT'?'Documento enviado à Asten. Os signatários receberão o acesso diretamente pela plataforma.':job.lastError||'Solicitação registrada.'});
     }catch(error){
       const message=error instanceof Error?error.message:'Não foi possível solicitar a assinatura.';
-      auditLogsStore.push({id:`log-${randomBytes(12).toString('hex')}`,processId:process.id,actorEmail:identity.email,actorRoles:getUserRolesForEmail(identity.email).globalRoles,action:'SOLICITACAO_ASSINATURA_FALHOU',entityType:'processo',entityId:process.id,after:{documentType:type,provider,error:message},timestamp:new Date().toISOString()});
+      auditLogsStore.push({id:`log-${randomBytes(12).toString('hex')}`,processId:process.id,actorEmail:operator.email,actorRoles:operator.context.viewedAccountEmail?operator.roles:getUserRolesForEmail(identity.email).globalRoles,action:'SOLICITACAO_ASSINATURA_FALHOU',entityType:'processo',entityId:process.id,after:{documentType:type,provider,error:message,...operator.context},timestamp:new Date().toISOString()});
       await persistPortalStateDurably();res.status(409).json({error:message,...(error instanceof DocumentModelError?{code:error.code}:{} )});
     }
   });

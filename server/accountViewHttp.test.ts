@@ -8,20 +8,25 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DEMO_MEMBERSHIPS, DEMO_PROCESSES, INITIAL_SETTINGS } from '../src/services/demoSeed';
 
-test('Master views named accounts with the target permissions and leaves a Master audit trail', { timeout: 60_000 }, async () => {
+test('Master operates a selected account within its permissions and leaves a Master audit trail', { timeout: 60_000 }, async () => {
   const directory = await mkdtemp(path.join(tmpdir(), 'portal-account-view-'));
   const statePath = path.join(directory, 'portal-state.json');
   const master = 'master-account-view@example.invalid';
   const president = 'presidencia-account-view@example.invalid';
   const advisor = DEMO_PROCESSES[0].orientador;
   const student = DEMO_PROCESSES[0].aluno1;
+  const processes=structuredClone(DEMO_PROCESSES);
+  const defense=processes[0];
+  defense.defesa={...defense.defesa,startAt:new Date(Date.now()-3_600_000).toISOString(),localStatus:'CONFIRMADO',invitationSentAt:new Date().toISOString()};
+  defense.acervo.submittedAt=undefined;
   const other = DEMO_PROCESSES.find(process => process.aluno1.email !== student.email && process.aluno2?.email !== student.email)!;
   const legacyEmail = 'autora-legada@example.invalid';
   const legacyId = 'legado-0001';
   const revoked = 'revogado-account-view@example.invalid';
   await writeFile(statePath, JSON.stringify({
-    settings: { ...INITIAL_SETTINGS, masterEmail: master, ownerEmail: master, commissionPresidentEmail: president, commissionPresidentName: 'Presidência de Teste' },
-    processes: DEMO_PROCESSES,
+    settings: { ...INITIAL_SETTINGS, masterEmail: master, ownerEmail: master, commissionPresidentEmail: president, commissionPresidentName: 'Presidência de Teste',
+      documentModels:{ATA:{type:'ATA',driveFileId:'fixture-ata',fileName:'Ata.docx'}} },
+    processes,
     memberships: DEMO_MEMBERSHIPS,
     authorizedStudents: [{ id: 'revoked-account', email: revoked, nome: 'Conta revogada', active: false, processIds: [] }],
     legacyAcademicRecords: [{
@@ -47,6 +52,7 @@ test('Master views named accounts with the target permissions and leaves a Maste
     PORTAL_PUBLIC_URL: base, PORTAL_DATA_DIR: directory, PORTAL_PERSISTENCE_PROVIDER: 'local_file',
     PORTAL_SESSION_SECRET: randomBytes(32).toString('hex'), PORTAL_OTP_PEPPER: randomBytes(32).toString('hex'),
     PORTAL_ALLOW_LOCAL_OTP_STORE: 'true', PORTAL_OTP_DELIVERY_MODE: 'log', ASTEN_INTEGRATION_ENABLED: 'false',
+    PORTAL_TEST_DOCUMENT_RENDERER:'true',
   }, stdio: ['ignore', 'pipe', 'pipe'] });
   let logs = '';
   child.stdout.on('data', chunk => { logs += String(chunk); });
@@ -124,7 +130,49 @@ test('Master views named accounts with the target permissions and leaves a Maste
     assert.equal((await request('/api/processes', `${studentSession}; ${viewCookie}`)).status, 403);
     assert.equal((await request(accounts, viewingStudent)).status, 200);
 
-    const presidentView = await request(endpoint, viewingStudent, 'POST', { email: president });
+    const processRoute=`/api/processes/${defense.id}`;
+    const evaluationRoute=processRoute+'/evaluation';
+    assert.equal((await request(evaluationRoute+'/preview',viewingStudent,'POST',{})).status,403);
+    const advisorView=await request(endpoint,viewingStudent,'POST',{email:advisor.email});
+    assert.equal(advisorView.status,200);
+    const viewingAdvisor=`${masterSession}; ${cookieFrom(advisorView,'portal_tcc_view')}`;
+    const directAdvisorSession=await otpSession(advisor.email);
+    const schemaResponse=await request(evaluationRoute+'/schema',viewingAdvisor);
+    assert.equal(schemaResponse.status,200,await schemaResponse.clone().text());
+    const schema=await schemaResponse.json();
+    const evaluation={dataConfirmed:true,expectedDataRevision:defense.dataRevision,expectedSchemaRevision:schema.studio.revision,
+      resultadoCode:'APROVADO',parecer:'Resultado deliberado pela banca e transcrito pelo operador.',answers:{COORIENTADOR_PRESENTE:'Não'},signatureProvider:'GOV_BR'};
+    const draft=await request(evaluationRoute+'/draft',viewingAdvisor,'PUT',{
+      expectedDataRevision:defense.dataRevision,answers:{RESULTADO:evaluation.resultadoCode,PARECER:evaluation.parecer},
+    });
+    assert.equal(draft.status,200);
+    assert.equal((await draft.json()).savedBy,master);
+    const preview=await request(evaluationRoute+'/preview',viewingAdvisor,'POST',evaluation);
+    assert.equal(preview.status,200,await preview.clone().text());
+    const {previewToken}=await preview.json();
+    const mismatch=await request(evaluationRoute,directAdvisorSession,'POST',{...evaluation,previewToken});
+    assert.equal(mismatch.status,409);
+    assert.equal((await mismatch.json()).code,'ATA_PREVIEW_REQUIRED');
+    const registration=await request(evaluationRoute,viewingAdvisor,'POST',{...evaluation,previewToken});
+    assert.ok(registration.ok,await registration.clone().text());
+    const registered=await registration.json();
+    assert.equal(registered.etapaAtual,'ASSINATURA');
+    assert.equal(registered.avaliacao.submittedBy,master);
+    assert.equal(registered.avaliacao.dataReview.confirmedBy,master);
+    const preparation=await request(processRoute+'/documents/ATA/sign',viewingAdvisor,'POST',{provider:'GOV_BR'});
+    assert.equal(preparation.status,200,await preparation.clone().text());
+    const {job}=await preparation.json();
+    assert.equal(job.createdBy,master);
+    assert.ok(job.signers.some((signer:{email:string})=>signer.email===advisor.email));
+    assert.ok(job.signers.every((signer:{email:string})=>signer.email!==master));
+    const blockedReturn=await request(`/api/signatures/jobs/${job.id}/govbr/complete`,viewingAdvisor,'POST',{});
+    assert.equal(blockedReturn.status,403);
+    assert.equal((await blockedReturn.json()).code,'ACCOUNT_VIEW_READ_ONLY');
+    const blockedConsent=await request(processRoute+'/final-data',viewingStudent,'POST',{});
+    assert.equal(blockedConsent.status,403);
+    assert.equal((await blockedConsent.json()).code,'ACCOUNT_VIEW_READ_ONLY');
+
+    const presidentView = await request(endpoint, viewingAdvisor, 'POST', { email: president });
     const viewingPresident = `${masterSession}; ${cookieFrom(presidentView, 'portal_tcc_view')}`;
     assert.deepEqual((await (await request('/api/me', viewingPresident)).json()).globalRoles, ['COMMISSION_PRESIDENT']);
     assert.equal((await request('/api/coordinator/signature-queue', viewingPresident)).status, 200);
@@ -139,8 +187,11 @@ test('Master views named accounts with the target permissions and leaves a Maste
     const auditFeed = await request('/api/admin/audit-logs?paginated=true', masterSession);
     assert.equal(auditFeed.status, 200);
     const { items } = await auditFeed.json();
-    for (const email of [student.email, president, legacyEmail]) {
+    for (const email of [student.email, advisor.email, president, legacyEmail]) {
       assert.ok(items.some((item: any) => item.action === 'VISUALIZACAO_DE_CONTA' && item.entityId === email && item.actorEmail === master));
+    }
+    for(const action of ['CONCLUSAO_AVALIACAO','SOLICITACAO_ASSINATURA']){
+      assert.ok(items.some((item:any)=>item.action===action&&item.actorEmail===master&&item.after?.viewedAccountEmail===advisor.email));
     }
     assert.ok(items.some((item: any) => item.action === 'RETORNO_VISAO_MASTER' && item.entityId === legacyEmail && item.actorEmail === master));
 
