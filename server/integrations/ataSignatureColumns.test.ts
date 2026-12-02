@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {DEMO_PROCESSES} from '../../src/services/demoSeed';
-import {ataSignatureColumnRequests,assertAtaSignatureColumnReadback} from './ataSignatureColumns';
+import {ataSignatureColumnRequests,assertAtaSignatureColumnReadback,assertAtaSignatureTabs} from './ataSignatureColumns';
 import {documentMainBody,bodyEditRequests} from './googleDocsBody';
 import type {SignatureSignerSnapshot} from '../../src/types/signatures';
 
@@ -27,15 +27,16 @@ for(const second of [false,true])for(const present of [undefined,false,true])tes
  const requests=await ataSignatureColumnRequests(doc,p),rendered=apply(source,requests);
  assert.ok(rendered.startsWith(prefix));assert.ok(rendered.endsWith(suffix));
  assert.match(rendered,/\tProf\. Dr\. José Silva\tAna Souza\n\tOrientador e Presidente\tAluna autora/);
- assert.ok(rendered.includes(`\tProf.ª Dr.ª Maria Santos\t${second?'Bruno Castro':''}\n\tExaminadora\t${second?'Aluno autor':''}`));
- assert.ok(rendered.includes(`\tProf. Me. Rui Lima\t${present===true?'Prof.ª Dr.ª Paula Costa':''}\n\tExaminador\t${present===true?'Coorientadora':''}`));
+ assert.ok(rendered.includes(`\tProf.ª Dr.ª Maria Santos${second?'\tBruno Castro':''}\n\tExaminadora${second?'\tAluno autor':''}`));
+ assert.ok(rendered.includes(`\tProf. Me. Rui Lima${present===true?'\tProf.ª Dr.ª Paula Costa':''}\n\tExaminador${present===true?'\tCoorientadora':''}`));
  assert.equal(rendered.includes('Paula Costa'),present===true);
  const styles=requests.filter(r=>r.updateParagraphStyle);
  assert.equal(styles.length,6);
  for(const {updateParagraphStyle:s} of styles){assert.equal(s.range.tabId,'ata');assert.equal('tabStops' in s.paragraphStyle,false);assert.ok(!s.fields.includes('tabStops'));}
  assertAtaSignatureColumnReadback(document(rendered),requests.signatureRows!);
- const lost=document(rendered);lost.tabs[0].documentTab.body.content.find(p=>p.paragraph.elements[0].textRun.content.startsWith('\tExaminador\t'))!.paragraph.paragraphStyle.tabStops=[];
+ const lost=document(rendered);lost.tabs[0].documentTab.body.content.find(p=>p.paragraph.elements[0].textRun.content.startsWith('\tExaminador') && !p.paragraph.elements[0].textRun.content.startsWith('\tExaminadora'))!.paragraph.paragraphStyle.tabStops=[];
  assert.throws(()=>assertAtaSignatureColumnReadback(lost,requests.signatureRows!),/todos os blocos/);
+ assert.throws(()=>assertAtaSignatureTabs(lost),/todos os blocos/);
  assert.ok(requests.every(request=>!JSON.stringify(request).includes('segmentId')&&!request.insertTable));
  assert.equal(JSON.stringify(doc),before);
  const read=documentMainBody(document(rendered));assert.equal(read?.text,rendered);
@@ -68,4 +69,23 @@ test('snapshot configurado inclui Presidência em vaga livre, preserva três col
  assertAtaSignatureColumnReadback(document(result),requests.signatureRows!);
  await assert.rejects(ataSignatureColumnRequests(document(source),p,[...signers,...signers.slice(0,2)]),/entre quatro e seis/);
  await assert.rejects(ataSignatureColumnRequests(document('Modelo sem blocos de assinatura'),p,signers),/bloco identificável/);
+});
+
+test('última assinatura sem segunda coluna mantém o texto pronto para editar e exportar',async()=>{
+ const p=fixture(false,false);
+ const narrative='Parecer da banca sem tabulações.\n';
+ const source=narrative+'Prof. Dr. José Silva\nOrientador e Presidente\nProf.ª Dr.ª Maria Santos\nExaminadora\nProf. Me. Rui Lima\nExaminador\nAna Souza\nAluna autora';
+ const doc=document(source);
+ doc.tabs[0].documentTab.body.content[0].paragraph.paragraphStyle.tabStops=[];
+ const requests=await ataSignatureColumnRequests(doc,p);
+ assert.equal(requests[0].insertText.location.index,narrative.length+2);
+ const rendered=apply(source,requests);
+ assert.ok(rendered.startsWith(narrative));
+ assert.ok(rendered.endsWith('\n\tExaminador'));
+ const readback=document(rendered);
+ assert.equal(documentMainBody(readback)?.text,rendered);
+ assertAtaSignatureColumnReadback(readback,requests.signatureRows!);
+ assertAtaSignatureTabs(readback);
+ readback.tabs[0].documentTab.body.content.at(-1)!.paragraph.paragraphStyle.tabStops=[];
+ assert.throws(()=>assertAtaSignatureTabs(readback),/todos os blocos/);
 });
