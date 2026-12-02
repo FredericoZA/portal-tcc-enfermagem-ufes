@@ -489,17 +489,27 @@ export async function resolveReferenceDocumentModelFolder(accessToken: string, t
   return {id: folder.id, name: folder.name, url: `https://drive.google.com/drive/folders/${encodeURIComponent(folder.id)}`, rootFolderId: rootId};
 }
 
-/** Separate operational storage from the academic folders browsed by users. */
+/** Keep technical storage private and separate from the academic branches. */
 export async function resolvePortalTechnicalRoot(accessToken:string,rootFolderId:string):Promise<string>{
   const configured=String(process.env.PORTAL_DRIVE_TECHNICAL_FOLDER_ID||'').trim();
-  if(!configured)throw new Error('Configure PORTAL_DRIVE_TECHNICAL_FOLDER_ID para usar destinos técnicos fora da raiz acadêmica.');
+  if(!configured)throw new Error('Configure PORTAL_DRIVE_TECHNICAL_FOLDER_ID para usar a pasta técnica privada.');
   if(!/^[a-zA-Z0-9_-]{10,}$/.test(configured)||configured===rootFolderId)throw new Error('A pasta técnica deve ser diferente da raiz acadêmica.');
-  const folder=await driveJson<DriveFile & {capabilities?:{canAddChildren?:boolean}}>(accessToken,`${DRIVE_API}/files/${encodeURIComponent(configured)}?fields=id,name,mimeType,parents,capabilities(canAddChildren)`);
+  const folder=await driveJson<DriveFile & {inheritedPermissionsDisabled?:boolean;capabilities?:{canAddChildren?:boolean}}>(accessToken,`${DRIVE_API}/files/${encodeURIComponent(configured)}?fields=id,name,mimeType,parents,inheritedPermissionsDisabled,capabilities(canAddChildren)&supportsAllDrives=true`);
   if(folder.id!==configured||folder.mimeType!==FOLDER_MIME||folder.capabilities?.canAddChildren!==true)throw new Error('A pasta técnica deve existir e permitir gravação pela conta Google do portal.');
+  if(folder.parents?.length===1&&folder.parents[0]===rootFolderId){
+    if(folder.inheritedPermissionsDisabled!==true)throw new Error('Ative o acesso limitado na pasta técnica dentro do Portal de TCC.');
+    const permissions=await listDriveFilePermissions(accessToken,configured);
+    const effective=permissions.filter(permission=>permission?.view!=='metadata');
+    if(permissions.some(isUnsafePrivateContainerPermission)||effective.length!==1||effective[0]?.role!=='owner'){
+      throw new Error('A pasta técnica dentro do Portal de TCC deve permitir acesso ao conteúdo somente à conta proprietária.');
+    }
+    return configured;
+  }
+  // Accept existing external installations during a move or rollback.
   const visited=new Set([configured]);
   let parents=folder.parents||[];
   while(parents.length){
-    if(parents.includes(rootFolderId))throw new Error('A pasta técnica deve ficar fora da raiz acadêmica.');
+    if(parents.includes(rootFolderId))throw new Error('A pasta técnica deve ser filha direta do Portal de TCC com acesso limitado, ou ficar fora da raiz acadêmica.');
     if(parents.length!==1||visited.has(parents[0])||visited.size>=20)throw new Error('Não foi possível confirmar que a pasta técnica está fora da raiz acadêmica.');
     const parentId=parents[0];visited.add(parentId);
     const parent=await driveJson<DriveFile>(accessToken,`${DRIVE_API}/files/${encodeURIComponent(parentId)}?fields=id,mimeType,parents&supportsAllDrives=true`);
