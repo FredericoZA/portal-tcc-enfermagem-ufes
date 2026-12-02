@@ -1273,7 +1273,12 @@ async function archiveStudioFormSubmission(process:ProcessData,form:any,submissi
   const submittedBy=submission.recordedBy
     ?[`Registrado por: ${submission.recordedBy}`,`Perfil selecionado: ${submission.submittedBy}`]
     :[`Enviado por: ${submission.submittedBy}`];
-  const body=[`Formulário: ${String(form.title||submission.formId)}`,`Protocolo: ${process.protocolo}`,...submittedBy,`Enviado em: ${submission.submittedAt}`,...questions.map((question:any)=>{const field=String(question.fieldKey||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-zA-Z0-9]+/g,'_').replace(/^_+|_+$/g,'').toUpperCase();return submission.answers[field]===undefined?null:`${question.label}: ${String(submission.answers[field])}`;}).filter(Boolean)].join('\n');
+  const answers=questions.map((question:any)=>{
+    const words=String(question.fieldKey||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').match(/[a-zA-Z0-9]+/g);
+    const field=words?.join('_').toUpperCase()||'';
+    return submission.answers[field]===undefined?null:`${question.label}: ${String(submission.answers[field])}`;
+  });
+  const body=[`Formulário: ${String(form.title||submission.formId)}`,`Protocolo: ${process.protocolo}`,...submittedBy,`Enviado em: ${submission.submittedAt}`,...answers.filter(Boolean)].join('\n');
   const pdf=await createBrandedTextPdf({title:`Formulário - ${String(form.title||submission.formId)}`,protocol:process.protocolo,body,footer:`Checksum ${submission.checksum}`},currentSettings);
   try{
     const accessToken=await getGoogleWorkspaceAccessToken();if(!currentSettings.driveRootFolderId)throw new Error('Pasta raiz do Drive não configurada.');
@@ -4561,7 +4566,11 @@ export async function createPortalApp() {
     return res.json({id:process.id});
   });
 
-  app.post('/api/processes', requireAuthenticated, requireRegistrationApplicant, async (req, res) => {
+  app.post('/api/processes', requireAuthenticated, requireRegistrationApplicant, rateLimit({
+    windowMs:60_000,limit:10,keyGenerator:(req,res)=>processOperator(res,getPortalIdentity(req)!.email).email,
+    standardHeaders:'draft-8',legacyHeaders:false,
+    message:{error:'Muitas tentativas de cadastro. Aguarde um minuto e tente novamente.'},
+  }), async (req, res) => {
     const settle=beginRuntimeRequestTask(req);
     try {
       await createProcessHandler(req,res);
@@ -6697,7 +6706,8 @@ export async function createPortalApp() {
       if(!canAdministerSignatureJob(identity.email,job))return res.status(403).json({error:'Seu perfil não pode aprovar este documento.'});
       const confirmation=req.body as GovbrReviewConfirmation;
       assertGovbrManualApproval(job,signatureDocumentRevision(process,job.documentType),confirmation);
-      if(job.status==='ARCHIVED'){await finishArchivedSignature(job,operator.email);return res.json(publicSignatureJob(job));}
+      await finishArchivedSignature(job,operator.email);
+      if(job.status==='ARCHIVED')return res.json(publicSignatureJob(job));
       if(!['READY_FOR_REVIEW','DRIVE_SYNC_PENDING'].includes(job.status))throw new Error('A versão não está disponível para conferência.');
       const review=job.govbrReview!;
       const [original,pdf]=await Promise.all([readGovbrPdf(job,String(job.driveUnsignedFileId||''),job.contentSha256),readGovbrPdf(job,review.fileId,review.sha256)]);
