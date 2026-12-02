@@ -860,6 +860,7 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
       return;
     }
     const requestScope=legacyAccessScope.current;
+    const operatorEmail=accountView?.masterEmail || userEmail;
 
     const submission={
         palavrasChave: keywordsList,
@@ -880,7 +881,7 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
         if(!(error instanceof ApiRequestError)||(error.status!==0&&error.status<500))throw error;
         if(requestScope!==legacyAccessScope.current)return;
         const recorded=await apiClient.getProcessById(processId,{timeoutMs:10_000}).catch(()=>null);
-        if(!recorded||!repositorySubmissionConfirmed(process,recorded,submission,userEmail))throw error;
+        if(!recorded||!repositorySubmissionConfirmed(process,recorded,submission,operatorEmail))throw error;
         result=recorded;
       }
 

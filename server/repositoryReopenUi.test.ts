@@ -57,7 +57,7 @@ test('stale administrative cards stay hidden until the quiet refresh is confirme
 
 function finalDelivery(f:ReturnType<typeof fixture>){
  const source=readFileSync('src/pages/ProcessoDetailPage.tsx','utf8'),start=source.indexOf('  const handleSubmitAcervo = async'),end=source.indexOf('\n  const handleAcervoPdfUpload',start);
- Object.assign(f.context,{isAcervoSubmitted:false,isSubmittingAcervo:false,acervoUploading:'',ataIsArchived:true,acervoKeywords:'um,dois,três,quatro,cinco',acervoResumo:'Resumo',acervoTrabalhoCompleto:'Trabalho.pdf',acervoExpandedPublic:false,acervoResumoExpandido:'',acervoIsPublic:false,processId:'p',termSignatureProvider:'ASTEN',automaticAsten:true,setActiveTab:()=>{},setProcessLink:()=>{},setSignatureNotice:()=>{},finalDeliveryMessage:()=> 'Entrega confirmada.'});
+ Object.assign(f.context,{accountView:null,isAcervoSubmitted:false,isSubmittingAcervo:false,acervoUploading:'',ataIsArchived:true,acervoKeywords:'um,dois,três,quatro,cinco',acervoResumo:'Resumo',acervoTrabalhoCompleto:'Trabalho.pdf',acervoExpandedPublic:false,acervoResumoExpandido:'',acervoIsPublic:false,processId:'p',termSignatureProvider:'ASTEN',automaticAsten:true,setActiveTab:()=>{},setProcessLink:()=>{},setSignatureNotice:()=>{},finalDeliveryMessage:()=> 'Entrega confirmada.'});
  return runInNewContext(ts.transpileModule('(function(){'+source.slice(start,end)+';return handleSubmitAcervo;})()',{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText,f.context);
 }
 test('confirmed final delivery releases the edit guard even when detail refresh fails, without reporting a failed save',async()=>{
@@ -123,11 +123,15 @@ test('delivery locks synchronously against duplicate clicks until server confirm
 });
 
 
-for(const outcome of ['confirmed','changed','denied']as const)test(`lost delivery reply ${outcome}: one POST and bounded authorized read`,async()=>{
+for(const outcome of ['confirmed','master','different operator','changed','denied']as const)test(`lost delivery reply ${outcome}: one POST and bounded authorized read`,async()=>{
  const f=fixture();f.context.process={id:'p',dataRevision:5,acervo:{trabalhoCompletoFileId:'file'}};let reads=0;
+ const submit=finalDelivery(f);
+ const masterEmail='master@example.invalid';
+ if(outcome==='master'||outcome==='different operator')f.context.accountView={masterEmail};
+ const submittedBy=outcome==='master'?masterEmail:'author@example.invalid';
  f.context.apiClient.submitFinalData=async()=>{f.state.posts++;throw new ApiRequestError('Unconfirmed timeout',0,'REQUEST_TIMEOUT');};
- f.context.apiClient.getProcessById=async(_id:string,options:any)=>{reads++;assert.equal(options.timeoutMs,10000);if(outcome==='denied')throw new ApiRequestError('denied',403);return{id:'p',dataRevision:6,updatedAt:'now',acervo:{trabalhoCompletoFileId:'file',submittedBy:'author@example.invalid',submittedAt:'now',resumoSintese:outcome==='changed'?'different':'Resumo',palavrasChave:['Um','Dois','Três','Quatro','Cinco'],publishFullWork:false,publishExpandedAbstract:false,workType:'MONOGRAFIA'}};};
- await finalDelivery(f)({preventDefault:()=>{}});
+ f.context.apiClient.getProcessById=async(_id:string,options:any)=>{reads++;assert.equal(options.timeoutMs,10000);if(outcome==='denied')throw new ApiRequestError('denied',403);return{id:'p',dataRevision:6,updatedAt:'now',acervo:{trabalhoCompletoFileId:'file',submittedBy,submittedAt:'now',resumoSintese:outcome==='changed'?'different':'Resumo',palavrasChave:['Um','Dois','Três','Quatro','Cinco'],publishFullWork:false,publishExpandedAbstract:false,workType:'MONOGRAFIA'}};};
+ await submit({preventDefault:()=>{}});
  assert.equal(f.state.posts,1);assert.equal(reads,1);assert.equal(f.state.busy,false);
- if(outcome==='confirmed'){assert.equal(f.state.process.dataRevision,6);assert.equal(f.state.notices.length,0);}else{assert.equal(f.state.process,null);assert.match(f.state.notices[0],/Unconfirmed timeout/);}
+ if(outcome==='confirmed'||outcome==='master'){assert.equal(f.state.process.dataRevision,6);assert.equal(f.state.notices.length,0);}else{assert.equal(f.state.process,null);assert.match(f.state.notices[0],/Unconfirmed timeout/);}
 });

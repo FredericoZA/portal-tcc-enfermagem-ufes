@@ -9,11 +9,11 @@ export interface RepositorySubmissionFields {
 }
 
 /** A fresh authorized read may confirm a lost reply, never an unsaved form. */
-export function repositorySubmissionConfirmed(previous:ProcessData,current:ProcessData,fields:RepositorySubmissionFields,authorEmail:string):boolean {
+export function repositorySubmissionConfirmed(previous:ProcessData,current:ProcessData,fields:RepositorySubmissionFields,operatorEmail:string):boolean {
   const saved=current.acervo;
   return current.id===previous.id&&current.dataRevision>previous.dataRevision
     &&Boolean(saved?.submittedAt)&&saved?.submittedAt!==previous.acervo?.submittedAt
-    &&saved?.submittedBy?.trim().toLowerCase()===authorEmail.trim().toLowerCase()
+    &&saved?.submittedBy?.trim().toLowerCase()===operatorEmail.trim().toLowerCase()
     &&saved.resumoSintese===fields.resumoSintese
     &&JSON.stringify(saved.palavrasChave)===JSON.stringify(fields.palavrasChave)
     &&Boolean(saved.publishFullWork)===fields.publishFullWork
