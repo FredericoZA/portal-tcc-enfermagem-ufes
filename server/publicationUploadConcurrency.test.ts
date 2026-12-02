@@ -1,3 +1,4 @@
+import {processOperator} from './processOperator';
 import {finalDeliveryBlocker} from '../src/utils/finalDeliveryGate';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -17,7 +18,7 @@ function harness() {
   const startedUpload=new Promise<void>(resolve=>{started=resolve;});
   const upload=new Promise<void>(resolve=>{release=resolve;});
   let handler:any, persists=0;
-  const context:any={Buffer,Date,Error,Boolean,String,Number,Math,createHash,
+  const context:any={processOperator,Buffer,Date,Error,Boolean,String,Number,Math,createHash,
     finalDeliveryBlocker,processesStore:[p],signatureJobsStore:[],auditLogsStore:[],currentSettings:{driveRootFolderId:'private-root'},
     requireAuthenticated:'auth',app:{post:(_path:string,_auth:any,fn:any)=>{handler=fn;}},
     publicationProcessById:(id:string)=>context.processesStore.find((row:any)=>row.id===id),
@@ -33,7 +34,7 @@ function harness() {
   const start=source.indexOf("  app.post('/api/processes/:id/files/:kind',");
   const end=source.indexOf('\n  const repositoryPublicationStillCurrent=',start);
   runInNewContext(ts.transpileModule(source.slice(start,end),{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText,context);
-  const res:any={code:200,status(code:number){this.code=code;return this;},json(body:any){this.body=body;return this;}};
+  const res:any={locals:{},code:200,status(code:number){this.code=code;return this;},json(body:any){this.body=body;return this;}};
   return {p,context,res,startedUpload,release:()=>release(),persists:()=>persists,
     send:()=>handler({params:{id:p.id,kind:'trabalho-completo'},body:{fileName:'Fixture.pdf',expectedPublicationRevision:4}},res)};
 }

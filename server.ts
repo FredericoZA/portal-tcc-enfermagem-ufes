@@ -110,6 +110,7 @@ import {withEmailImages} from './server/workflow/emailImages';
 import {consolidateProcessForms} from './src/utils/processFormConsolidation';
 import {evaluationPreviewToken,readEvaluationPreview} from './server/security/evaluationPreview';
 import {isAccountViewProcessOperation} from './src/utils/accountViewOperations';
+import {processOperator} from './server/processOperator';
 import {bindReservationContact,reservationDepartmentEnabled} from './src/utils/reservationContact';
 import {canRecoverRepositorySignature,repositorySignatureEvent,safeRepositorySignatureError} from './server/workflow/automaticRepositorySignatureRecovery';
 import {reservationDepartmentEmail,reservationCopies,reservationReceiptRecipients} from './server/workflow/reservationEmail';
@@ -1079,12 +1080,6 @@ function publicPortalBaseUrl():string{const explicit=String(process.env.PORTAL_P
 function buildDocumentVerificationCode(p:ProcessData,type:'ATA'|'TERMO'|'DECLARACAO',documentVersion=1):string{const secret=String(process.env.PORTAL_VERIFICATION_SECRET||process.env.PORTAL_SESSION_SECRET||(productionRuntime?'':'portal-tcc-development-verification-secret')).trim();return documentVerificationCode({secret,installationId:resolveInstallationProfile(currentSettings).installationId,processId:p.id,documentType:type,dataRevision:p.dataRevision,documentVersion});}
 function evaluationPreviewBinding(p:ProcessData,actor:string,evaluation:ReturnType<typeof acceptEvaluation>,provider:string,operator=actor){return {processId:p.id,dataRevision:p.dataRevision,schemaRevision:currentSettings.integrationStudio?.revision||0,modelFingerprint:ataModelFingerprint(currentSettings.documentModels?.ATA),actor:normalizeEmail(actor),provider,ataSignerPolicy:'BOARD_AUTHORS_V1',signaturePolicyDigest:captureSignaturePolicySnapshot({...p,avaliacao:{...p.avaliacao,...evaluation}},'ATA',currentSettings).digest,coadvisorPresent:evaluation.coadvisorPresent,result: evaluation.resultadoCode,answers:evaluation.answers,parecer:evaluation.parecer,documentText:evaluation.documentText,...(operator!==actor?{operator:normalizeEmail(operator)}:{})};}
 function evaluationPreviewSecret(){return String(process.env.PORTAL_SESSION_SECRET||(productionRuntime?'':'local-evaluation-preview-secret'));}
-function processOperator(res:express.Response,email:string,roles:AuditLog['actorRoles']=[]){
-  const masterEmail=res.locals.accountView?.masterEmail as string|undefined;
-  return masterEmail
-    ?{email:masterEmail,roles:['MASTER_ADMIN'] as AuditLog['actorRoles'],context:{viewedAccountEmail:email}}
-    :{email,roles,context:{}};
-}
 async function recordSignatureOperationInAccountView(res:express.Response,email:string,job:SignatureJob,action:string){
   if(!res.locals.accountView)return;
   const operator=processOperator(res,email);
