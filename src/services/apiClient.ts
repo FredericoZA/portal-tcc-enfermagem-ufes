@@ -10,6 +10,7 @@ import type { PresidencyQueueItem } from '../utils/coordinatorSignatureActions';
 import { isLocalDemoFrontend } from '../utils/runtimeEnvironment';
 import {verifyPublicPdfLocally,type PublicDocumentVerification} from '../utils/publicPdfVerification';
 import type {DriveDocumentAccess} from '../utils/driveDocumentAccess';
+import {isAccountViewProcessOperation} from '../utils/accountViewOperations';
 import {
   fileToLegacyBase64,
   mayUseLegacyDevelopmentUpload,
@@ -20,8 +21,8 @@ import {
 } from './secureStagedUpload';
 let activeUserEmail = '';
 let activeIdentityRevision = 0;
-let accountViewReadOnly = false;
-export function setAccountViewReadOnly(active: boolean) { accountViewReadOnly = active; }
+let accountViewActive = false;
+export function setAccountViewActive(active: boolean) { accountViewActive = active; }
 // Share only simultaneous default JSON reads. There is no response cache: once
 // a request settles, the next read goes back to the server for current data.
 const pendingReads = new Map<string, Promise<unknown>>();
@@ -141,9 +142,11 @@ export function getActiveUserEmail(): string {
 }
 
 export async function fetchApiRequest<T>(endpoint: string, options: ApiRequestOptions = {}): Promise<T> {
-  const mutation=!['GET','HEAD'].includes((options.method||'GET').toUpperCase());
-  if (mutation && accountViewReadOnly && endpoint !== '/api/account-view' && endpoint !== '/api/auth/logout') {
-    throw new ApiRequestError('A visão de outra conta é somente para consulta.', 403, 'ACCOUNT_VIEW_READ_ONLY');
+  const method=(options.method||'GET').toUpperCase();
+  const mutation=!['GET','HEAD'].includes(method);
+  if (mutation && accountViewActive && endpoint !== '/api/account-view' && endpoint !== '/api/auth/logout'
+    && !(endpoint.startsWith('/api/')&&isAccountViewProcessOperation(method,endpoint.slice(4)))) {
+    throw new ApiRequestError('Esta ação exige a sessão do titular ou a visão Master, conforme a permissão da operação.', 403, 'ACCOUNT_VIEW_READ_ONLY');
   }
   if(mutation)invalidatePendingReads();
   const identityRevision=activeIdentityRevision;

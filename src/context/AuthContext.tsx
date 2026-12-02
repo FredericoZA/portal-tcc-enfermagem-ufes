@@ -2,7 +2,7 @@ import {sanitizeTablePreference,validTableKey,TABLE_DEFAULTS_EVENT} from '../uti
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import { PORTAL_LIVE_UPDATE_EVENT } from '../utils/portalLiveEvents';
 import { GlobalRole, ProcessMembership } from '../types';
-import { apiClient, ApiRequestError, setActiveUserEmail, getActiveUserEmail, invalidateIdentityRequests, setAccountViewReadOnly, PORTAL_SESSION_EXPIRED_EVENT } from '../services/apiClient';
+import { apiClient, ApiRequestError, setActiveUserEmail, getActiveUserEmail, invalidateIdentityRequests, setAccountViewActive, PORTAL_SESSION_EXPIRED_EVENT } from '../services/apiClient';
 import { loadSiteLayoutConfig } from '../utils/siteLayoutConfig';
 
 type PortalSettings = Awaited<ReturnType<typeof apiClient.getSettings>>;
@@ -150,7 +150,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const applyIdentity = (meRes: Awaited<ReturnType<typeof apiClient.getMe>>) => {
-    setAccountViewReadOnly(Boolean(meRes.viewingAccount));
+    setAccountViewActive(Boolean(meRes.viewingAccount));
     setViewingAccount(meRes.viewingAccount || null);
     setAccountView(meRes.accountView || null);
     setUserEmailState(meRes.userEmail);
@@ -170,7 +170,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const clearIdentity = () => {
     clearCachedIdentity();
-    setAccountViewReadOnly(false);
+    setAccountViewActive(false);
     setViewingAccount(null);
     setAccountView(null);
     setUserEmailState('');

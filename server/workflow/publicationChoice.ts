@@ -2,7 +2,7 @@ import type { ProcessData, SignatureJob } from '../../src/types';
 import type { PublicationChoice, PublicationChoiceView } from '../../src/types/publicationChoice';
 import { signatureDocumentRevision } from '../../src/utils/documentSignatureState';
 
-export function publicationChoiceView(process: ProcessData, viewerEmail?: string): PublicationChoiceView {
+export function publicationChoiceView(process: ProcessData, viewerEmail?: string, administrative = false): PublicationChoiceView {
   const a = process.acervo,
     request = a?.publicationChange;
   return {
@@ -19,7 +19,7 @@ export function publicationChoiceView(process: ProcessData, viewerEmail?: string
             requestedAt: request.requestedAt,
             completedAt: request.completedAt,
             lastError: request.lastError,
-            canRetry: request.requestedBy === viewerEmail && request.status !== 'COMPLETED',
+            canRetry: (request.requestedBy === viewerEmail || administrative) && request.status !== 'COMPLETED',
           },
         }
       : {}),
@@ -48,6 +48,7 @@ export function beginPublicationChoice(
   id: string,
   now: string,
   editing = false,
+  administrative = false,
 ): ProcessData {
   if (!p.acervo?.submittedAt || p.status !== 'CONCLUIDO')
     throw Error('A alteração da publicação é disponibilizada após a conclusão do processo.');
@@ -111,7 +112,7 @@ export function beginPublicationChoice(
       publicationState: 'WITHDRAWN',
       publicationWithdrawnAt: now,
       publicationWithdrawnBy: actor,
-      publicationWithdrawalReason: 'Alteração solicitada pelo autor autenticado.',
+      publicationWithdrawalReason: administrative ? 'Alteração registrada pelo usuário Master.' : 'Alteração solicitada pelo autor autenticado.',
       publicationSyncedAt: undefined,
       publicFullWorkFileId: undefined,
       publicFullWorkFileUrl: undefined,

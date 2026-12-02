@@ -15,10 +15,11 @@ type GovbrProcess = Pick<ProcessData, 'id' | 'protocolo' | 'titulo' | 'dataRevis
 };
 interface Props {documentType?:'ATA'|'TERMO'|'DECLARACAO';canApprove?:boolean;downloadOnly?:boolean;process:GovbrProcess;initialJob?:SignatureJob;onChange:(job:SignatureJob)=>void;onClose:()=>void;}
 export const GovbrSignatureModal:React.FC<Props>=({process,initialJob,onChange,onClose,documentType='DECLARACAO',canApprove=true,downloadOnly=false})=>{
-  const {userEmail,isMasterAdmin,isCommissionPresident}=useAuth();
+  const {userEmail,isMasterAdmin,isCommissionPresident,accountView}=useAuth();
   const isRegisteredAdvisor=Boolean(process.orientador.email&&userEmail.trim().toLowerCase()===process.orientador.email.trim().toLowerCase());
-  const canReturn=!downloadOnly&&(isMasterAdmin||(documentType==='DECLARACAO'?isCommissionPresident:isRegisteredAdvisor));
-  const canPrepare=!downloadOnly&&(documentType!=='ATA'||canReturn);
+  const canManageReturn=isMasterAdmin||(documentType==='DECLARACAO'?isCommissionPresident:isRegisteredAdvisor);
+  const canReturn=!downloadOnly&&canManageReturn;
+  const canPrepare=!downloadOnly&&(documentType!=='ATA'||canManageReturn);
   const revision=signatureDocumentRevision(process,documentType);
   const [job,setJob]=useState(initialJob);
   const [loadingJob,setLoadingJob]=useState(!initialJob);
@@ -103,10 +104,10 @@ export const GovbrSignatureModal:React.FC<Props>=({process,initialJob,onChange,o
   return <PortalModalShell zIndexClass="z-[1000002]" open onClose={()=>{if(!busy)onClose();}} closeOnBackdrop={!busy} closeOnEscape={!busy} title="Assinatura gov.br" icon={FileSignature} maxWidthClass="max-w-2xl" heightClass="max-h-[90dvh]" bodyClassName="portal-govbr-flow overflow-y-auto p-4" footer={<button type="button" className="portal-action" disabled={busy} onClick={onClose}>Fechar</button>}>
     <div className="space-y-4 text-xs" aria-busy={busy}>
       <div className="portal-instruction space-y-1 p-3" role="note">
-        <p>{canReturn?'Baixe o PDF, assine no Gov.br e devolva o arquivo assinado abaixo.':'Baixe o PDF, assine no Gov.br e encaminhe o arquivo ao orientador.'}</p>
+        <p>{accountView?(canReturn?'Prepare o PDF para os signatários e devolva o arquivo depois de reunir as assinaturas indicadas.':'Baixe o PDF para os signatários indicados.'):canReturn?'Baixe o PDF, assine no Gov.br e devolva o arquivo assinado abaixo.':'Baixe o PDF, assine no Gov.br e encaminhe o arquivo ao orientador.'}</p>
         {!job&&canReturn&&<p>Baixe o documento na etapa 1 para liberar a devolução.</p>}
         {!review&&!archived&&canReturn&&<p>O envio deixa o arquivo pendente de conferência.</p>}
-        {job&&!archived&&<p>Assine o original baixado, sem editar ou imprimir novamente.</p>}
+        {job&&!archived&&!accountView&&<p>Assine o original baixado, sem editar ou imprimir novamente.</p>}
         {!canReturn&&<p>{documentType==='DECLARACAO'?'A devolução da declaração é feita pela Presidência ou pelo Master.':'A devolução deste documento é feita pelo orientador responsável ou pelo Master.'}</p>}
         <p>{documentType==='DECLARACAO'?'A Presidência assina e devolve a declaração.':documentType==='ATA'?job?.ataSignerPolicy===undefined&&job?'Esta versão da ata mantém os signatários registrados na sua preparação. O orientador reúne todas as assinaturas indicadas e devolve o mesmo PDF completo.':'O orientador, os dois examinadores, cada aluno autor e o coorientador que participou da sessão assinam o mesmo PDF da ata. O orientador reúne todas as assinaturas e devolve o arquivo completo.':'O orientador reúne todas as assinaturas no mesmo PDF, assina por último e devolve o arquivo.'}</p>
       </div>
@@ -122,7 +123,7 @@ export const GovbrSignatureModal:React.FC<Props>=({process,initialJob,onChange,o
       {archived?<div role="status" className="rounded-lg border border-emerald-300 bg-emerald-50 p-3"><strong>Documento conferido e arquivado</strong><p className="mt-1">Conferência manual no VALIDAR/ITI registrada por {review?.approvedBy} em {review?.approvedAt?formatDateTimeWithWeekday(review.approvedAt):''}.</p></div>:<>
         <section className="space-y-2 rounded-lg border border-slate-300 bg-white p-3">
           <h3 className="font-bold">1. Baixar o documento</h3>
-          {loadingJob?<p role="status">Carregando o documento…</p>:job?<><p>Versão {job.documentVersion} · Responsável: {job.signers.map(signer=>signer.name).join(', ')}</p><div className="flex flex-wrap gap-2"><button type="button" disabled={busy} className="portal-action" onClick={()=>void run(()=>download())}><Download className="h-3.5 w-3.5"/>Baixar PDF para assinar</button><a className="portal-action" href="https://assinador.iti.br/" target="_blank" rel="noopener noreferrer"><ExternalLink className="h-3.5 w-3.5"/>Abrir assinador Gov.br</a></div></>:canPrepare?<button type="button" disabled={busy} className="portal-action portal-button-primary" onClick={()=>void run(prepareDocument)}>{busy?'Gerando e baixando PDF…':'Gerar e baixar PDF'}</button>:<p>A ata ainda não foi preparada pelo orientador.</p>}
+          {loadingJob?<p role="status">Carregando o documento…</p>:job?<><p>Versão {job.documentVersion} · Responsável: {job.signers.map(signer=>signer.name).join(', ')}</p><div className="flex flex-wrap gap-2"><button type="button" disabled={busy} className="portal-action" onClick={()=>void run(()=>download())}><Download className="h-3.5 w-3.5"/>{accountView?'Baixar PDF':'Baixar PDF para assinar'}</button>{!accountView&&<a className="portal-action" href="https://assinador.iti.br/" target="_blank" rel="noopener noreferrer"><ExternalLink className="h-3.5 w-3.5"/>Abrir assinador Gov.br</a>}</div></>:canPrepare?<button type="button" disabled={busy} className="portal-action portal-button-primary" onClick={()=>void run(prepareDocument)}>{busy?'Gerando e baixando PDF…':'Gerar e baixar PDF'}</button>:<p>A ata ainda não foi preparada pelo orientador.</p>}
         </section>
         {canReturn&&<section className="space-y-2 rounded-lg border border-slate-300 bg-white p-3">
           <h3 className="font-bold">2. Devolver o documento assinado</h3>

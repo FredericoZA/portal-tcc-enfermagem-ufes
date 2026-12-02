@@ -123,7 +123,7 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
   onUpdateFormat,
   isModal = true
 }) => {
-  const { isAuthenticated, userEmail, isMasterAdmin, isCommissionPresident, memberships, settings } = useAuth();
+  const { isAuthenticated, userEmail, isMasterAdmin, isCommissionPresident, memberships, settings, accountView } = useAuth();
   const installationProfile = resolveInstallationProfile(settings);
   const automaticAsten = settings?.automaticAstenEnabled === true;
   const [recoveryVersion,setRecoveryVersion]=useState(0);
@@ -860,6 +860,7 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
       return;
     }
     const requestScope=legacyAccessScope.current;
+    const operatorEmail=accountView?.masterEmail || userEmail;
 
     const submission={
         palavrasChave: keywordsList,
@@ -880,7 +881,7 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
         if(!(error instanceof ApiRequestError)||(error.status!==0&&error.status<500))throw error;
         if(requestScope!==legacyAccessScope.current)return;
         const recorded=await apiClient.getProcessById(processId,{timeoutMs:10_000}).catch(()=>null);
-        if(!recorded||!repositorySubmissionConfirmed(process,recorded,submission,userEmail))throw error;
+        if(!recorded||!repositorySubmissionConfirmed(process,recorded,submission,operatorEmail))throw error;
         result=recorded;
       }
 
@@ -1248,6 +1249,7 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
             ) : (
               <>
               <form id="repository-delivery-form" data-delivery-locked={acervoFieldsLocked} onSubmit={handleSubmitAcervo} className="space-y-2">
+                {accountView&&(publicationEditing||(canSubmitAcervo&&!isAcervoSubmitted))&&<p role="note" className="portal-instruction p-3 text-sm">A entrega e a decisão de publicação serão registradas em nome do Master.</p>}
                 {repositoryReopenNotice&&<aside role="status" className="portal-instruction p-3 text-sm"><p>{repositoryReopenNotice}</p><button type="button" disabled={isSubmittingAcervo} className="portal-action mt-2" onClick={()=>void retryRepositoryDocuments()}>Atualizar documentos</button></aside>}
                 {!isAcervoSubmitted&&!publicationEditing&&deliveryBlocker&&<p role="status" className="portal-instruction p-3 text-sm">{deliveryBlocker.error}</p>}
                 {!isAcervoSubmitted&&!publicationEditing&&!deliveryBlocker&&<aside role="status" className="portal-instruction mx-auto w-fit max-w-[calc(100%_-_1rem)] p-3 text-left text-sm sm:max-w-[calc(100%_-_2rem)]"><p className="font-semibold">Orientações</p><ul className="mt-1 list-disc space-y-1 pl-5">{ataIsArchived&&<li>A entrega final está liberada. Qualquer um dos autores pode enviar os documentos.</li>}<li>Preencha o resumo e as palavras-chave e anexe o PDF do trabalho completo. O envio do TCC é obrigatório.</li><li>A publicação do trabalho completo e do resumo expandido é opcional. Assinale a caixa de seleção abaixo de cada arquivo que deseja tornar público. Se nenhuma caixa for assinalada, nenhum dos dois arquivos será publicado.</li><li>Confirme a entrega. Se você autorizar a publicação de algum arquivo, o termo de autorização será gerado automaticamente, e a ASTEN enviará por e-mail a solicitação de assinatura aos autores e ao orientador. Cada signatário deverá assinar pelo link recebido.</li></ul></aside>}

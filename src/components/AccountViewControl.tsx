@@ -55,7 +55,7 @@ export function AccountViewControl() {
           </button>
           {viewingAccount && (
             <div className="flex flex-wrap items-center gap-x-2 text-[11px] text-slate-700">
-              <span>Somente consulta</span>
+              <span>Operação como Master</span>
               <button type="button" disabled={busy} onClick={() => void selectAccount(null)}
                 className="py-0.5 text-left font-semibold underline">
                 Voltar à visão Master
@@ -69,7 +69,7 @@ export function AccountViewControl() {
       <PortalModalShell open={open} onClose={() => setOpen(false)} title="Visão de outra conta" icon={Users}
         maxWidthClass="max-w-lg" closeOnEscape={!busy} closeOnBackdrop={!busy}
         footer={<button type="button" className="portal-action ml-auto" disabled={busy} onClick={() => setOpen(false)}>Fechar</button>}>
-        <p className="mb-3 text-sm text-slate-700">Somente consulta. A sessão continua sendo do Master.</p>
+        <p className="mb-3 text-sm text-slate-700">Você pode tramitar pelo perfil selecionado. O histórico identifica o Master nas operações registradas.</p>
         <label htmlFor="account-view-search" className="text-xs font-semibold text-slate-800">Buscar por nome ou e-mail</label>
         <input id="account-view-search" type="search" className="portal-input mt-1 w-full" value={query} disabled={busy}
           onChange={event => setQuery(event.target.value)} />
