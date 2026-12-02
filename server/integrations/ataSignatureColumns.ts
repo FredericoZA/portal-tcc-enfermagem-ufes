@@ -1,7 +1,7 @@
 import {PDFDocument,StandardFonts} from 'pdf-lib';
 import type {ProcessData} from '../../src/types';
 import {academicName,facultyRole} from '../../src/utils/personPresentation';
-import {documentMainBody,bodyEditRequests} from './googleDocsBody';
+import {documentMainBody} from './googleDocsBody';
 import type {SignatureSignerSnapshot} from '../../src/types/signatures';
 import {signaturePresentation} from './documentSignatureBlocks';
 
@@ -64,14 +64,23 @@ export async function ataSignatureColumnRequests(document:any,process:ProcessDat
  const output:Array<{text:string;name:boolean;first:boolean}>=[];
  for(const [left,right] of pairs){
   const a=wrap(left!.name),b=right?wrap(right.name):[];
-  for(let i=0;i<Math.max(a.length,b.length);i++)output.push({text:`\t${a[i]||''}\t${b[i]||''}`,name:true,first:i===0});
-  output.push({text:`\t${left!.role}\t${right?.role||''}`,name:false,first:false});
+  for(let i=0;i<Math.max(a.length,b.length);i++)output.push({text:`\t${a[i]||''}${b[i]?'\t'+b[i]:''}`,name:true,first:i===0});
+  output.push({text:`\t${left!.role}${right?'\t'+right.role:''}`,name:false,first:false});
  }
  const prefix=lines.slice(0,first).join('\n')+(first?'\n':'');
- const after=prefix+output.map(line=>line.text).join('\n')+(last+1<lines.length?'\n'+lines.slice(last+1).join('\n'):'');
+ const signatureText=output.map(line=>line.text).join('\n');
  const scope=body.tabId?{tabId:body.tabId}:{};
- const requests:AtaColumnRequests=bodyEditRequests(document,after);
- let start=body.startIndex+prefix.length;
+ const signatureStart=body.startIndex+prefix.length;
+ const signatureEnd=signatureStart+lines.slice(first,last+1).join('\n').length;
+ // Docs copies tab stops when inserting a newline inside an existing paragraph.
+ // Start inside the first signature paragraph and preserve the last paragraph break.
+ const insertion=signatureStart+String.fromCodePoint(lines[first].codePointAt(0)!).length;
+ const requests:AtaColumnRequests=[
+  {insertText:{location:{index:insertion,...scope},text:signatureText}},
+  {deleteContentRange:{range:{startIndex:insertion+signatureText.length,endIndex:signatureEnd+signatureText.length,...scope}}},
+  {deleteContentRange:{range:{startIndex:signatureStart,endIndex:insertion,...scope}}},
+ ];
+ let start=signatureStart;
  for(const [i,line] of output.entries()){
   const range={startIndex:start,endIndex:start+line.text.length,...scope};
   const paragraphStyle={alignment:'START',indentStart:{magnitude:0,unit:'PT'},indentEnd:{magnitude:0,unit:'PT'},indentFirstLine:{magnitude:0,unit:'PT'},spaceAbove:{magnitude:line.first?10:0,unit:'PT'},spaceBelow:{magnitude:0,unit:'PT'},lineSpacing:100,keepWithNext:i<output.length-1};
@@ -96,6 +105,13 @@ export function assertAtaSignatureColumnReadback(document:any,expectedRows:strin
  }
 }
 export function assertAtaSignatureTabs(document:any){
- const rows=documentMainBody(document)?.layout.map(paragraph=>paragraph.runs.map(run=>run.text).join('').replace(/\n$/,'')).filter(text=>/^\t[^\t]*\t/.test(text))||[];
+ const paragraphs=documentMainBody(document)?.layout||[];
+ let inSignatureBlock=false;
+ const rows:string[]=[];
+ for(const paragraph of paragraphs){
+  const text=paragraph.runs.map(run=>run.text).join('').replace(/\n$/,'');
+  inSignatureBlock=/^\t[^\t]*\t/.test(text)||(inSignatureBlock&&text.startsWith('\t'));
+  if(inSignatureBlock)rows.push(text);
+ }
  if(rows.length)assertAtaSignatureColumnReadback(document,rows);
 }

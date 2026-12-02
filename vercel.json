@@ -21,7 +21,6 @@
     "SUPABASE_URL": "https://vvgdmycmotazqjvpywmk.supabase.co",
     "SUPABASE_SECURE_FILES_BUCKET": "portal-secure-transfer",
     "PORTAL_DRIVE_ROOT_FOLDER_ID": "1zkG3fBm2tJESZjZP0_7jStUuPNXCwRPS",
-    "PORTAL_DRIVE_TECHNICAL_FOLDER_ID": "1j1_8TCUjo09I9AA2QSP9gcNIMp2Rv3bn",
     "GOOGLE_ALLOW_EXISTING_MODEL_LINKS": "true",
     "ASTEN_INTEGRATION_ENABLED": "true",
     "ASTEN_AUTOMATIC_WORKFLOW_ENABLED": "true",
