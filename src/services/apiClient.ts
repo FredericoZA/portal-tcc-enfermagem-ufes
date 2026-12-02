@@ -313,7 +313,7 @@ export const apiClient = {
   }),
   getMe: () => fetchApi<{ userEmail: string; globalRoles: any[]; memberships: any[]; isAuthenticated: boolean; canRegisterProcess: boolean; viewingAccount?: string | null; accountView?: { masterEmail: string; targetName: string } | null }>('/api/me'),
   getAuthStatus:()=>fetchApi<{otp:{configured:boolean};google:{oauthConfigured:boolean;connected:boolean};bootstrapMasterConfigured:boolean}>('/api/setup/status'),
-  requestLoginCode:(email:string)=>fetchApi<{sent:boolean;expiresInMinutes:number;message:string}>('/api/auth/request-code',{method:'POST',body:JSON.stringify({email})}),
+  requestLoginCode:(email:string)=>requestAfterRuntimeBusy<{sent:boolean;expiresInMinutes:number;message:string}>('/api/auth/request-code',{method:'POST',body:JSON.stringify({email})}),
   verifyLoginCode:async(email:string,code:string)=>{
     const result=await fetchApi<any>('/api/auth/verify-code',{method:'POST',body:JSON.stringify({email,code})});
     // Successful OTP replaces the cookie, including in-place reauthentication.

@@ -50,14 +50,17 @@ test('HTTP OTP: ACK sem recebimento não autentica; inválido, expirado e falha 
   Object.assign(process.env,{NODE_ENV:'test',VERCEL:'',SUPABASE_URL:'',SUPABASE_SERVICE_ROLE_KEY:'',SUPABASE_SECRET_KEY:'',PORTAL_ALLOW_LOCAL_OTP_STORE:'true',PORTAL_PERSISTENCE_PROVIDER:'local_file',PORTAL_OTP_PEPPER:'otp-http-pepper-0123456789abcdefghijkl',PORTAL_OTP_DELIVERY_MODE:'log',PORTAL_SESSION_SECRET:'otp-http-session-0123456789abcdefghijkl'});
   const codes=new Map<string,string>();console.info=(value:string)=>{const match=String(value).match(/\] ([^:]+): (\d{6})$/);if(match)codes.set(match[1],match[2]);};
   const source=readFileSync('server.ts','utf8');const start=source.indexOf("  app.post('/api/auth/request-code'");const end=source.indexOf("  app.post('/api/auth/logout'",start);assert.ok(start>0&&end>start);
+  const verifyStart=source.indexOf("  app.post('/api/auth/verify-code'");
+  const verifyEnd=source.indexOf('  const showSavedReservationDecision=',verifyStart);
+  assert.ok(verifyStart>0&&verifyEnd>verifyStart);
   const emailStart=source.indexOf('function isValidPortalEmail(');const emailValidator=source.slice(emailStart,source.indexOf('\n}',emailStart)+2);
   const isValidPortalEmail=runInNewContext(ts.transpileModule('('+emailValidator+')',{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText,{normalizeEmail});
   const context={app,Date,Error,normalizeEmail,isValidPortalEmail,allowOtpRequestFromIp:()=>true,canRequestPortalAccess:(email:string)=>email.endsWith('@example.invalid'),
    enforceMinimumResponseTime:async()=>{},currentSettings:{},resolveInstallationProfile:()=>({portalName:'Portal fictício'}),readOtpChallengeCookie,setOtpChallengeCookie,OtpResendCooldownError,verifyPortalOtp,assertPortalSessionConfigured,setPortalSessionCookie,
    requestAuditedPortalOtp:async(input:Parameters<typeof requestPortalOtp>[0])=>{if(input.email==='delivery-failure@example.invalid')throw Error('Entrega sintética recusada');return requestPortalOtp(input);},
-   getUserRolesForEmail:()=>({globalRoles:[],memberships:[]}),
+   getUserRolesForEmail:()=>({globalRoles:[],memberships:[]}),getSupabaseRuntimeStatus:()=>({durablePersistenceReady:false}),
   };
-  runInNewContext(ts.transpileModule(source.slice(start,end),{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText,context);
+  runInNewContext(ts.transpileModule(source.slice(start,end)+source.slice(verifyStart,verifyEnd),{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText,context);
   listener=app.listen(0,'127.0.0.1');await new Promise<void>(resolve=>listener!.once('listening',resolve));const address=listener.address();assert.ok(address&&typeof address!=='string');const base=`http://127.0.0.1:${address.port}`;
   const post=(route:string,body:unknown,cookie='')=>fetch(base+route,{method:'POST',headers:{'content-type':'application/json',cookie},body:JSON.stringify(body)});
   const noSession=(response:Response)=>assert.doesNotMatch(response.headers.get('set-cookie')||'',/portal_tcc_session=/);

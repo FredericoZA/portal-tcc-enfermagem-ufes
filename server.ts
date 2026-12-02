@@ -771,26 +771,32 @@ function generateGoogleEventsFromProcesses(procs: ProcessData[]): GoogleCalendar
 let googleCalendarEventsStore: GoogleCalendarSyncedEvent[] = generateGoogleEventsFromProcesses(processesStore);
 
 
-// Helper to calculate user roles for an email
-function getUserRolesForEmail(email: string) {
-  const norm = normalizeEmail(email);
+function getGlobalRolesForEmail(norm: string, settings: GlobalSettings): GlobalRole[] {
   const globalRoles: GlobalRole[] = [];
 
   const masterEmails = [
-    normalizeEmail(currentSettings.masterEmail),
-    normalizeEmail(currentSettings.ownerEmail || '')
+    normalizeEmail(settings.masterEmail),
+    normalizeEmail(settings.ownerEmail || '')
   ].filter(Boolean);
 
-  const presidentEmail = normalizeEmail(currentSettings.commissionPresidentEmail || '');
+  const presidentEmail = normalizeEmail(settings.commissionPresidentEmail || '');
 
   if (masterEmails.includes(norm)) globalRoles.push('MASTER_ADMIN');
   if (presidentEmail && presidentEmail === norm) globalRoles.push('COMMISSION_PRESIDENT');
 
-  const memberships = membershipsStore.filter(
+  return globalRoles;
+}
+
+function getUserRolesForEmail(email: string, state?: PersistedPortalState) {
+  const norm = normalizeEmail(email);
+  const globalRoles = getGlobalRolesForEmail(norm, state?.settings ?? currentSettings);
+  const processes = state ? state.processes ?? [] : processesStore;
+  const activeMemberships = state ? state.memberships ?? [] : membershipsStore;
+  const memberships = activeMemberships.filter(
     (m) => m.active && normalizeEmail(m.email) === norm
   ).map(membership => {
     if (!membership.roles.includes('ADVISOR')) return membership;
-    const process = processesStore.find(item => item.id === membership.processId);
+    const process = processes.find(item => item.id === membership.processId);
     const isAdvisor = Boolean(process && normalizeEmail(process.orientador.email) === norm);
     return isAdvisor ? membership : { ...membership, roles: membership.roles.filter(role => role !== 'ADVISOR') };
   }).filter(membership => membership.roles.length > 0);
@@ -956,11 +962,15 @@ function canAccessProcess(email:string,id:string):boolean{
 }
 function authorizedProcessDriveReaderEmails(process:ProcessData):string[]{return processDriveReaderEmails(process,email=>canAccessProcess(email,process.id));}
 function hasFullAdministration(email:string):boolean{return getUserRolesForEmail(email).globalRoles.includes('MASTER_ADMIN');}
-function legacyEvaluationRole(record:LegacyAcademicRecord,email:string){
+function legacyEvaluationRole(record:LegacyAcademicRecord,email:string,state?:PersistedPortalState){
+  const students = state ? state.authorizedStudents ?? [] : authorizedStudentsStore;
   return legacyEvaluationParticipantRole(record,email,{
-    isTrustedVerifier:hasFullAdministration,
-    isAccessRevoked:(address,id)=>removedAccessProcessKeys.has(accessProcessKey(address,id))||
-      authorizedStudentsStore.some(entry=>normalizeEmail(entry.email)===address&&entry.active===false),
+    isTrustedVerifier:address=>getGlobalRolesForEmail(normalizeEmail(address),state?.settings ?? currentSettings).includes('MASTER_ADMIN'),
+    isAccessRevoked:(address,id)=>{
+      const key=accessProcessKey(address,id);
+      return (state ? state.removedAccessProcessKeys?.includes(key) : removedAccessProcessKeys.has(key))||
+        students.some(entry=>normalizeEmail(entry.email)===address&&entry.active===false);
+    },
   });
 }
 function isInPresidencyDeclarationQueue(process:ProcessData):boolean{
@@ -1011,13 +1021,18 @@ function validateDistinctProcessParticipants(input:{aluno1:any;aluno2?:any;orien
   if(new Set(evaluators).size!==evaluators.length)return'Orientador, coorientador e membros da banca precisam usar e-mails distintos.';
   return null;
 }
-function canRequestPortalAccess(email:string):boolean{
+function canRequestPortalAccess(email:string,state?:PersistedPortalState):boolean{
   const normalized=normalizeEmail(email);
   if(!normalized)return false;
-  if(getUserRolesForEmail(normalized).globalRoles.length>0)return true;
-  if(administrationTransfersStore.some(transfer=>transfer.status==='PENDING_TARGET_ACCEPTANCE'&&new Date(transfer.expiresAt).getTime()>Date.now()&&transfer.targetEmail===normalized&&hasFullAdministration(transfer.requestedBy)))return true;
-  return authorizedStudentsStore.some(entry=>entry.active&&normalizeEmail(entry.email)===normalized)||
-    legacyAcademicRecordsStore.some(record=>Boolean(legacyEvaluationRole(record,normalized)));
+  const settings=state?.settings ?? currentSettings;
+  if(getGlobalRolesForEmail(normalized,settings).length>0)return true;
+  const transfers=state ? state.administrationTransfers ?? [] : administrationTransfersStore;
+  if(transfers.some(transfer=>transfer.status==='PENDING_TARGET_ACCEPTANCE'&&new Date(transfer.expiresAt).getTime()>Date.now()&&transfer.targetEmail===normalized
+    &&getGlobalRolesForEmail(normalizeEmail(transfer.requestedBy),settings).includes('MASTER_ADMIN')))return true;
+  const students=state ? state.authorizedStudents ?? [] : authorizedStudentsStore;
+  const legacyRecords=state ? state.legacyAcademicRecords ?? [] : legacyAcademicRecordsStore;
+  return students.some(entry=>entry.active&&normalizeEmail(entry.email)===normalized)||
+    legacyRecords.some(record=>Boolean(legacyEvaluationRole(state ? canonicalLegacyRecord(record) : record,normalized,state)));
 }
 function canRegisterProcess(email:string):boolean{
   if(hasFullAdministration(email))return true;
@@ -2588,6 +2603,45 @@ export async function createPortalApp() {
     readLocal:()=>{const state=loadPersistedPortalState();return state.processes?{...state,settings:state.settings||structuredClone(currentSettings)}:{processes:structuredClone(processesStore),settings:structuredClone(currentSettings),revokedSessionIds:[...revokedSessionIdsStore],processDeletionTasks:structuredClone(processDeletionTasksStore),auditLogs:structuredClone(auditLogsStore)};},
   }));
 
+  // The OTP table consumes the challenge atomically. Checking the code needs
+  // committed permissions, but never hydrates or modifies the shared runtime.
+  app.post('/api/auth/verify-code',async(req,res)=>{
+    res.setHeader('Cache-Control','private, no-store');
+    const startedAt=Date.now();
+    const email=normalizeEmail(String(req.body?.email||''));
+    const code=String(req.body?.code||'').trim();
+    const challengeId=readOtpChallengeCookie(req);
+    const deny=async()=>{
+      await enforceMinimumResponseTime(startedAt);
+      return res.status(401).json({error:'Código inválido ou expirado.'});
+    };
+    if(!isValidPortalEmail(email)||!/^\d{6}$/.test(code)||!challengeId)return deny();
+
+    let state:PersistedPortalState|undefined;
+    try{
+      if(getSupabaseRuntimeStatus().durablePersistenceReady){
+        state=await refreshPortalRuntimeLiteState<PersistedPortalState>(false) ?? undefined;
+        if(!state?.settings)throw new Error('Permissões indisponíveis.');
+      }
+    }catch{
+      await enforceMinimumResponseTime(startedAt);
+      res.setHeader('Retry-After','5');
+      return res.status(503).json({error:'Não foi possível confirmar as permissões atuais. Tente novamente.',code:'RUNTIME_STATE_UNAVAILABLE'});
+    }
+    if(!canRequestPortalAccess(email,state))return deny();
+
+    try{
+      assertPortalSessionConfigured();
+      const roles=getUserRolesForEmail(email,state);
+      await verifyPortalOtp({email,code,challengeId});
+      const identity=setPortalSessionCookie(res,email,'EMAIL_OTP');
+      await enforceMinimumResponseTime(startedAt);
+      return res.json({userEmail:email,globalRoles:roles.globalRoles,memberships:roles.memberships,isAuthenticated:true,expiresAt:new Date(identity.expiresAt*1000).toISOString()});
+    }catch{
+      return deny();
+    }
+  });
+
   const showSavedReservationDecision=async(req:express.Request,res:express.Response)=>{
     if(req.method!=='GET'&&req.method!=='POST')return false;
     const saved=await readSavedReservationDecision(req.path,reservationSecret,()=>loadPortalCalendarSnapshot(2_000));
@@ -3365,20 +3419,6 @@ export async function createPortalApp() {
       }
       return res.status(503).json({error:error instanceof Error?error.message:'Não foi possível enviar o código. Tente novamente mais tarde.'});
     }
-  });
-
-  app.post('/api/auth/verify-code',async(req,res)=>{
-    const startedAt=Date.now();
-    const email=normalizeEmail(String(req.body?.email||''));
-    if(!canRequestPortalAccess(email)){await enforceMinimumResponseTime(startedAt);return res.status(401).json({error:'Código inválido ou expirado.'});}
-    try{
-      assertPortalSessionConfigured();
-      await verifyPortalOtp({email,code:String(req.body?.code||''),challengeId:readOtpChallengeCookie(req)});
-      const identity=setPortalSessionCookie(res,email,'EMAIL_OTP');
-      const roles=getUserRolesForEmail(email);
-      await enforceMinimumResponseTime(startedAt);
-      res.json({userEmail:email,globalRoles:roles.globalRoles,memberships:roles.memberships,isAuthenticated:true,expiresAt:new Date(identity.expiresAt*1000).toISOString()});
-    }catch{await enforceMinimumResponseTime(startedAt);res.status(401).json({error:'Código inválido ou expirado.'});}
   });
 
   app.post('/api/auth/logout',async(req,res)=>{const identity=getPortalIdentity(req);if(identity?.sessionId){revokedSessionIdsStore.add(identity.sessionId);await persistPortalStateDurably();}clearPortalSessionCookie(res);writeAccountViewCookie(res,identity,null);res.json({signedOut:true});});
