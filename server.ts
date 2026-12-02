@@ -1557,12 +1557,13 @@ async function syncStoredProcessData(portalProcess:ProcessData,accessToken:strin
   if(!await current())throw Error('Os dados foram alterados durante a sincronização.');
   portalProcess.driveDataSync={status:'SYNCED',revision,updatedAt:new Date().toISOString(),fileId:file.id,folderId,sha256};
 }
-async function ensureStoredProcessFolder(portalProcess:ProcessData,accessToken:string,rootFolderId:string):Promise<string>{
+async function ensureStoredProcessFolder(portalProcess:ProcessData,accessToken:string,rootFolderId:string,options:{deferDataSync?:boolean}={}):Promise<string>{
   if(portalProcess.legacyRecord&&!portalProcess.driveFolderId)throw Error('A pasta original do legado precisa ser vinculada antes desta operação.');
   const folder=localReviewFilesEnabled()
     ?portalProcess.driveFolderId?{id:portalProcess.driveFolderId,webViewLink:portalProcess.driveFolderUrl}:await sourceFilesFolder({accessToken,rootFolderId,protocol:portalProcess.protocolo,processId:portalProcess.id})
     :await ensurePortalProcessDriveFolder({accessToken,rootFolderId,protocol:portalProcess.protocolo,processId:portalProcess.id,folderId:portalProcess.driveFolderId,studentNames:[portalProcess.aluno1.nome,portalProcess.aluno2?.nome].filter(Boolean) as string[],legacy:portalProcess.legacyRecord});
   portalProcess.driveFolderId=folder.id;portalProcess.driveFolderUrl=folder.webViewLink;portalProcess.driveSyncedAt=new Date().toISOString();
+  if(options.deferDataSync)return folder.id;
   try{await syncStoredProcessData(portalProcess,accessToken);}
   catch{if(!currentPublicationProcess(portalProcess))throw Error('O processo mudou durante o arquivamento.');portalProcess.driveDataSync={...portalProcess.driveDataSync,status:'PENDING',revision:portalProcess.dataRevision,updatedAt:new Date().toISOString(),lastError:'O arquivo do processo foi preservado. A atualização dos dados no Drive está pendente.'};}
   return folder.id;
@@ -1624,10 +1625,10 @@ async function retryPendingProcessData(): Promise<number> {
   for (const process of batch) await syncPersistedProcessData(process, accessToken);
   return batch.length;
 }
-async function ensureWorkflowProcessFolder(portalProcess:ProcessData):Promise<{accessToken:string;folderId:string}>{
+async function ensureWorkflowProcessFolder(portalProcess:ProcessData,options?:{deferDataSync?:boolean}):Promise<{accessToken:string;folderId:string}>{
   const accessToken=await getGoogleWorkspaceAccessToken();
   if(!currentSettings.driveRootFolderId)throw new Error('Configure a pasta raiz privada do Google Drive antes de executar o fluxo.');
-  const folderId=await ensureStoredProcessFolder(portalProcess,accessToken,currentSettings.driveRootFolderId);
+  const folderId=await ensureStoredProcessFolder(portalProcess,accessToken,currentSettings.driveRootFolderId,options);
   return{accessToken,folderId};
 }
 function assertSafeWorkflowDocumentEvent(type:'CONVITE'|'ATA'|'TERMO'|'DECLARACAO',eventCode:WorkflowEventCode):void{
@@ -5637,7 +5638,9 @@ export async function createPortalApp() {
         let accessToken:string|undefined;
         let savedFileId:string|undefined;
         try{
-          const folder=await ensureWorkflowProcessFolder(updated);
+          // A revisão nova ainda é uma candidata. Vincule a pasta agora e
+          // registre a sincronização dos dados junto com o conceito.
+          const folder=await ensureWorkflowProcessFolder(updated,{deferDataSync:true});
           accessToken=folder.accessToken;
           await verifyPrivateDriveFolder(accessToken,folder.folderId);
           const fileName=buildPortalDriveFileName({
@@ -5654,6 +5657,9 @@ export async function createPortalApp() {
             return res.status(409).json({error:'Os dados ou o acesso mudaram durante a correção. Confira a ata atualizada.'});
           }
           updated.avaliacao.reviewedAta={...reviewed.source,fileId:savedFileId,signaturePolicySnapshot:captureSignaturePolicySnapshot(updated,'ATA',currentSettings)};
+          updated.driveDataSync={
+            fileId:updated.driveDataSync?.fileId,status:'PENDING',revision:updated.dataRevision,updatedAt:nowISO,
+          };
           delete updated.avaliacao.documentText;
         }catch(error){
           if(savedFileId&&accessToken)await discardAtaCopy(accessToken,savedFileId).catch(()=>undefined);
