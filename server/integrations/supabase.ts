@@ -538,7 +538,7 @@ async function readConditionalRuntimeProjection(
   return{available:true,snapshot:{endpoint,revision,payload,fingerprint}};
 }
 
-export async function loadPortalRuntimeLiteState<T extends object>():Promise<T|null>{
+export async function loadPortalRuntimeLiteState<T extends object>(trackRevision=true):Promise<T|null>{
   if(!getSupabaseRuntimeStatus().durablePersistenceReady)return null;
   const endpoint=stateEndpoint();
   const conditional=await readConditionalRuntimeProjection('LITE',cachedLiteSnapshot);
@@ -552,7 +552,7 @@ export async function loadPortalRuntimeLiteState<T extends object>():Promise<T|n
   );
   if(response.status===404){
     const detail=await response.clone().json().catch(()=>null);
-    if(detail?.code==='PGRST202')return loadPortalRuntimeState<T>();
+    if(detail?.code==='PGRST202')return loadPortalRuntimeState<T>(trackRevision);
   }
   if(!response.ok)throw await runtimeReadFailure(response,'SNAPSHOT');
   const rows:unknown=await response.json();
@@ -574,15 +574,23 @@ export async function loadPortalRuntimeLiteState<T extends object>():Promise<T|n
 }
 
 /** Mesmo GET de revisão existente; uma atualização não reutiliza snapshot antigo. */
-export async function refreshPortalRuntimeLiteState<T extends object>():Promise<T|null>{
+export async function refreshPortalRuntimeLiteState<T extends object>(trackRevision=true):Promise<T|null>{
   if(!getSupabaseRuntimeStatus().durablePersistenceReady)return null;
-  const cached=cachedLiteSnapshot;
-  if(cached?.endpoint===stateEndpoint()){
+  const endpoint=stateEndpoint();
+  const lite=cachedLiteSnapshot?.endpoint===endpoint ? cachedLiteSnapshot : undefined;
+  // A confirmação de OTP pode compartilhar a revisão confirmada logo após o
+  // envio do código, quando a instância já possui o snapshot completo em memória.
+  const canonical=!trackRevision&&cachedSnapshot?.endpoint===endpoint ? cachedSnapshot : undefined;
+  if(lite||canonical){
     const revision=await readPortalRuntimeRevision();
     if(revision===null)throw new Error('O estado persistido não foi encontrado no Supabase.');
-    if(revision===cached.revision)return confirmedRuntimeRead(structuredClone(cached.payload) as T,revision);
+    if(revision===lite?.revision)return confirmedRuntimeRead(structuredClone(lite.payload) as T,revision);
+    if(revision===canonical?.revision){
+      const {auditLogs:_auditLogs,...payload}=canonical.payload as {auditLogs?:unknown};
+      return confirmedRuntimeRead(structuredClone(payload) as T,revision);
+    }
   }
-  return loadPortalRuntimeLiteState<T>();
+  return loadPortalRuntimeLiteState<T>(trackRevision);
 }
 
 /**

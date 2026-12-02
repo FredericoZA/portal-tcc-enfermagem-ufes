@@ -66,6 +66,7 @@ process.on('message',message=>{
  if(message?.kind==='release-gmail')gmailGates.get(message.id)?.();
  if(message?.kind==='release-commit')commitGate?.();
  if(message?.kind==='deny-revision'){denyRevision=true;emit({kind:'revision-denied'});}
+ if(message?.kind==='allow-revision'){denyRevision=false;emit({kind:'revision-allowed'});}
  if(message?.kind==='change-master'){
    denyRevision=false;
    payload.settings.masterEmail='new-master@fixture.invalid';
@@ -96,6 +97,12 @@ globalThis.fetch=async(input,init={})=>{
    if(init.method==='POST'){const row=JSON.parse(String(init.body));secrets.set(row.provider,row);return new Response(null,{status:201});}
    const provider=(url.searchParams.get('provider')||'').replace(/^eq\./,'');
    return Response.json(secrets.has(provider)?[structuredClone(secrets.get(provider))]:[]);
+  }
+  if(url.pathname.endsWith('/rpc/portal_read_runtime_projection_v1')){
+   emit({kind:'lite-read'});
+   if(denyRevision)return Response.json({}, {status:403});
+   const {auditLogs,...lite}=structuredClone(payload);
+   return Response.json([{revision,fingerprint:'1'.repeat(64),payload:lite}]);
   }
   if(url.pathname.endsWith('/portal_runtime_state')){
    if(url.searchParams.get('select')==='revision'){
@@ -136,7 +143,7 @@ test('HTTP: desconexão durante envio mantém exclusão até Gmail e commit, sem
   const processFixture=structuredClone(DEMO_PROCESSES[0]);processFixture.id='request-lifecycle-fixture';
   const delivery=initialEmailDelivery({processId:processFixture.id,protocol:processFixture.protocolo,recipient:processFixture.aluno1.email,
     subject:'Envio sintético isolado',text:'Mensagem sintética sem links pessoais.',templateId:'fixture-operational',idempotencyKey:'request-lifecycle-mail'});
-  const state={settings:structuredClone(INITIAL_SETTINGS),processes:[processFixture],signatureJobs:[],memberships:[],emailDeliveries:[delivery],auditLogs:[]};
+  const state={settings:{...structuredClone(INITIAL_SETTINGS),commissionPresidentEmail:'president@fixture.invalid'},processes:[processFixture],signatureJobs:[],memberships:[],emailDeliveries:[delivery],auditLogs:[]};
   const statePath=path.join(directory,'portal-state.json');
   await writeFile(statePath,JSON.stringify(state).replace(/data:image\/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/=]+/g,'/fixture-image.png'));
   const socket=createServer();await new Promise<void>(resolve=>socket.listen(0,'127.0.0.1',resolve));
@@ -178,10 +185,37 @@ test('HTTP: desconexão durante envio mantém exclusão até Gmail e commit, sem
     assert.equal(verified.status,200,await verified.clone().text());
     const session=verified.headers.getSetCookie().find(cookie=>cookie.startsWith('portal_tcc_session='))?.split(';')[0];
     assert.ok(session);
+    const presidentEmail=state.settings.commissionPresidentEmail;
+    const requestedPresident=await fetch(base+'/api/auth/request-code',{method:'POST',headers:contentType,body:JSON.stringify({email:presidentEmail})});
+    assert.equal(requestedPresident.status,200);
+    await waitUntil(()=>events.filter(event=>event.kind==='otp').length===2);
+    const presidentChallenge=requestedPresident.headers.getSetCookie()[0]?.split(';')[0];
+    assert.ok(presidentChallenge);
+    const presidentCode=events.filter(event=>event.kind==='otp')[1].code;
     const url=`${base}/api/admin/email-deliveries/${delivery.id}/retry`,headers={cookie:session,...contentType};
     const first=httpRequest(url,{method:'POST',headers});first.on('error',()=>{});first.end('{}');
     await waitUntil(()=>events.some(event=>event.kind==='gmail-waiting'));
     const before=events.filter(event=>event.kind==='hydrate').length;
+    const confirmPresident=()=>fetch(base+'/api/auth/verify-code',{
+      method:'POST',headers:{...contentType,cookie:presidentChallenge},
+      body:JSON.stringify({email:presidentEmail,code:presidentCode}),
+      signal:AbortSignal.timeout(3_000),
+    });
+    child.send?.({kind:'deny-revision'});
+    await waitUntil(()=>events.some(event=>event.kind==='revision-denied'));
+    const unconfirmed=await confirmPresident();
+    assert.equal(unconfirmed.status,503);
+    assert.equal((await unconfirmed.json()).code,'RUNTIME_STATE_UNAVAILABLE');
+    assert.equal(unconfirmed.headers.get('set-cookie'),null);
+    child.send?.({kind:'allow-revision'});
+    await waitUntil(()=>events.some(event=>event.kind==='revision-allowed'));
+    const [attemptA,attemptB]=await Promise.all([confirmPresident(),confirmPresident()]);
+    assert.deepEqual([attemptA.status,attemptB.status].sort(),[200,401]);
+    const signedIn=[attemptA,attemptB].find(response=>response.ok)!;
+    assert.deepEqual((await signedIn.json()).globalRoles,['COMMISSION_PRESIDENT']);
+    assert.match(signedIn.headers.get('set-cookie')||'',/portal_tcc_session=/);
+    assert.equal(events.filter(event=>event.kind==='hydrate').length,before,'Confirmar o código não hidrata o runtime compartilhado.');
+    assert.equal(events.filter(event=>event.kind==='lite-read').length,0,'Revisão confirmada reaproveita o snapshot já em memória.');
     first.destroy();
     let readFinished=false,retryFinished=false;
     const read=fetch(base+'/api/admin/email-deliveries',{headers}).then(async response=>{readFinished=true;assert.equal(response.status,200);return response.json();});
@@ -210,7 +244,7 @@ test('HTTP: desconexão durante envio mantém exclusão até Gmail e commit, sem
     assert.equal(events.filter(event=>event.kind==='hydrate').length,readsAfterCommit,'Revisão igual não transfere o estado inteiro.');
 
     child.send?.({kind:'deny-revision'});
-    await waitUntil(()=>events.some(event=>event.kind==='revision-denied'));
+    await waitUntil(()=>events.filter(event=>event.kind==='revision-denied').length===2);
     assert.equal((await fetch(base+'/api/admin/email-deliveries',{headers})).status,503,'Uma falha na conferência não usa permissões guardadas.');
     assert.equal(events.filter(event=>event.kind==='hydrate').length,readsAfterCommit);
 
