@@ -64,18 +64,18 @@ test('missing technical root never creates a third academic folder in developmen
   await assert.rejects(resolvePortalTechnicalRoot('fixture-token',rootId),/PORTAL_DRIVE_TECHNICAL_FOLDER_ID/);
 });
 
-test('technical folders nested inside Documentos fail before writes, even when not direct academic-root children',async t=>{
+test('technical folders inside Processos fail before writes even when their access is limited',async t=>{
   const previous=process.env.PORTAL_DRIVE_TECHNICAL_FOLDER_ID;
   process.env.PORTAL_DRIVE_TECHNICAL_FOLDER_ID='technical_root_123456';
   t.after(()=>{if(previous===undefined)delete process.env.PORTAL_DRIVE_TECHNICAL_FOLDER_ID;else process.env.PORTAL_DRIVE_TECHNICAL_FOLDER_ID=previous;});
   t.mock.method(globalThis,'fetch',async(input:unknown,init?:RequestInit)=>{
     assert.ok(!init?.method||init.method==='GET');
     const url=new URL(String(input));
-    if(url.pathname.endsWith('/files/technical_root_123456'))return reply({...folder('technical_root_123456','Sistema','documents_123456'),capabilities:{canAddChildren:true}});
-    assert.ok(url.pathname.endsWith('/files/documents_123456'));
-    return reply(folder('documents_123456','Documentos',rootId));
+    if(url.pathname.endsWith('/files/technical_root_123456'))return reply({...folder('technical_root_123456','Sistema','processes_123456'),inheritedPermissionsDisabled:true,capabilities:{canAddChildren:true}});
+    assert.ok(url.pathname.endsWith('/files/processes_123456'));
+    return reply(folder('processes_123456','Processos',rootId));
   });
-  await assert.rejects(resolvePortalTechnicalRoot('fixture-token',rootId),/fora da raiz acadêmica/);
+  await assert.rejects(resolvePortalTechnicalRoot('fixture-token',rootId),/use Documentos como pasta mãe direta/);
 });
 
 test('access-list template reads its old ID without recreating Sistema or uploading a duplicate',async t=>{
