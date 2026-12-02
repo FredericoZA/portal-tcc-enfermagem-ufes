@@ -1085,6 +1085,15 @@ function processOperator(res:express.Response,email:string,roles:AuditLog['actor
     ?{email:masterEmail,roles:['MASTER_ADMIN'] as AuditLog['actorRoles'],context:{viewedAccountEmail:email}}
     :{email,roles,context:{}};
 }
+async function recordSignatureOperationInAccountView(res:express.Response,email:string,job:SignatureJob,action:string){
+  if(!res.locals.accountView)return;
+  const operator=processOperator(res,email);
+  auditLogsStore.push({
+    id:`log-${randomBytes(12).toString('hex')}`,processId:job.processId,actorEmail:operator.email,actorRoles:operator.roles,
+    action,entityType:'signature_job',entityId:job.id,after:operator.context,timestamp:new Date().toISOString(),
+  });
+  await persistPortalStateDurably();
+}
 function buildOfficialTemplateReplacements(p:ProcessData,verificationCode?:string,extraVariables?:Record<string,unknown>,documentType?:string):Record<string,string>{
   const students=authorNames(p);const banca=(p.banca||[]).map(item=>`${academicName(item)}${item.instituicao?` (${item.instituicao})`:''}`).join(', ');const date=p.defesa?.startAt?formatDateExtensoWithWeekday(p.defesa.startAt):'';const time=p.defesa?.startAt?formatTime24h(p.defesa.startAt):'';const dateTime=[date,time&&`às ${time}`].filter(Boolean).join(' ');const local=p.defesa?.local||'';const result=p.avaliacao?.resultadoLabel||p.avaliacao?.resultadoCode||'';const replacements:Record<string,string>={
     CAMPO_01:students,CAMPO_02:p.titulo,CAMPO_03:p.orientador.nome,CAMPO_04:dateTime,CAMPO_06:banca,CAMPO_07_LOCAL:local,CAMPO_09:result,CAMPO_10:'',CAMPO_11:p.avaliacao?.parecer||'',CAMPO_12:p.protocolo,CAMPO_13:p.driveFolderUrl||'',CAMPO_COORIENTADOR:p.coorientador?.nome||'',
@@ -1261,7 +1270,10 @@ async function archiveStudioFormSubmission(process:ProcessData,form:any,submissi
   if (submission.archiveStatus === 'ARCHIVED') return submission;
   form = submission.formSnapshot || form;
   const questions=Array.isArray(form.questions)?form.questions:[];
-  const body=[`Formulário: ${String(form.title||submission.formId)}`,`Protocolo: ${process.protocolo}`,`Enviado por: ${submission.submittedBy}`,`Enviado em: ${submission.submittedAt}`,...questions.map((question:any)=>{const field=String(question.fieldKey||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-zA-Z0-9]+/g,'_').replace(/^_+|_+$/g,'').toUpperCase();return submission.answers[field]===undefined?null:`${question.label}: ${String(submission.answers[field])}`;}).filter(Boolean)].join('\n');
+  const submittedBy=submission.recordedBy
+    ?[`Registrado por: ${submission.recordedBy}`,`Perfil selecionado: ${submission.submittedBy}`]
+    :[`Enviado por: ${submission.submittedBy}`];
+  const body=[`Formulário: ${String(form.title||submission.formId)}`,`Protocolo: ${process.protocolo}`,...submittedBy,`Enviado em: ${submission.submittedAt}`,...questions.map((question:any)=>{const field=String(question.fieldKey||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-zA-Z0-9]+/g,'_').replace(/^_+|_+$/g,'').toUpperCase();return submission.answers[field]===undefined?null:`${question.label}: ${String(submission.answers[field])}`;}).filter(Boolean)].join('\n');
   const pdf=await createBrandedTextPdf({title:`Formulário - ${String(form.title||submission.formId)}`,protocol:process.protocolo,body,footer:`Checksum ${submission.checksum}`},currentSettings);
   try{
     const accessToken=await getGoogleWorkspaceAccessToken();if(!currentSettings.driveRootFolderId)throw new Error('Pasta raiz do Drive não configurada.');
@@ -2861,6 +2873,7 @@ export async function createPortalApp() {
     /^\/integrations\/asten\/status$/,
     /^\/repository\/document-availability$/,
     /^\/registration\/(?:bootstrap|draft)$/,
+    /^\/registration\/attempts\/[^/]+$/,
     /^\/forms\/registration-(?:schema|suggestions)$/,
     /^\/files\/previews\/[^/]+$/,
   ];
@@ -2905,6 +2918,7 @@ export async function createPortalApp() {
     limit:rateLimit({windowMs:60_000,limit:5,keyGenerator:req=>getPortalIdentity(req)!.email,standardHeaders:'draft-8',legacyHeaders:false}),
     email:req=>getPortalIdentity(req)?.email,
     master:email=>hasFullAdministration(email),
+    operator:processOperator,
     process:id=>{const live=processesStore.find(p=>p.id===id);if(live)return live;const r=legacyAcademicRecordsStore.find(r=>r.id===id);if(!r)return;return historicalPublicationProcess(r);},
     access:(email,p)=>hasFullAdministration(email)||canAccessProcess(email,p.id),
     replace:p=>{if(p.legacyRecord){const r=legacyAcademicRecordsStore.find(r=>r.id===p.id);if(!r)throw Error('Registro não encontrado.');storeHistoricalPublicationProcess(r,p);return;}const index=processesStore.findIndex(row=>row.id===p.id);if(index<0)throw Error('Processo não encontrado.');processesStore[index]=p;},
@@ -4559,6 +4573,7 @@ export async function createPortalApp() {
   async function createProcessHandler(req:express.Request,res:express.Response){
 
     const actorEmail=getPortalIdentity(req)!.email;
+    const operator=processOperator(res,actorEmail,['STUDENT']);
     const isAdministrative = hasFullAdministration(actorEmail);
     const attempt=req.body?.registrationAttempt;
     const attemptId=registrationAttemptProcessId(actorEmail,attempt);
@@ -4680,7 +4695,7 @@ export async function createPortalApp() {
       authorOrder:req.body.authorOrder,
       registrationAnswers: req.body.registrationAnswers && registrationAnswersWithoutIdentifiers(req.body.registrationAnswers),
       registrationRevision: currentSettings.integrationStudio?.revision || 0,
-      createdByEmail: actorEmail,
+      createdByEmail: operator.email,
       academicCycleId: currentAcademicCycle()?.id,
       coauthorAcceptance:{status:'NOT_REQUIRED'},
       aluno1: {
@@ -4736,11 +4751,11 @@ export async function createPortalApp() {
 
     processesStore.push(newProcess);
     processProtocolCountersStore=protocolReservation.counters;
-    upsertAuthorizedAccess({nome:newProcess.aluno1.nome,email:newProcess.aluno1.email,processId:newId,role:'STUDENT',origin:'TCC_FORM',actor:actorEmail});
-    if(newProcess.aluno2)upsertAuthorizedAccess({nome:newProcess.aluno2.nome,email:newProcess.aluno2.email,processId:newId,role:'STUDENT',origin:'TCC_FORM',actor:actorEmail});
-    upsertAuthorizedAccess({nome:newProcess.orientador.nome,email:newProcess.orientador.email,processId:newId,role:'ADVISOR',origin:'TCC_FORM',actor:actorEmail});
-    if(newProcess.coorientador)upsertAuthorizedAccess({nome:newProcess.coorientador.nome,email:newProcess.coorientador.email,processId:newId,role:'CO_ADVISOR',origin:'TCC_FORM',actor:actorEmail});
-    for(const examiner of newProcess.banca)upsertAuthorizedAccess({nome:examiner.nome,email:examiner.email,processId:newId,role:'EXAMINER',origin:'TCC_FORM',actor:actorEmail});
+    upsertAuthorizedAccess({nome:newProcess.aluno1.nome,email:newProcess.aluno1.email,processId:newId,role:'STUDENT',origin:'TCC_FORM',actor:operator.email});
+    if(newProcess.aluno2)upsertAuthorizedAccess({nome:newProcess.aluno2.nome,email:newProcess.aluno2.email,processId:newId,role:'STUDENT',origin:'TCC_FORM',actor:operator.email});
+    upsertAuthorizedAccess({nome:newProcess.orientador.nome,email:newProcess.orientador.email,processId:newId,role:'ADVISOR',origin:'TCC_FORM',actor:operator.email});
+    if(newProcess.coorientador)upsertAuthorizedAccess({nome:newProcess.coorientador.nome,email:newProcess.coorientador.email,processId:newId,role:'CO_ADVISOR',origin:'TCC_FORM',actor:operator.email});
+    for(const examiner of newProcess.banca)upsertAuthorizedAccess({nome:examiner.nome,email:examiner.email,processId:newId,role:'EXAMINER',origin:'TCC_FORM',actor:operator.email});
 
     // Create memberships
     membershipsStore.push({
@@ -4805,15 +4820,15 @@ export async function createPortalApp() {
     auditLogsStore.push({
       id: `log-${Date.now()}`,
       processId: newId,
-      actorEmail,
-      actorRoles: ['STUDENT'],
+      actorEmail:operator.email,
+      actorRoles:operator.roles,
       action: 'CRIACAO_PROCESSO',
       entityType: 'processo',
       entityId: newId,
-      after: newProcess,
+      after: {...newProcess,...operator.context},
       timestamp: nowISO
     });
-    auditLogsStore.push({id:`reservation-request:${newId}:0`,processId:newId,actorEmail,actorRoles:['STUDENT'],action:'SOLICITACAO_RESERVA_REGISTRADA',entityType:'reservation',entityId:newId,after:{startAt:newProcess.defesa.startAt,endAt:newProcess.defesa.endAt,local:newProcess.defesa.local,reservationRevision:newProcess.defesa.reservationRevision||0},timestamp:nowISO});
+    auditLogsStore.push({id:`reservation-request:${newId}:0`,processId:newId,actorEmail:operator.email,actorRoles:operator.roles,action:'SOLICITACAO_RESERVA_REGISTRADA',entityType:'reservation',entityId:newId,after:{startAt:newProcess.defesa.startAt,endAt:newProcess.defesa.endAt,local:newProcess.defesa.local,reservationRevision:newProcess.defesa.reservationRevision||0,...operator.context},timestamp:nowISO});
     if(defenseConflicts.length)auditLogsStore.push({id:`log-${Date.now()}-conflict`,processId:newId,actorEmail,actorRoles:getUserRolesForEmail(actorEmail).globalRoles,action:'SOBRESCRITA_CONFLITO_DEFESA',entityType:'defense_schedule',entityId:newId,after:{reason:String(req.body?.conflictOverrideReason||'').trim(),conflicts:defenseConflicts},timestamp:nowISO});
 
     if (!localReviewFilesEnabled()) newProcess.driveDataSync = { status: 'PENDING', revision: newProcess.dataRevision, updatedAt: nowISO };
@@ -4843,7 +4858,7 @@ export async function createPortalApp() {
       const archived=await retryExistingFormArchiveJob(initialArchive,newProcess).finally(async()=>{
         if (newProcess.driveDataSync?.status === 'PENDING') await syncPersistedProcessData(newProcess);
       });
-      if(archived.status==='ARCHIVED')await resumeWorkflowAfterNativeFormArchive(newProcess,'CADASTRO_INICIAL',actorEmail);
+      if(archived.status==='ARCHIVED')await resumeWorkflowAfterNativeFormArchive(newProcess,'CADASTRO_INICIAL',operator.email);
     },{retain:beginRuntimeRequestTask,waitUntil:process.env.VERCEL?waitUntil:undefined,
       onError:()=>{console.error('[Cadastro] Registro salvo; ações posteriores permanecem pendentes.');}});
     if(!res.destroyed)return res.status(202).json({...newProcess,workflowPending:true,workflowProcessing:true});
@@ -4867,7 +4882,7 @@ export async function createPortalApp() {
     if (!process || !canAccessProcess(identity.email, process.id)) return res.status(404).json({ error: 'Formulário não encontrado.' });
     if (process.status === 'CONCLUIDO') return res.status(409).json({ error: 'O processo está concluído. Solicite uma correção formal à secretaria.' });
     const form = currentSettings.integrationStudio?.formTemplates?.find(item => String(item.id) === req.params.formId);
-    if (!form || form.isActive === false) return res.status(404).json({ error: 'Formulário não encontrado ou não publicado.' });
+    if (!form || form.isActive === false || !canUseStudioForm(identity.email,process.id,form) || !studioFormIsReleased(identity.email,process.id,req.params.formId)) return res.status(404).json({ error: 'Formulário não encontrado ou não publicado.' });
     const formRevision = Number(currentSettings.integrationStudio?.revision || 0);
     if (!Number.isInteger(req.body?.expectedFormRevision) || req.body.expectedFormRevision !== formRevision) return res.status(409).json({ error: 'O formulário foi atualizado. Recarregue e confira os campos antes de enviar.', code: 'STALE_FORM_REVISION' });
     const questions = formQuestionsWithoutIdentifiers((Array.isArray(form.questions) ? form.questions : []) as import('./src/types/operationalConfig').RegistrationQuestion[]);
@@ -4879,21 +4894,23 @@ export async function createPortalApp() {
     const existing = studioFormSubmissionsStore.find(item => [checksum, legacyChecksum].includes(item.checksum) && item.submittedBy === identity.email);
     if (existing) return res.status(existing.archiveStatus === 'ARCHIVED' && !existing.workflowPending ? 200 : 202).json(existing);
     const submittedAt = new Date().toISOString();
+    const operator=processOperator(res,identity.email,[...getUserRolesForEmail(identity.email).globalRoles,...getActiveProcessRoles(identity.email,process.id)]);
     const submission: StudioFormSubmission = {
       id: `form-submission-${checksum.slice(0, 24)}`, processId: process.id, formId: req.params.formId, formRevision,
       submittedBy: identity.email, submittedAt, answers, checksum, archiveStatus: 'PENDING', workflowPending: true,
+      ...(operator.context.viewedAccountEmail?{recordedBy:operator.email}:{}),
       formSnapshot: { title: String(form.title || form.id), questions: structuredClone(questions) },
     };
     studioFormSubmissionsStore.push(submission);
-    auditLogsStore.push({ id: `log-${submission.id}`, processId: process.id, actorEmail: identity.email,
-      actorRoles: [...getUserRolesForEmail(identity.email).globalRoles, ...getActiveProcessRoles(identity.email, process.id)],
+    auditLogsStore.push({ id: `log-${submission.id}`, processId: process.id, actorEmail: operator.email,
+      actorRoles: operator.roles,
       action: 'ENVIO_FORMULARIO_PERSONALIZADO', entityType: 'studio_form_submission', entityId: submission.id,
-      after: { formId: submission.formId, formRevision, checksum }, timestamp: submittedAt });
+      after: { formId: submission.formId, formRevision, checksum,...operator.context }, timestamp: submittedAt });
     // Save the original questions and answers before calling any provider.
     await persistPortalStateDurably();
     await archiveStudioFormSubmission(process, form, submission);
     if (submission.archiveStatus === 'ARCHIVED') {
-      const run = await executeConfiguredWorkflowEvent(process, `FORM_${submission.formId}_SUBMITTED`, identity.email, answers);
+      const run = await executeConfiguredWorkflowEvent(process, `FORM_${submission.formId}_SUBMITTED`, operator.email, answers);
       submission.workflowPending = run?.status !== 'COMPLETED';
       submission.workflowError = submission.workflowPending ? run?.actions.find(a => a.status === 'FAILED')?.error || 'A secretaria deve revisar a continuidade desta etapa.' : undefined;
     } else submission.workflowError = submission.archiveError;
@@ -5740,6 +5757,7 @@ export async function createPortalApp() {
     const master=hasFullAdministration(identity.email);
     if(!process||!(master||canAccessProcess(identity.email,process.id))||(process.legacyRecord&&!master))return res.status(404).json({error:'Processo não encontrado.'});
     const roles=getActiveProcessRoles(identity.email,process.id);
+    const operator=processOperator(res,identity.email,[...getUserRolesForEmail(identity.email).globalRoles,...roles]);
     const publicationEditing=process.acervo?.publicationChange?.status==='EDITING';
     const uploadRevision=process.dataRevision,uploadRequestId=process.acervo?.publicationChange?.id;
     const assertUploadCurrent=()=>{
@@ -5787,7 +5805,7 @@ export async function createPortalApp() {
         const updated={...process,acervo:nextAcervo,dataRevision:process.dataRevision+1,updatedAt:now};
         if(publicationEditing)updated.acervo.publicationChange={...updated.acervo.publicationChange!,revision:updated.dataRevision};
         if(updated.legacyRecord){const r=legacyAcademicRecordsStore.find(r=>r.id===updated.id)!;storeHistoricalPublicationProcess(r,updated);}else processesStore[index]=updated;
-        auditLogsStore.push({id:`log-${Date.now()}`,processId:process.id,actorEmail:identity.email,actorRoles:[...getUserRolesForEmail(identity.email).globalRoles,...roles],action:replacingPrevious?'VERSAO_ARQUIVO_SUBSTITUIDA':'UPLOAD_PDF_DRIVE',entityType:'process_file',entityId:String(uploaded.id),before:previousId?{driveFileId:previousId,version:previousVersion||1,lifecycle:'SUPERSEDED',publicCopyFileId:previousPublicFileId||undefined}:undefined,after:{artifactType,fileName:String(uploaded.name||canonicalName),sha256,version,lifecycle:'CURRENT',publicationAuthorizationInvalidated:replacingPrevious,publicCopyAccessRemoved:Boolean(replacingPrevious&&previousPublicFileId)},timestamp:now});
+        auditLogsStore.push({id:`log-${Date.now()}`,processId:process.id,actorEmail:operator.email,actorRoles:operator.roles,action:replacingPrevious?'VERSAO_ARQUIVO_SUBSTITUIDA':'UPLOAD_PDF_DRIVE',entityType:'process_file',entityId:String(uploaded.id),before:previousId?{driveFileId:previousId,version:previousVersion||1,lifecycle:'SUPERSEDED',publicCopyFileId:previousPublicFileId||undefined}:undefined,after:{...operator.context,artifactType,fileName:String(uploaded.name||canonicalName),sha256,version,lifecycle:'CURRENT',publicationAuthorizationInvalidated:replacingPrevious,publicCopyAccessRemoved:Boolean(replacingPrevious&&previousPublicFileId)},timestamp:now});
         await persistPortalStateDurably();
         return{status:201,body:{id:String(uploaded.id),fileName:String(uploaded.name||canonicalName),downloadUrl:localUrl,sha256,version}};
       };
@@ -5852,6 +5870,7 @@ export async function createPortalApp() {
   const repositoryReopenLocks=new Set<string>();
   app.post('/api/processes/:id/repository/reopen',requireAuthenticated,async(req,res)=>{
     const identity=getPortalIdentity(req)!;
+    const operator=processOperator(res,identity.email,getUserRolesForEmail(identity.email).globalRoles);
     const process=processesStore.find(item=>item.id===req.params.id);
     if(!process||!canAccessProcess(identity.email,process.id))return res.status(404).json({error:'Processo não encontrado.'});
     if(!getActiveProcessRoles(identity.email,process.id).includes('STUDENT'))return res.status(403).json({error:'A entrega é editada por um dos autores.'});
@@ -5894,7 +5913,7 @@ export async function createPortalApp() {
       process.astenSignatureIntent=undefined;
       process.dataRevision++;process.status='AGUARDANDO_DADOS_FINAIS';process.etapaAtual='REPOSITORIO';process.updatedAt=new Date().toISOString();
       reopenRevision=process.dataRevision;reopenAuditId=`log-${Date.now()}-repository-reopen`;
-      auditLogsStore.push({id:reopenAuditId,processId:process.id,actorEmail:identity.email,actorRoles:getUserRolesForEmail(identity.email).globalRoles,action:'REABERTURA_ENTREGA_FINAL',entityType:'acervo',entityId:process.id,before,after:{...process.acervo,reopenReason:reason},timestamp:process.updatedAt});
+      auditLogsStore.push({id:reopenAuditId,processId:process.id,actorEmail:operator.email,actorRoles:operator.roles,action:'REABERTURA_ENTREGA_FINAL',entityType:'acervo',entityId:process.id,before,after:{...process.acervo,reopenReason:reason,...operator.context},timestamp:process.updatedAt});
       await persistPortalStateDurably();res.json(process);
     }catch(error){
       const durable=getSupabaseRuntimeStatus().durablePersistenceReady;
@@ -5907,7 +5926,7 @@ export async function createPortalApp() {
             // Do not let the response barrier replay its old rejection afterward.
             remotePersistenceQueue=settlePreviousRuntimeWrites(remotePersistenceQueue);
             const current=processesStore.find(item=>item.id===process.id);
-            const recorded=Boolean(reopenAuditId&&remote.auditLogs?.some(log=>log.id===reopenAuditId&&log.processId===process.id&&log.actorEmail===identity.email&&log.action==='REABERTURA_ENTREGA_FINAL'));
+            const recorded=Boolean(reopenAuditId&&remote.auditLogs?.some(log=>log.id===reopenAuditId&&log.processId===process.id&&log.actorEmail===operator.email&&log.action==='REABERTURA_ENTREGA_FINAL'));
             if(recorded&&current?.dataRevision===reopenRevision&&current.status==='AGUARDANDO_DADOS_FINAIS'&&current.etapaAtual==='REPOSITORIO'&&!current.acervo?.submittedAt&&!current.acervo?.authorizationConfirmedAt&&!current.acervo?.publishFullWork&&!current.acervo?.publishExpandedAbstract&&!current.astenSignatureIntent&&canAccessProcess(identity.email,current.id)&&getActiveProcessRoles(identity.email,current.id).includes('STUDENT'))return res.json(current);
           }
         }catch{/* An unconfirmed write stays failed; never repeat a commit or use defaults. */}
@@ -5928,6 +5947,7 @@ export async function createPortalApp() {
     const process=processesStore[index];
     if(!canAccessProcess(identity.email,process.id))return res.status(404).json({error:'Processo não encontrado.'});
     const finalDataRoles=getActiveProcessRoles(identity.email,process.id);
+    const operator=processOperator(res,identity.email,getUserRolesForEmail(identity.email).memberships.flatMap(m=>m.roles));
     if(!finalDataRoles.includes('STUDENT'))return res.status(403).json({error:'Somente um dos autores pode confirmar a entrega final.'});
     const blocker = finalDeliveryBlocker(process, ataArchived(process, signatureJobsStore));
     if (blocker) return res.status(409).json(blocker);
@@ -5949,11 +5969,11 @@ export async function createPortalApp() {
     if(!trabalhoCompletoFileUrl||(process.avaliacao.documentRevision!==undefined&&!process.acervo?.trabalhoCompletoFileId))return res.status(400).json({error:'Anexe o PDF do trabalho de conclusão de curso.'});
     if(publishExpandedAbstract&&!process.acervo?.resumoExpandidoFileId)return res.status(400).json({error:'Anexe o resumo expandido antes de autorizar sua publicação.'});
     const now=new Date().toISOString();
-    const updated:ProcessData={...process,signatureProviderPreferences:{...process.signatureProviderPreferences,TERMO:signatureProvider},etapaAtual:'ASSINATURA',status:'AGUARDANDO_ASSINATURA',acervo:{...process.acervo,palavrasChave,resumoSintese,trabalhoCompletoFileUrl,publishFullWork,publishExpandedAbstract,workType,isPublic:publishFullWork,authorizationConfirmedAt:wantsPublication?now:undefined,publicationRequestedAt:wantsPublication?now:undefined,publicationWithdrawnAt:undefined,publicationWithdrawnBy:undefined,publicationWithdrawalReason:undefined,firstSubmittedAt:process.acervo?.firstSubmittedAt||now,submittedAt:now,submittedBy:identity.email},dataRevision:process.dataRevision+1,updatedAt:now};
+    const updated:ProcessData={...process,signatureProviderPreferences:{...process.signatureProviderPreferences,TERMO:signatureProvider},etapaAtual:'ASSINATURA',status:'AGUARDANDO_ASSINATURA',acervo:{...process.acervo,palavrasChave,resumoSintese,trabalhoCompletoFileUrl,publishFullWork,publishExpandedAbstract,workType,isPublic:publishFullWork,authorizationConfirmedAt:wantsPublication?now:undefined,publicationRequestedAt:wantsPublication?now:undefined,publicationWithdrawnAt:undefined,publicationWithdrawnBy:undefined,publicationWithdrawalReason:undefined,firstSubmittedAt:process.acervo?.firstSubmittedAt||now,submittedAt:now,submittedBy:operator.email},dataRevision:process.dataRevision+1,updatedAt:now};
     if(wantsPublication)queueAutomaticAsten(updated,'TERMO');
     else if(declarationReady(updated,signatureJobsStore))queueAutomaticAsten(updated,'DECLARACAO');
     processesStore[index]=updated;
-    auditLogsStore.push({id:`log-${Date.now()}`,processId:process.id,actorEmail:identity.email,actorRoles:getUserRolesForEmail(identity.email).memberships.flatMap(m=>m.roles),action:'CONCLUSAO_DADOS_REPOSITORIO',entityType:'acervo',entityId:process.id,before:process.acervo,after:updated.acervo,timestamp:now});
+    auditLogsStore.push({id:`log-${Date.now()}`,processId:process.id,actorEmail:operator.email,actorRoles:operator.roles,action:'CONCLUSAO_DADOS_REPOSITORIO',entityType:'acervo',entityId:process.id,before:process.acervo,after:{...updated.acervo,...operator.context},timestamp:now});
     await persistPortalStateDurably();
     const submittedIntent=updated.astenSignatureIntent;
     if(submittedIntent&&(submittedIntent.documentType==='TERMO'||submittedIntent.documentType==='DECLARACAO')){
@@ -5963,20 +5983,20 @@ export async function createPortalApp() {
       const followup=new Promise<void>(resolve=>setImmediate(resolve)).then(async()=>{
         if(!stillCurrent()||updated.astenSignatureIntent!==submittedIntent)return;
         try{
-          const repositoryRun=await executeConfiguredWorkflowEvent(updated,'REPOSITORY_SUBMITTED',identity.email);
+          const repositoryRun=await executeConfiguredWorkflowEvent(updated,'REPOSITORY_SUBMITTED',operator.email);
           if(!stillCurrent())return;
-          const declarationRun=declarationReady(updated,signatureJobsStore)?await executeConfiguredWorkflowEvent(updated,'PUBLICATION_CLEARED',identity.email):undefined;
+          const declarationRun=declarationReady(updated,signatureJobsStore)?await executeConfiguredWorkflowEvent(updated,'PUBLICATION_CLEARED',operator.email):undefined;
           if(!stillCurrent())return;
           const intent=updated.astenSignatureIntent;
           const signatureRun=intent?.documentType==='TERMO'?repositoryRun:declarationRun;
           if(intent===submittedIntent&&(!signatureRun||signatureRun.status==='COMPLETED')){
-            await executeAutomaticAsten(updated,intent.documentType,identity.email);
+            await executeAutomaticAsten(updated,intent.documentType,operator.email);
             if(!stillCurrent())return;
           }else if(intent===submittedIntent&&signatureRun&&signatureRun.status!=='COMPLETED'){
             Object.assign(submittedIntent,safeRepositorySignatureError(undefined,true));
           }
           updateProcessCompletion(updated.id);
-          if(updated.status==='CONCLUIDO')await executeConfiguredWorkflowEvent(updated,'PROCESS_COMPLETED',identity.email);
+          if(updated.status==='CONCLUIDO')await executeConfiguredWorkflowEvent(updated,'PROCESS_COMPLETED',operator.email);
         }catch(error){
           if(stillCurrent()&&updated.astenSignatureIntent===submittedIntent)Object.assign(submittedIntent,safeRepositorySignatureError(error));
         }finally{
@@ -5989,17 +6009,17 @@ export async function createPortalApp() {
       if(globalThis.process?.env?.VERCEL)waitUntil(followup);
       return res.status(202).json({...updated});
     }
-    const repositoryRun=await executeConfiguredWorkflowEvent(updated,'REPOSITORY_SUBMITTED',identity.email);
-    const declarationRun=declarationReady(updated,signatureJobsStore)?await executeConfiguredWorkflowEvent(updated,'PUBLICATION_CLEARED',identity.email):undefined;
+    const repositoryRun=await executeConfiguredWorkflowEvent(updated,'REPOSITORY_SUBMITTED',operator.email);
+    const declarationRun=declarationReady(updated,signatureJobsStore)?await executeConfiguredWorkflowEvent(updated,'PUBLICATION_CLEARED',operator.email):undefined;
     const intent=updated.astenSignatureIntent;
     const signatureRun=intent?.documentType==='TERMO'?repositoryRun:declarationRun;
     let signatureError:string|undefined;
     if(intent&&(!signatureRun||signatureRun.status==='COMPLETED')){
-      try{await executeAutomaticAsten(updated,intent.documentType,identity.email);}
+      try{await executeAutomaticAsten(updated,intent.documentType,operator.email);}
       catch{signatureError='A entrega foi registrada e o envio pelo ASTEN aguarda nova tentativa.';}
     }
     updateProcessCompletion(updated.id);
-    if(updated.status==='CONCLUIDO')await executeConfiguredWorkflowEvent(updated,'PROCESS_COMPLETED',identity.email);
+    if(updated.status==='CONCLUIDO')await executeConfiguredWorkflowEvent(updated,'PROCESS_COMPLETED',operator.email);
     await persistPortalStateDurably();
     if(signatureError||!repositoryRun||repositoryRun.status!=='COMPLETED'||(declarationRun&&declarationRun.status!=='COMPLETED')){
       const workflowError=declarationRun?.actions.find(action=>action.status==='FAILED')?.error||repositoryRun?.actions.find(action=>action.status==='FAILED')?.error||signatureError||'A entrega aguarda a conclusão das ações configuradas.';
@@ -6645,6 +6665,7 @@ export async function createPortalApp() {
   // Receber não aprova: o PDF permanece privado e fora do estado ARCHIVED.
   app.post('/api/signatures/jobs/:id/govbr/complete',requireAuthenticated,async(req,res)=>{
     const identity=getPortalIdentity(req)!;
+    const operator=processOperator(res,identity.email,getUserRolesForEmail(identity.email).globalRoles);
     try{
       const {job,process}=govbrJobForRequest(req);
       if(!canReturnGovbrDocument(identity.email,process,job.documentType as 'ATA'|'TERMO'|'DECLARACAO',currentSettings,getUserRolesForEmail(identity.email).globalRoles))throw Object.assign(new Error('O PDF assinado deve ser devolvido pelo orientador responsável ou pela Presidência, conforme o documento.'),{status:403});
@@ -6659,8 +6680,8 @@ export async function createPortalApp() {
           const uploaded=await uploadGeneratedPdfToDrive({rootFolderId:currentSettings.driveRootFolderId,protocol:process.protocolo,accessToken,processFolderId:folderId,processId:process.id,jobId:`${job.id}_review_${sha256}`,documentType:job.documentType,fileName:`PENDENTE_CONFERENCIA_${job.fileName}`,pdf:file.bytes,sha256,readerEmails:authorizedProcessDriveReaderEmails(process)});
           fileId=String(uploaded.id);
         }
-        job.govbrReview={fileId,fileName:path.basename(file.fileName).replace(/[\r\n\x00-\x1f]/g,'_').slice(0,160),sha256,uploadedAt:new Date().toISOString(),uploadedBy:identity.email};job.updatedAt=new Date().toISOString();
-        auditLogsStore.push({id:`log-${randomBytes(12).toString('hex')}`,processId:process.id,actorEmail:identity.email,actorRoles:getUserRolesForEmail(identity.email).globalRoles,action:'GOVBR_PDF_RECEBIDO_PARA_CONFERENCIA',entityType:'signature_job',entityId:job.id,after:{originalSha256:job.contentSha256,signedSha256:sha256,sourceDataRevision:job.sourceDataRevision},timestamp:job.updatedAt});
+        job.govbrReview={fileId,fileName:path.basename(file.fileName).replace(/[\r\n\x00-\x1f]/g,'_').slice(0,160),sha256,uploadedAt:new Date().toISOString(),uploadedBy:operator.email};job.updatedAt=new Date().toISOString();
+        auditLogsStore.push({id:`log-${randomBytes(12).toString('hex')}`,processId:process.id,actorEmail:operator.email,actorRoles:operator.roles,action:'GOVBR_PDF_RECEBIDO_PARA_CONFERENCIA',entityType:'signature_job',entityId:job.id,after:{...operator.context,originalSha256:job.contentSha256,signedSha256:sha256,sourceDataRevision:job.sourceDataRevision},timestamp:job.updatedAt});
         await persistPortalStateDurably();return publicSignatureJob(job);
       };
       const uploadId=String(req.body?.uploadId||'');
@@ -6670,20 +6691,21 @@ export async function createPortalApp() {
   });
   app.post('/api/signatures/jobs/:id/govbr/approve',requireAuthenticated,requirePresidencyOperator,rateLimit({windowMs:60*1000,limit:60,keyGenerator:req=>getPortalIdentity(req)!.email,standardHeaders:'draft-8',legacyHeaders:false}),async(req,res)=>{
     const identity=getPortalIdentity(req)!;
+    const operator=processOperator(res,identity.email,getUserRolesForEmail(identity.email).globalRoles);
     try{
       const {job,process}=govbrJobForRequest(req);
       if(!canAdministerSignatureJob(identity.email,job))return res.status(403).json({error:'Seu perfil não pode aprovar este documento.'});
       const confirmation=req.body as GovbrReviewConfirmation;
       assertGovbrManualApproval(job,signatureDocumentRevision(process,job.documentType),confirmation);
-      if(job.status==='ARCHIVED'){await finishArchivedSignature(job,identity.email);return res.json(publicSignatureJob(job));}
+      if(job.status==='ARCHIVED'){await finishArchivedSignature(job,operator.email);return res.json(publicSignatureJob(job));}
       if(!['READY_FOR_REVIEW','DRIVE_SYNC_PENDING'].includes(job.status))throw new Error('A versão não está disponível para conferência.');
       const review=job.govbrReview!;
       const [original,pdf]=await Promise.all([readGovbrPdf(job,String(job.driveUnsignedFileId||''),job.contentSha256),readGovbrPdf(job,review.fileId,review.sha256)]);
       await inspectGovbrReturnedPdf(original,pdf,job.contentSha256,job.signers.length);
       if(!review.approvedAt){
-        Object.assign(review,{method:'MANUAL_VALIDAR_ITI',approvedAt:new Date().toISOString(),approvedBy:identity.email,itiApproved:true,signerMatches:true,documentMatches:true});
-        job.approvedBy=identity.email;job.approvedAt=review.approvedAt;
-        auditLogsStore.push({id:`log-${randomBytes(12).toString('hex')}`,processId:process.id,actorEmail:identity.email,actorRoles:getUserRolesForEmail(identity.email).globalRoles,action:'GOVBR_CONFERENCIA_MANUAL_APROVADA',entityType:'signature_job',entityId:job.id,after:{method:review.method,originalSha256:job.contentSha256,signedSha256:review.sha256,sourceDataRevision:job.sourceDataRevision,expectedSigners:job.signers.map(item=>({name:item.name,email:item.email})),itiApproved:true,signerMatches:true,documentMatches:true},timestamp:review.approvedAt!});
+        Object.assign(review,{method:'MANUAL_VALIDAR_ITI',approvedAt:new Date().toISOString(),approvedBy:operator.email,itiApproved:true,signerMatches:true,documentMatches:true});
+        job.approvedBy=operator.email;job.approvedAt=review.approvedAt;
+        auditLogsStore.push({id:`log-${randomBytes(12).toString('hex')}`,processId:process.id,actorEmail:operator.email,actorRoles:operator.roles,action:'GOVBR_CONFERENCIA_MANUAL_APROVADA',entityType:'signature_job',entityId:job.id,after:{...operator.context,method:review.method,originalSha256:job.contentSha256,signedSha256:review.sha256,sourceDataRevision:job.sourceDataRevision,expectedSigners:job.signers.map(item=>({name:item.name,email:item.email})),itiApproved:true,signerMatches:true,documentMatches:true},timestamp:review.approvedAt!});
         job.status='DRIVE_SYNC_PENDING';await persistPortalStateDurably();
       }
       let archive:Pick<SignatureJob,'driveSignedFileId'|'driveSignedWebViewLink'|'signedSha256'>={driveSignedFileId:review.fileId,signedSha256:review.sha256};
@@ -6700,16 +6722,16 @@ export async function createPortalApp() {
         job.status='DRIVE_SYNC_PENDING';job.lastError=error instanceof Error?error.message:'Falha ao arquivar o PDF conferido.';job.updatedAt=new Date().toISOString();await persistPortalStateDurably();return res.status(409).json({error:`Conferência registrada. ${job.lastError} Repita o arquivamento com este mesmo PDF.`});
       }
       // A data real da assinatura consta no certificado/ITI; não inventamos signedAt.
-      await commitSignatureArchive(process,job,identity.email,archive);
+      await commitSignatureArchive(process,job,operator.email,archive);
       res.json(publicSignatureJob(job));
     }catch(error){res.status((error as {status?:number})?.status||409).json({error:error instanceof Error?error.message:'A conferência não foi aprovada.'});}
   });
 
-  app.post('/api/signatures/jobs/:id/retry',requireAuthenticated,requirePresidencyOperator,async(req,res)=>{const identity=getPortalIdentity(req)!;const job=signatureJobsStore.find(item=>item.id===req.params.id&&!item.removedFromLogsAt);if(!job||!canAdministerSignatureJob(identity.email,job))return res.status(404).json({error:'Item não encontrado.'});if(job.provider==='GOV_BR')return res.status(409).json({error:'Use a conferência Gov.br para continuar este documento.',code:'GOVBR_REVIEW_REQUIRED'});if(job.status==='CANCELED')return res.status(409).json({error:'Esta solicitação Asten foi cancelada. Inicie uma nova solicitação.',code:'SIGNATURE_CANCELED'});if(!allowSignatureRetry(identity.email,job.id))return res.status(429).json({error:'Muitas tentativas de reenvio em sequência. Aguarde um minuto e tente novamente.',code:'SIGNATURE_RETRY_RATE_LIMIT'});const signatureProcess=publicationProcessById(job.processId);if(!signatureProcess)return res.status(409).json({error:'O processo associado não está disponível.'});try{assertDocumentSignatureOpen(signatureProcess,job.documentType as 'ATA'|'TERMO'|'DECLARACAO',signatureJobsStore);assertSignatureEligibility(signatureProcess,job.documentType as 'ATA'|'TERMO'|'DECLARACAO');if(!signatureJobMatchesCurrentRevision(signatureProcess,job))throw new Error(`${signatureProcess.protocolo}: os dados mudaram desde a geração desta assinatura. Gere o documento novamente pelo fluxo atual.`);}catch(error){return res.status(409).json({error:error instanceof Error?error.message:'O processo ainda não está elegível para assinatura.',code:'SIGNATURE_FLOW_GATE'});}await dispatchSignatureJobAutomatically(job);const failed=['PROVIDER_ERROR','WAITING_INTEGRATION','DRIVE_SYNC_PENDING'].includes(job.status);if(!failed){const process=processesStore.find(item=>item.id===job.processId)||publicationProcessById(job.processId);if(process){const eventCode:WorkflowEventCode=job.documentType==='ATA'?'EVALUATION_SUBMITTED':job.documentType==='DECLARACAO'?'PUBLICATION_CLEARED':'REPOSITORY_SUBMITTED';await executeConfiguredWorkflowEvent(process,eventCode,identity.email);}}res.status(failed?409:200).json(publicSignatureJob(job));});
+  app.post('/api/signatures/jobs/:id/retry',requireAuthenticated,requirePresidencyOperator,async(req,res)=>{const identity=getPortalIdentity(req)!;const job=signatureJobsStore.find(item=>item.id===req.params.id&&!item.removedFromLogsAt);if(!job||!canAdministerSignatureJob(identity.email,job))return res.status(404).json({error:'Item não encontrado.'});if(job.provider==='GOV_BR')return res.status(409).json({error:'Use a conferência Gov.br para continuar este documento.',code:'GOVBR_REVIEW_REQUIRED'});if(job.status==='CANCELED')return res.status(409).json({error:'Esta solicitação Asten foi cancelada. Inicie uma nova solicitação.',code:'SIGNATURE_CANCELED'});if(!allowSignatureRetry(identity.email,job.id))return res.status(429).json({error:'Muitas tentativas de reenvio em sequência. Aguarde um minuto e tente novamente.',code:'SIGNATURE_RETRY_RATE_LIMIT'});const signatureProcess=publicationProcessById(job.processId);if(!signatureProcess)return res.status(409).json({error:'O processo associado não está disponível.'});try{assertDocumentSignatureOpen(signatureProcess,job.documentType as 'ATA'|'TERMO'|'DECLARACAO',signatureJobsStore);assertSignatureEligibility(signatureProcess,job.documentType as 'ATA'|'TERMO'|'DECLARACAO');if(!signatureJobMatchesCurrentRevision(signatureProcess,job))throw new Error(`${signatureProcess.protocolo}: os dados mudaram desde a geração desta assinatura. Gere o documento novamente pelo fluxo atual.`);}catch(error){return res.status(409).json({error:error instanceof Error?error.message:'O processo ainda não está elegível para assinatura.',code:'SIGNATURE_FLOW_GATE'});}await recordSignatureOperationInAccountView(res,identity.email,job,'REENVIO_ASSINATURA');await dispatchSignatureJobAutomatically(job);const failed=['PROVIDER_ERROR','WAITING_INTEGRATION','DRIVE_SYNC_PENDING'].includes(job.status);if(!failed){const process=processesStore.find(item=>item.id===job.processId)||publicationProcessById(job.processId);if(process){const eventCode:WorkflowEventCode=job.documentType==='ATA'?'EVALUATION_SUBMITTED':job.documentType==='DECLARACAO'?'PUBLICATION_CLEARED':'REPOSITORY_SUBMITTED';await executeConfiguredWorkflowEvent(process,eventCode,processOperator(res,identity.email).email);}}res.status(failed?409:200).json(publicSignatureJob(job));});
   app.post('/api/signatures/jobs/generate',requireAuthenticated,requireAdministrator,(_req,res)=>res.status(410).json({error:'A geração em lote foi desativada. Use a ação do documento dentro do TCC.',code:'LEGACY_SIGNATURE_GENERATION_DISABLED'}));
   app.post('/api/signatures/jobs/:id/approve',requireAuthenticated,requireAdministrator,(_req,res)=>res.status(410).json({error:'A aprovação de buffer foi desativada. Use a ação do documento dentro do TCC.',code:'LEGACY_SIGNATURE_APPROVAL_DISABLED'}));
   app.post('/api/signatures/jobs/:id/dispatch',requireAuthenticated,requireAdministrativeOperator,(_req,res)=>res.status(410).json({error:'O disparo de buffer foi desativado. Use a ação do documento dentro do TCC.',code:'LEGACY_SIGNATURE_DISPATCH_DISABLED'}));
-  app.post('/api/signatures/jobs/:id/reconcile',requireAuthenticated,requirePresidencyOperator,async(req,res)=>{const identity=getPortalIdentity(req)!;if(!allowSignatureRetry(identity.email,req.params.id))return res.status(429).json({error:'Muitas consultas de assinatura em sequência. Tente novamente em um minuto.',code:'SIGNATURE_RECONCILE_RATE_LIMIT'});const job=signatureJobsStore.find(j=>j.id===req.params.id&&!j.removedFromLogsAt);if(!job||!canAdministerSignatureJob(identity.email,job))return res.status(404).json({error:'Envelope não encontrado.'});if(job.status==='ARCHIVED'&&job.postArchivePending){try{await finishArchivedSignature(job,identity.email);return res.json(publicSignatureJob(job));}catch{return res.status(409).json({error:'As ações posteriores ainda aguardam nova tentativa.'});}}if(!job.providerEnvelopeId)return res.status(404).json({error:'Envelope não encontrado.'});if(job.status==='ARCHIVED')return res.json(publicSignatureJob(job));const signatureProcess=publicationProcessById(job.processId);if(!signatureProcess||!signatureJobMatchesCurrentRevision(signatureProcess,job)||hasCompetingSignatureArchive(signatureProcess,job,signatureJobsStore))return res.status(409).json({error:'A solicitação de assinatura não está mais ativa para este documento.'});try{if(job.status==='DRIVE_SYNC_PENDING'){await archiveSignatureJobAutomatically(job);return res.status((job as SignatureJob).status==='ARCHIVED'?200:409).json(publicSignatureJob(job));}const connection=await getPersistentAstenConnection();if(!connection)throw new Error('Conecte a conta Asten em Configurações.');const response=await callAsten('getDadosEnvelope',{idEnvelope:job.providerEnvelopeId,getLobs:'N'},connection.token);job.status=inferAstenJobStatus(response,job.status,job.providerEnvelopeId);if(['SENT','PARTIALLY_SIGNED','SIGNED','ARCHIVED'].includes(job.status))job.providerDispatchState='SENT';job.updatedAt=new Date().toISOString();if(job.status==='SIGNED'){job.completedAt=job.updatedAt;await archiveSignatureJobAutomatically(job);}persistPortalState();res.json(publicSignatureJob(job));}catch(error){res.status(502).json({error:error instanceof Error?error.message:'Falha na reconciliação.'});}});
+  app.post('/api/signatures/jobs/:id/reconcile',requireAuthenticated,requirePresidencyOperator,async(req,res)=>{const identity=getPortalIdentity(req)!;if(!allowSignatureRetry(identity.email,req.params.id))return res.status(429).json({error:'Muitas consultas de assinatura em sequência. Tente novamente em um minuto.',code:'SIGNATURE_RECONCILE_RATE_LIMIT'});const job=signatureJobsStore.find(j=>j.id===req.params.id&&!j.removedFromLogsAt);if(!job||!canAdministerSignatureJob(identity.email,job))return res.status(404).json({error:'Envelope não encontrado.'});if(job.status==='ARCHIVED'&&job.postArchivePending){try{await recordSignatureOperationInAccountView(res,identity.email,job,'RECONCILIACAO_ASSINATURA');await finishArchivedSignature(job,processOperator(res,identity.email).email);return res.json(publicSignatureJob(job));}catch{return res.status(409).json({error:'As ações posteriores ainda aguardam nova tentativa.'});}}if(!job.providerEnvelopeId)return res.status(404).json({error:'Envelope não encontrado.'});if(job.status==='ARCHIVED')return res.json(publicSignatureJob(job));const signatureProcess=publicationProcessById(job.processId);if(!signatureProcess||!signatureJobMatchesCurrentRevision(signatureProcess,job)||hasCompetingSignatureArchive(signatureProcess,job,signatureJobsStore))return res.status(409).json({error:'A solicitação de assinatura não está mais ativa para este documento.'});try{await recordSignatureOperationInAccountView(res,identity.email,job,'RECONCILIACAO_ASSINATURA');if(job.status==='DRIVE_SYNC_PENDING'){await archiveSignatureJobAutomatically(job);return res.status((job as SignatureJob).status==='ARCHIVED'?200:409).json(publicSignatureJob(job));}const connection=await getPersistentAstenConnection();if(!connection)throw new Error('Conecte a conta Asten em Configurações.');const response=await callAsten('getDadosEnvelope',{idEnvelope:job.providerEnvelopeId,getLobs:'N'},connection.token);job.status=inferAstenJobStatus(response,job.status,job.providerEnvelopeId);if(['SENT','PARTIALLY_SIGNED','SIGNED','ARCHIVED'].includes(job.status))job.providerDispatchState='SENT';job.updatedAt=new Date().toISOString();if(job.status==='SIGNED'){job.completedAt=job.updatedAt;await archiveSignatureJobAutomatically(job);}persistPortalState();res.json(publicSignatureJob(job));}catch(error){res.status(502).json({error:error instanceof Error?error.message:'Falha na reconciliação.'});}});
   app.post('/api/signatures/jobs/:id/archive',requireAuthenticated,requireAdministrator,(_req,res)=>res.status(410).json({error:'O arquivamento manual legado foi desativado; o callback Asten arquiva automaticamente no Drive.',code:'LEGACY_SIGNATURE_ARCHIVE_DISABLED'}));
   // A Asten aguarda resposta rápida: persistimos o evento, nunca esperamos Drive/API antes do 200.
   app.post('/api/integrations/asten/webhook',async(req,res)=>{

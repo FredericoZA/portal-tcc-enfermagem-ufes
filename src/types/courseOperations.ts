@@ -89,6 +89,7 @@ export interface StudioFormSubmission {
   formId: string;
   formRevision: number;
   submittedBy: string;
+  recordedBy?: string;
   submittedAt: string;
   answers: Record<string, string | number | boolean>;
   checksum: string;

@@ -1,4 +1,4 @@
-import type { Express, Request, RequestHandler } from 'express';
+import type { Express, Request, RequestHandler, Response } from 'express';
 import { randomUUID } from 'node:crypto';
 import type { AuditLog, ProcessData, SignatureJob } from '../src/types';
 import {
@@ -14,6 +14,11 @@ interface Ports {
   email: (req: Request) => string | undefined;
   process: (id: string) => ProcessData | undefined;
   master?: (email: string) => boolean;
+  operator?: (res: Response, email: string, roles: AuditLog['actorRoles']) => {
+    email: string;
+    roles: AuditLog['actorRoles'];
+    context: { viewedAccountEmail?: string };
+  };
   access: (email: string, p: ProcessData) => boolean;
   replace: (p: ProcessData) => void;
   validateChoice?: (p: ProcessData) => void;
@@ -26,6 +31,12 @@ interface Ports {
 }
 export function installPublicationChoiceRoutes(app: Pick<Express, 'get' | 'post'>, ports: Ports) {
   const running = new Set<string>();
+  const acting = (res: Response, email: string) => {
+    const roles: AuditLog['actorRoles'] = ports.master?.(email) ? ['MASTER_ADMIN'] : ['STUDENT'];
+    return ports.operator?.(res,email,roles) ?? {email,roles,context:{}};
+  };
+  const publicationView = (p: ProcessData, operator: ReturnType<typeof acting>) =>
+    publicationChoiceView(p,operator.email,operator.roles.includes('MASTER_ADMIN'));
   const resolve = (req: Request) => {
     const email = ports.email(req);
     const p = ports.process(String(req.params.id));
@@ -43,7 +54,7 @@ export function installPublicationChoiceRoutes(app: Pick<Express, 'get' | 'post'
     if (!email) return res.status(401).json({ error: 'Entre no Portal para continuar.' });
     if (!p || !allowed)
       return res.status(404).json({ error: 'Solicitação não disponível para este usuário.' });
-    return res.json(publicationChoiceView(p, email));
+    return res.json(publicationView(p,acting(res,email)));
   });
   app.post(
     '/api/processes/:id/publication-choice/edit',
@@ -56,36 +67,39 @@ export function installPublicationChoiceRoutes(app: Pick<Express, 'get' | 'post'
         return res.status(404).json({ error: 'Solicitação não disponível para este usuário.' });
       if (running.has(initial.id) || req.body?.expectedRevision !== initial.dataRevision)
         return res.status(409).json({ error: 'Atualize os dados antes de substituir o arquivo.' });
+      const operator=acting(res,email);
       if (initial.acervo.publicationChange?.status === 'EDITING')
-        return res.json(publicationChoiceView(initial, email));
+        return res.json(publicationView(initial,operator));
       running.add(initial.id);
       try {
-        const current = publicationChoiceView(initial, email);
+        const current = publicationView(initial,operator);
         const p = beginPublicationChoice(
           initial,
           current,
           ports.jobs(),
-          email,
+          operator.email,
           `publication-${randomUUID()}`,
           new Date().toISOString(),
           true,
+          operator.roles.includes('MASTER_ADMIN'),
         );
         ports.replace(p);
         ports.audit({
           id: `log-${randomUUID()}`,
           processId: p.id,
-          actorEmail: email,
-          actorRoles: ports.master?.(email) ? ['MASTER_ADMIN'] : ['STUDENT'],
+          actorEmail: operator.email,
+          actorRoles: operator.roles,
           action: 'PUBLICACAO_ARQUIVOS_EDICAO_INICIADA',
           entityType: 'publication',
           entityId: p.acervo.publicationChange!.id,
+          ...(Object.keys(operator.context).length ? {after:operator.context} : {}),
           timestamp: p.updatedAt,
         });
         await ports.persist();
         await ports.revoke(p.acervo.publicationChange!.revokeFileIds);
         p.acervo.publicationChange!.status = 'EDITING';
         await ports.persist();
-        return res.json(publicationChoiceView(p, email));
+        return res.json(publicationView(p,operator));
       } catch {
         return res
           .status(503)
@@ -114,11 +128,13 @@ export function installPublicationChoiceRoutes(app: Pick<Express, 'get' | 'post'
           .json({ error: 'A solicitação está sendo processada. Atualize a situação antes de repetir.' });
       if (req.body?.confirmed !== true || req.body?.expectedRevision !== initial.dataRevision)
         return res.status(409).json({ error: 'Confira a escolha e atualize os dados antes de confirmar.' });
+      const operator=acting(res,email);
+      const administrative=operator.roles.includes('MASTER_ADMIN');
       const current = initial.acervo?.publicationChange;
       const retry =
         typeof req.body?.requestId === 'string' &&
         current?.id === req.body.requestId &&
-        (current.requestedBy === email || ports.master?.(email)) &&
+        (current.requestedBy === operator.email || administrative) &&
         current.status !== 'COMPLETED';
       if (req.body?.requestId && !retry)
         return res.status(409).json({ error: 'Esta solicitação não está mais pendente para este usuário.' });
@@ -134,9 +150,11 @@ export function installPublicationChoiceRoutes(app: Pick<Express, 'get' | 'post'
                 publishExpandedAbstract: req.body.publishExpandedAbstract,
               },
               ports.jobs(),
-              email,
+              operator.email,
               `publication-${randomUUID()}`,
               new Date().toISOString(),
+              false,
+              administrative,
             );
             ports.validateChoice?.(p);
           } catch (error) {
@@ -148,8 +166,8 @@ export function installPublicationChoiceRoutes(app: Pick<Express, 'get' | 'post'
           ports.audit({
             id: `log-${randomUUID()}`,
             processId: p.id,
-            actorEmail: email,
-            actorRoles: ports.master?.(email) ? ['MASTER_ADMIN'] : ['STUDENT'],
+            actorEmail: operator.email,
+            actorRoles: operator.roles,
             action: 'ALTERACAO_PUBLICACAO_SOLICITADA',
             entityType: 'publication',
             entityId: p.acervo!.publicationChange!.id,
@@ -157,6 +175,7 @@ export function installPublicationChoiceRoutes(app: Pick<Express, 'get' | 'post'
             after: {
               publishFullWork: req.body.publishFullWork,
               publishExpandedAbstract: req.body.publishExpandedAbstract,
+              ...operator.context,
             },
           });
           await ports.persist();
@@ -169,7 +188,7 @@ export function installPublicationChoiceRoutes(app: Pick<Express, 'get' | 'post'
             request.lastError =
               'Os arquivos estão bloqueados no Portal. A retirada do acesso público no Drive aguarda conclusão.';
             await ports.persist();
-            return res.status(202).json(publicationChoiceView(p, email));
+            return res.status(202).json(publicationView(p,operator));
           }
           try {
             await ports.destroyPreviousTerms(p);
@@ -177,14 +196,14 @@ export function installPublicationChoiceRoutes(app: Pick<Express, 'get' | 'post'
           } catch {
             request.lastError = 'O acesso público foi retirado. A exclusão do termo anterior no Drive aguarda conclusão.';
             await ports.persist();
-            return res.status(202).json(publicationChoiceView(p, email));
+            return res.status(202).json(publicationView(p,operator));
           }
           finishPublicationRevocation(p, new Date().toISOString());
           await ports.persist();
         }
         if (request.status === 'AWAITING_SIGNATURE') {
           try {
-            await ports.term(p, email);
+            await ports.term(p, operator.email);
             request.lastError = undefined;
           } catch (error) {
             request.lastError =
@@ -196,7 +215,7 @@ export function installPublicationChoiceRoutes(app: Pick<Express, 'get' | 'post'
           }
           await ports.persist();
         }
-        return res.status(request.status === 'COMPLETED' ? 200 : 202).json(publicationChoiceView(p, email));
+        return res.status(request.status === 'COMPLETED' ? 200 : 202).json(publicationView(p,operator));
       } catch {
         return res.status(503).json({
           error: 'Não foi possível confirmar a solicitação. Atualize a situação antes de tentar novamente.',

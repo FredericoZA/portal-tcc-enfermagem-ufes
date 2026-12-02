@@ -7,6 +7,7 @@ import { createServer, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DEMO_MEMBERSHIPS, DEMO_PROCESSES, INITIAL_SETTINGS } from '../src/services/demoSeed';
+import { courseStudioFixture } from './fixtures/courseStudioFixture';
 
 test('Master operates a selected account within its permissions and leaves a Master audit trail', { timeout: 60_000 }, async () => {
   const directory = await mkdtemp(path.join(tmpdir(), 'portal-account-view-'));
@@ -19,15 +20,31 @@ test('Master operates a selected account within its permissions and leaves a Mas
   const defense=processes[0];
   defense.defesa={...defense.defesa,startAt:new Date(Date.now()-3_600_000).toISOString(),localStatus:'CONFIRMADO',invitationSentAt:new Date().toISOString()};
   defense.acervo.submittedAt=undefined;
+  const examiner=defense.banca.find(member=>member.funcao==='EXAMINER_2')!;
+  const examinerForm={id:'fixture-examiner-review',title:'Conferência da banca',targetRole:'Banca',recipientRoles:['EXAMINERS'],isActive:true,
+    questions:[{id:'opinion',fieldKey:'PARECER',label:'Parecer',fieldType:'text',required:true}]};
+  const studio={...courseStudioFixture(),workflowStages:[],docTemplates:[],formTemplates:[examinerForm]};
   const other = DEMO_PROCESSES.find(process => process.aluno1.email !== student.email && process.aluno2?.email !== student.email)!;
+  const delivery=processes.find(process=>process.id===other.id)!;
+  delivery.status='AGUARDANDO_DADOS_FINAIS';
+  delivery.etapaAtual='REPOSITORIO';
+  delivery.defesa={...delivery.defesa,startAt:defense.defesa.startAt};
+  delivery.avaliacao={...delivery.avaliacao,status:'CONCLUIDO',documentRevision:undefined};
+  delivery.acervo={...delivery.acervo,submittedAt:undefined,firstSubmittedAt:undefined,trabalhoCompletoFileId:'fixture-delivery-pdf',trabalhoCompletoFileUrl:'/private/delivery.pdf'};
+  const finished=processes[3];
+  finished.status='CONCLUIDO';
+  finished.acervo={...finished.acervo,submittedAt:finished.updatedAt,trabalhoCompletoFileId:'fixture-completed-pdf',publishFullWork:false,publishExpandedAbstract:false};
   const legacyEmail = 'autora-legada@example.invalid';
   const legacyId = 'legado-0001';
   const revoked = 'revogado-account-view@example.invalid';
   await writeFile(statePath, JSON.stringify({
-    settings: { ...INITIAL_SETTINGS, masterEmail: master, ownerEmail: master, commissionPresidentEmail: president, commissionPresidentName: 'Presidência de Teste',
-      documentModels:{ATA:{type:'ATA',driveFileId:'fixture-ata',fileName:'Ata.docx'}} },
+    settings: { ...INITIAL_SETTINGS, integrationStudio:studio, masterEmail: master, ownerEmail: master, commissionPresidentEmail: president, commissionPresidentName: 'Presidência de Teste',
+      documentModels:Object.fromEntries(['ATA','TERMO','DECLARACAO'].map(type=>[type,{type,driveFileId:'fixture-'+type,fileName:type+'.docx'}])) },
     processes,
-    memberships: DEMO_MEMBERSHIPS,
+    memberships: [...DEMO_MEMBERSHIPS,{id:'fixture-examiner-membership',processId:defense.id,email:examiner.email,roles:['EXAMINER'],active:true}],
+    workflowRuns:[{id:'fixture-release-form',processId:defense.id,eventCode:'TEST',status:'COMPLETED',
+      actions:[{kind:'FORM',status:'COMPLETED',externalId:`form_task_${examinerForm.id}`}]}],
+    signatureJobs:[{id:'fixture-ata-arquivada',processId:delivery.id,documentType:'ATA',provider:'ASTEN',documentVersion:1,sourceDataRevision:delivery.dataRevision,status:'ARCHIVED',driveSignedFileId:'fixture-signed-ata',signers:[]}],
     authorizedStudents: [{ id: 'revoked-account', email: revoked, nome: 'Conta revogada', active: false, processIds: [] }],
     legacyAcademicRecords: [{
       id: legacyId, protocolo: '001 - Legado', titulo: 'Trabalho histórico de teste',
@@ -133,7 +150,17 @@ test('Master operates a selected account within its permissions and leaves a Mas
     const processRoute=`/api/processes/${defense.id}`;
     const evaluationRoute=processRoute+'/evaluation';
     assert.equal((await request(evaluationRoute+'/preview',viewingStudent,'POST',{})).status,403);
-    const advisorView=await request(endpoint,viewingStudent,'POST',{email:advisor.email});
+    const formRoute=processRoute+`/forms/${examinerForm.id}/submissions`;
+    const formInput={expectedFormRevision:studio.revision||0,answers:{PARECER:'Conferência fictícia registrada pelo Master.'}};
+    assert.equal((await request(formRoute,viewingStudent,'POST',formInput)).status,404);
+    const examinerView=await request(endpoint,viewingStudent,'POST',{email:examiner.email});
+    const viewingExaminer=`${masterSession}; ${cookieFrom(examinerView,'portal_tcc_view')}`;
+    const form=await request(formRoute,viewingExaminer,'POST',formInput);
+    assert.equal(form.status,202,await form.clone().text());
+    const formResult=await form.json();
+    assert.equal(formResult.submittedBy,examiner.email);
+    assert.equal(formResult.recordedBy,master);
+    const advisorView=await request(endpoint,viewingExaminer,'POST',{email:advisor.email});
     assert.equal(advisorView.status,200);
     const viewingAdvisor=`${masterSession}; ${cookieFrom(advisorView,'portal_tcc_view')}`;
     const directAdvisorSession=await otpSession(advisor.email);
@@ -165,14 +192,37 @@ test('Master operates a selected account within its permissions and leaves a Mas
     assert.equal(job.createdBy,master);
     assert.ok(job.signers.some((signer:{email:string})=>signer.email===advisor.email));
     assert.ok(job.signers.every((signer:{email:string})=>signer.email!==master));
-    const blockedReturn=await request(`/api/signatures/jobs/${job.id}/govbr/complete`,viewingAdvisor,'POST',{});
-    assert.equal(blockedReturn.status,403);
-    assert.equal((await blockedReturn.json()).code,'ACCOUNT_VIEW_READ_ONLY');
-    const blockedConsent=await request(processRoute+'/final-data',viewingStudent,'POST',{});
-    assert.equal(blockedConsent.status,403);
-    assert.equal((await blockedConsent.json()).code,'ACCOUNT_VIEW_READ_ONLY');
+    const rejectedPdf=await request(`/api/signatures/jobs/${job.id}/govbr/complete`,viewingAdvisor,'POST',{});
+    assert.equal(rejectedPdf.status,409);
+    const unauthorizedFinalData=await request(`/api/processes/${delivery.id}/final-data`,viewingStudent,'POST',{});
+    assert.equal(unauthorizedFinalData.status,404);
 
-    const presidentView = await request(endpoint, viewingAdvisor, 'POST', { email: president });
+    const deliveryView=await request(endpoint,viewingAdvisor,'POST',{email:delivery.aluno1.email});
+    const viewingDelivery=`${masterSession}; ${cookieFrom(deliveryView,'portal_tcc_view')}`;
+    const finalData=await request(`/api/processes/${delivery.id}/final-data`,viewingDelivery,'POST',{
+      palavrasChave:['Saúde','Ensino','Planejamento','Enfermagem','Pesquisa'],resumoSintese:'Resumo fictício para a entrega de teste.',
+      signatureProvider:'GOV_BR',publishFullWork:true,publishExpandedAbstract:false,
+    });
+    assert.ok(finalData.ok,await finalData.clone().text());
+    const finalDataResult=await finalData.json();
+    assert.equal(finalDataResult.acervo.submittedBy,master);
+    assert.equal(finalDataResult.acervo.publishFullWork,true);
+    assert.ok(finalDataResult.acervo.authorizationConfirmedAt);
+
+    const finishedView=await request(endpoint,viewingDelivery,'POST',{email:finished.aluno1.email});
+    const viewingFinished=`${masterSession}; ${cookieFrom(finishedView,'portal_tcc_view')}`;
+    const options=await request(`/api/processes/${finished.id}/publication-choice`,viewingFinished);
+    assert.equal(options.status,200);
+    const publication=await request(`/api/processes/${finished.id}/publication-choice`,viewingFinished,'POST',{
+      expectedRevision:(await options.json()).revision,confirmed:true,publishFullWork:true,publishExpandedAbstract:false,
+    });
+    assert.equal(publication.status,202,await publication.clone().text());
+    const savedChoice=JSON.parse(await readFile(statePath,'utf8')).processes.find((item:{id:string})=>item.id===finished.id).acervo;
+    assert.equal(savedChoice.publicationChange.requestedBy,master);
+    assert.equal(savedChoice.publicationChange.publishFullWork,true);
+    assert.equal(savedChoice.isPublic,false);
+
+    const presidentView = await request(endpoint, viewingFinished, 'POST', { email: president });
     const viewingPresident = `${masterSession}; ${cookieFrom(presidentView, 'portal_tcc_view')}`;
     assert.deepEqual((await (await request('/api/me', viewingPresident)).json()).globalRoles, ['COMMISSION_PRESIDENT']);
     assert.equal((await request('/api/coordinator/signature-queue', viewingPresident)).status, 200);
@@ -192,6 +242,9 @@ test('Master operates a selected account within its permissions and leaves a Mas
     }
     for(const action of ['CONCLUSAO_AVALIACAO','SOLICITACAO_ASSINATURA']){
       assert.ok(items.some((item:any)=>item.action===action&&item.actorEmail===master&&item.after?.viewedAccountEmail===advisor.email));
+    }
+    for(const [action,email] of [['ENVIO_FORMULARIO_PERSONALIZADO',examiner.email],['CONCLUSAO_DADOS_REPOSITORIO',delivery.aluno1.email],['ALTERACAO_PUBLICACAO_SOLICITADA',finished.aluno1.email]]){
+      assert.ok(items.some((item:any)=>item.action===action&&item.actorEmail===master&&item.after?.viewedAccountEmail===email));
     }
     assert.ok(items.some((item: any) => item.action === 'RETORNO_VISAO_MASTER' && item.entityId === legacyEmail && item.actorEmail === master));
 

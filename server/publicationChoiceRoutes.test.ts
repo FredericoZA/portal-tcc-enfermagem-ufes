@@ -256,6 +256,46 @@ test('publication choice routes reject impersonation, stale input and preserve a
   assert.equal((await request('alice@example.com', body)).status, 409);
 });
 
+test('Master records both publication choices using the selected author permissions',async t=>{
+  let p=fixture();
+  p.acervo.publishFullWork=false;
+  p.acervo.publicationState='WITHDRAWN';
+  const audit:Array<{actorEmail:string;after?:unknown}>=[];
+  const termRequestedBy:string[]=[];
+  const app=express();
+  app.use(express.json());
+  installPublicationChoiceRoutes(app,{
+    authenticate:(_req,_res,next)=>next(),
+    email:req=>req.get('x-fixture-profile'),
+    operator:(_res,email)=>({email:'master@example.com',roles:['MASTER_ADMIN'],context:{viewedAccountEmail:email}}),
+    process:id=>id===p.id?p:undefined, access:()=>true, replace:next=>{p=next;},
+    jobs:()=>[], audit:entry=>audit.push(entry), persist:async()=>{}, revoke:async()=>{}, destroyPreviousTerms:async()=>{},
+    term:async(_process,actor)=>{termRequestedBy.push(actor);},
+  });
+  const server:Server=await new Promise(resolve=>{const listener=app.listen(0,'127.0.0.1',()=>resolve(listener));});
+  t.after(()=>new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve())));
+  const address=server.address();
+  if(!address||typeof address==='string')throw Error('address');
+  const request=(email:string,publishFullWork:boolean)=>fetch(`http://127.0.0.1:${address.port}/api/processes/${p.id}/publication-choice`,{
+    method:'POST',headers:{'x-fixture-profile':email,'Content-Type':'application/json'},
+    body:JSON.stringify({expectedRevision:p.dataRevision,confirmed:true,publishFullWork,publishExpandedAbstract:false}),
+  });
+  assert.equal((await request('advisor@example.com',true)).status,404);
+  assert.equal((await request('alice@example.com',true)).status,202);
+  assert.equal(p.acervo.publicationChange?.status,'AWAITING_SIGNATURE');
+  assert.equal(p.acervo.publicationChange?.requestedBy,'master@example.com');
+  assert.equal(p.acervo.isPublic,false);
+  assert.deepEqual(termRequestedBy,['master@example.com']);
+  assert.equal((await request('alice@example.com',false)).status,200);
+  assert.equal(p.acervo.publicationChange?.status,'COMPLETED');
+  assert.equal(p.acervo.publishFullWork,false);
+  assert.equal(p.acervo.authorizationConfirmedAt,undefined);
+  assert.deepEqual(audit.map(entry=>[entry.actorEmail,entry.after]),[
+    ['master@example.com',{publishFullWork:true,publishExpandedAbstract:false,viewedAccountEmail:'alice@example.com'}],
+    ['master@example.com',{publishFullWork:false,publishExpandedAbstract:false,viewedAccountEmail:'alice@example.com'}],
+  ]);
+});
+
 test('Master can prepare replacement for a legacy; an ordinary author cannot, and the new term stays separate', async t=>{
  let p=fixture();p.id='legado-0997';p.legacyRecord=true;
  let revocations=0,terms=0;

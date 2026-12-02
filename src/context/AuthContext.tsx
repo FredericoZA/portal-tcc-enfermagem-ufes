@@ -155,7 +155,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setAccountView(meRes.accountView || null);
     setUserEmailState(meRes.userEmail);
     setIsAuthenticated(meRes.isAuthenticated);
-    setCanRegisterProcess(meRes.canRegisterProcess===true&&!meRes.viewingAccount);
+    setCanRegisterProcess(meRes.canRegisterProcess===true);
     setGlobalRoles(meRes.globalRoles);
     setMemberships(meRes.memberships);
     if (meRes.viewingAccount) clearCachedIdentity();

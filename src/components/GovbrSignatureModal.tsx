@@ -18,7 +18,7 @@ export const GovbrSignatureModal:React.FC<Props>=({process,initialJob,onChange,o
   const {userEmail,isMasterAdmin,isCommissionPresident,accountView}=useAuth();
   const isRegisteredAdvisor=Boolean(process.orientador.email&&userEmail.trim().toLowerCase()===process.orientador.email.trim().toLowerCase());
   const canManageReturn=isMasterAdmin||(documentType==='DECLARACAO'?isCommissionPresident:isRegisteredAdvisor);
-  const canReturn=!downloadOnly&&!accountView&&canManageReturn;
+  const canReturn=!downloadOnly&&canManageReturn;
   const canPrepare=!downloadOnly&&(documentType!=='ATA'||canManageReturn);
   const revision=signatureDocumentRevision(process,documentType);
   const [job,setJob]=useState(initialJob);
@@ -104,7 +104,7 @@ export const GovbrSignatureModal:React.FC<Props>=({process,initialJob,onChange,o
   return <PortalModalShell zIndexClass="z-[1000002]" open onClose={()=>{if(!busy)onClose();}} closeOnBackdrop={!busy} closeOnEscape={!busy} title="Assinatura gov.br" icon={FileSignature} maxWidthClass="max-w-2xl" heightClass="max-h-[90dvh]" bodyClassName="portal-govbr-flow overflow-y-auto p-4" footer={<button type="button" className="portal-action" disabled={busy} onClick={onClose}>Fechar</button>}>
     <div className="space-y-4 text-xs" aria-busy={busy}>
       <div className="portal-instruction space-y-1 p-3" role="note">
-        <p>{accountView?'Prepare o PDF para os signatários indicados.':canReturn?'Baixe o PDF, assine no Gov.br e devolva o arquivo assinado abaixo.':'Baixe o PDF, assine no Gov.br e encaminhe o arquivo ao orientador.'}</p>
+        <p>{accountView?(canReturn?'Prepare o PDF para os signatários e devolva o arquivo depois de reunir as assinaturas indicadas.':'Baixe o PDF para os signatários indicados.'):canReturn?'Baixe o PDF, assine no Gov.br e devolva o arquivo assinado abaixo.':'Baixe o PDF, assine no Gov.br e encaminhe o arquivo ao orientador.'}</p>
         {!job&&canReturn&&<p>Baixe o documento na etapa 1 para liberar a devolução.</p>}
         {!review&&!archived&&canReturn&&<p>O envio deixa o arquivo pendente de conferência.</p>}
         {job&&!archived&&!accountView&&<p>Assine o original baixado, sem editar ou imprimir novamente.</p>}
@@ -136,7 +136,7 @@ export const GovbrSignatureModal:React.FC<Props>=({process,initialJob,onChange,o
           </div>
           {review?<div className="space-y-1"><p className="break-words font-semibold">{review.fileName}</p><p className="break-all text-[10px] text-slate-600">SHA-256: {review.sha256}</p><button type="button" className="portal-action" disabled={busy} onClick={()=>void run(()=>download(true))}><Download className="h-3.5 w-3.5"/>Baixar PDF para conferência</button></div>:null}
         </section>}
-        {review&&canApprove&&!downloadOnly&&!accountView&&<section className="space-y-3 rounded-lg border border-slate-300 bg-white p-3">
+        {review&&canApprove&&!downloadOnly&&<section className="space-y-3 rounded-lg border border-slate-300 bg-white p-3">
           <h3 className="font-bold">3. Conferência no VALIDAR/ITI</h3>
           <p className="portal-instruction p-3">Envie o PDF desta versão ao serviço oficial e confira o resultado. O Portal registra sua conferência manual; não realiza validação criptográfica automática.</p>
           <a className="portal-action" href="https://validar.iti.gov.br/" target="_blank" rel="noopener noreferrer"><ExternalLink className="h-3.5 w-3.5"/>Abrir VALIDAR/ITI</a>
