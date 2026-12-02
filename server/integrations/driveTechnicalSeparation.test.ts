@@ -82,7 +82,7 @@ test('aceita suporte técnico como filho direto do Portal com acesso ao conteúd
  const folder='application/vnd.google-apps.folder';
  const owner={type:'user',role:'owner'};
  const metadataOnly={type:'user',role:'reader',view:'metadata'};
- let permissions=[owner,metadataOnly];
+ let permissions:Array<{type:string;role:string;view?:string}>=[owner,metadataOnly];
  const mock=t.mock.method(globalThis,'fetch',async(input:unknown)=>{
   const url=new URL(String(input));
   if(url.pathname.endsWith('/permissions'))return reply({permissions});
