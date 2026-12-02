@@ -3,6 +3,7 @@ import test from 'node:test';
 import type {ProcessDocument, SignatureJob} from '../src/types';
 import type {LegacyAcademicRecord} from '../src/types/legacyArchive';
 import {DEMO_PROCESSES} from '../src/services/demoSeed';
+import {apiClient} from '../src/services/apiClient';
 import {publishedRepositoryDocuments, repositoryDocumentStatus} from '../src/utils/repositoryDocuments';
 import {currentRepositoryDocuments, legacyRepositoryDocuments} from './repositoryDocumentAvailability';
 import {runtimeReadProjection} from './runtimeReadProjection';
@@ -87,4 +88,30 @@ test('archived current documents point to their matching reservation and signed 
   assert.equal(actual.docAta,`/api/processes/${process.id}/documents/doc-ata/download`);
   assert.equal(actual.docTermo,undefined);
   assert.doesNotMatch(JSON.stringify(actual),/fixture-reservation|fixture-signed|fixture-issued/);
+});
+
+
+test('authenticated repository file status retries a pre-handler busy response once, sharing simultaneous reads',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  let calls=0;
+  const available={'fixture-process':{docAvaliacao:true}};
+  t.mock.method(globalThis,'fetch',async(url:unknown,options:RequestInit)=>{
+    calls++;
+    assert.equal(url,'/api/repository/document-availability');
+    assert.equal(options.method,undefined);
+    if(calls===1)return Response.json({code:'RUNTIME_BUSY'},{status:503,headers:{'Retry-After':'0'}});
+    return Response.json(available);
+  });
+  const first=apiClient.getRepositoryDocumentAvailability(),second=apiClient.getRepositoryDocumentAvailability();
+  for(let i=0;i<30;i++)await Promise.resolve();
+  assert.equal(calls,1);
+  t.mock.timers.tick(100);
+  assert.deepEqual(await Promise.all([first,second]),[available,available]);
+  assert.equal(calls,2);
+});
+
+test('repository file status does not retry an authorization denial',async t=>{
+  const request=t.mock.method(globalThis,'fetch',async()=>Response.json({code:'AUTHENTICATION_REQUIRED'},{status:401,headers:{'Retry-After':'0'}}));
+  await assert.rejects(apiClient.getRepositoryDocumentAvailability(),{status:401});
+  assert.equal(request.mock.callCount(),1);
 });

@@ -260,7 +260,7 @@ async function withDevelopmentFallback<T>(file:File, operation:()=>Promise<T>, f
 }
 
 export const apiClient = {
-  getRepositoryDocumentAvailability:()=>fetchApi<import('../utils/repositoryDocuments').RepositoryDocumentIndex>('/api/repository/document-availability'),
+  getRepositoryDocumentAvailability:()=>requestAfterRuntimeBusy<import('../utils/repositoryDocuments').RepositoryDocumentIndex>('/api/repository/document-availability'),
   getRepositoryDocumentDriveLinks:(path:string)=>{
     const url=new URL(path,window.location.origin);
     const current=/^\/api\/(?:public\/)?processes\/[^/]+\/(?:location-proof\/download|reservation-receipt|documents\/doc-(?:convite|ata|termo|declaracao)\/download|files\/(?:trabalho-completo|resumo-expandido)\/download)$/;
