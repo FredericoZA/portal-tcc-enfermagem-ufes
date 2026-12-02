@@ -30,7 +30,7 @@ test('ativação do DOCX requer uma versão publicada e todos os marcadores can�
  assert.deepEqual(reservationReceiptTemplate(settingsWith(RESERVATION_RECEIPT_TEMPLATE_FIELDS.map(key=>`{{${key}}}`))),model);
 });
 
-test('comprovante DOCX usa os fatos registrados e converte os bytes exatos verificados',async()=>{
+test('comprovante DOCX usa os bytes verificados e confere o PDF sem depender de texto editável',async()=>{
  const process=responseProcess();
  const values=reservationReceiptTemplateValues(process);
  assert.equal(values.TITULO,'Título original');
@@ -45,14 +45,21 @@ test('comprovante DOCX usa os fatos registrados e converte os bytes exatos verif
    render:async(input:{verifiedDocxBytes?:Buffer;replacements:Record<string,unknown>;reservationReceiptLayout?:boolean})=>{
     assert.equal(input.verifiedDocxBytes,bytes);assert.equal(input.reservationReceiptLayout,true);
     assert.deepEqual(input.replacements,values);
-    return {pdf,fileName:'fixture.pdf',sourceFileId:model.templateId,sourceMimeType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document' as const,convertedFromDocx:true,replacementsChanged:9,unresolvedMarkers:[],tabCount:1,documentText:Object.values(values).join('\n')};
+    return {pdf,fileName:'fixture.pdf',sourceFileId:model.templateId,sourceMimeType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document' as const,convertedFromDocx:true,replacementsChanged:9,unresolvedMarkers:[],tabCount:1};
    },
-   inspect:async()=>({pages:1,issues:[],extractedCharacters:250,requiresVisualReview:true as const}),
+   inspect:async(bytes:Buffer,options:{requiredText?:readonly string[]})=>{
+    assert.equal(bytes,pdf);
+    assert.deepEqual(options.requiredText,Object.values(values));
+    return {pages:1,issues:[],extractedCharacters:250,requiresVisualReview:true as const};
+   },
  };
  assert.equal(await renderReservationReceiptTemplate(process,model,'fixture-token','fixture_root_id',ports),pdf);
  await assert.rejects(renderReservationReceiptTemplate(process,model,'fixture-token','fixture_root_id',{
-   ...ports,render:async input=>({...await ports.render(input),documentText:'Resultado não confirmado'}),
+   ...ports,render:async input=>({...await ports.render(input),replacementsChanged:8}),
  }),/não confirmou/);
+ await assert.rejects(renderReservationReceiptTemplate(process,model,'fixture-token','fixture_root_id',{
+   ...ports,inspect:async()=>({pages:1,issues:[{page:1,severity:'ERROR',code:'REQUIRED_TEXT_MISSING',message:'Resultado ausente.'}],extractedCharacters:250,requiresVisualReview:true}),
+ }),/não passou na conferência/);
  await assert.rejects(renderReservationReceiptTemplate(process,model,'fixture-token','fixture_root_id',{
    ...ports,read:async()=>{throw Error('hash divergente');},render:async()=>assert.fail('Não converter bytes não validados.'),
  }),/hash divergente/);

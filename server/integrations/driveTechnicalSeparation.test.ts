@@ -101,3 +101,30 @@ test('aceita suporte técnico como filho direto do Portal com acesso ao conteúd
  permissions=[];
  await assert.rejects(resolvePortalTechnicalRoot('test-token',academic),/somente à conta proprietária/);
 });
+
+test('pasta técnica em Documentos exige o caminho direto e acesso limitado',async t=>{
+ configured(t);
+ const mimeType='application/vnd.google-apps.folder';
+ const documents='documents_123456';
+ const unrelated='unrelated_123456';
+ let inheritedPermissionsDisabled=true;
+ let nested=false;
+ let parentPermission={type:'user',role:'owner'};
+ t.mock.method(globalThis,'fetch',async(input:unknown,init?:RequestInit)=>{
+  assert.ok(!init?.method||init.method==='GET');
+  const path=new URL(String(input)).pathname;
+  if(path.endsWith('/permissions'))return reply({permissions:[parentPermission]});
+  if(path.endsWith('/files/'+technical))return reply({id:technical,mimeType,parents:[nested?unrelated:documents],inheritedPermissionsDisabled,capabilities:{canAddChildren:true}});
+  if(path.endsWith('/files/'+documents))return reply({id:documents,name:'Documentos',mimeType,parents:[academic]});
+  if(path.endsWith('/files/'+unrelated))return reply({id:unrelated,name:'Documentos',mimeType,parents:[documents]});
+  throw new Error('Chamada inesperada ao Google Drive.');
+ });
+ assert.equal(await resolvePortalTechnicalRoot('test-token',academic),technical);
+ inheritedPermissionsDisabled=false;
+ await assert.rejects(resolvePortalTechnicalRoot('test-token',academic),/ative o acesso limitado/i);
+ inheritedPermissionsDisabled=true;
+ parentPermission={type:'user',role:'reader'};
+ await assert.rejects(resolvePortalTechnicalRoot('test-token',academic),/somente à conta proprietária/);
+ nested=true;
+ await assert.rejects(resolvePortalTechnicalRoot('test-token',academic),/use Documentos como pasta mãe direta/);
+});

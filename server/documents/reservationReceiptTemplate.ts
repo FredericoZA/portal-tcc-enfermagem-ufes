@@ -60,14 +60,15 @@ export async function renderReservationReceiptTemplate(
     temporaryParentId:await ports.folder(accessToken,rootFolderId),
     outputName:`${process.protocolo}-comprovante.pdf`,
   });
-  const normalized = (text: string) => text.toLocaleLowerCase('pt-BR').replace(/\s+/g,' ').trim();
-  const body = normalized(rendered.documentText || '');
-  if (rendered.unresolvedMarkers.length || rendered.replacementsChanged < Object.keys(replacements).length
-      || Object.values(replacements).some(value => !value.trim() || !body.includes(normalized(value)))) {
+  const requiredText = Object.values(replacements);
+  if (rendered.unresolvedMarkers.length || rendered.replacementsChanged < requiredText.length
+      || requiredText.some(value => !value.trim())) {
     throw new Error('O PDF do modelo não confirmou todas as informações da reserva.');
   }
   if (rendered.pdf.length > 16 * 1024 * 1024) throw new Error('O comprovante do modelo ultrapassa 16 MB.');
-  const quality = await ports.inspect(rendered.pdf,{maximumPages:5,needsSignature:false,requiredText:Object.values(replacements)});
+  // The Docs text editor does not flatten bodies with images or tables.
+  // Verify the required values in the actual PDF, including for those models.
+  const quality = await ports.inspect(rendered.pdf,{maximumPages:5,needsSignature:false,requiredText});
   if (!quality.pages || quality.issues.some(issue => issue.severity === 'ERROR' || issue.code === 'TEXT_OUTSIDE_PAGE')) throw new Error('O PDF do modelo não passou na conferência de leitura.');
   return rendered.pdf;
 }
