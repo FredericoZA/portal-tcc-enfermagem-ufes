@@ -115,6 +115,10 @@ test('Master views named accounts with the target permissions and leaves a Maste
     const blocked = await request('/api/notification-preferences', viewingStudent, 'PATCH', { email: false });
     assert.equal(blocked.status, 403);
     assert.equal((await blocked.json()).code, 'ACCOUNT_VIEW_READ_ONLY');
+    const blockedOtp = await request('/api/auth/verify-code', viewingStudent, 'POST', {});
+    assert.equal(blockedOtp.status, 403);
+    assert.equal((await blockedOtp.json()).code, 'ACCOUNT_VIEW_READ_ONLY');
+    assert.equal(blockedOtp.headers.get('set-cookie'), null);
     assert.equal((await request(`/api/processes/${DEMO_PROCESSES[0].id}/signatures`, viewingStudent)).status, 200);
     assert.equal(await readFile(statePath, 'utf8'), beforeReadOnly);
     assert.equal((await request('/api/processes', `${studentSession}; ${viewCookie}`)).status, 403);

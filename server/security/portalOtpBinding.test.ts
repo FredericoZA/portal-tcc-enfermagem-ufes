@@ -40,7 +40,7 @@ test('tentativas de outro navegador não consomem o desafio legítimo; uso únic
 // Mount the actual request/verify handlers, with no new product route or auth override.
 // Only access-list lookup, minimum response delay and the external delivery port are isolated.
 test('HTTP OTP: ACK sem recebimento não autentica; inválido, expirado e falha de envio não criam sessão',async(t)=>{
- const [{default:express},{readFileSync},{runInNewContext},{default:ts},{normalizeEmail},{assertPortalSessionConfigured,setPortalSessionCookie}]=await Promise.all([
+ const [{default:express},{readFileSync},{runInNewContext},{default:ts},{normalizeEmail},{assertPortalSessionConfigured,setPortalSessionCookie,readAccountViewCookie}]=await Promise.all([
   import('express'),import('node:fs'),import('node:vm'),import('typescript'),import('../../src/utils/formatters'),import('./firebaseAuth'),
  ]);
  const keys=['NODE_ENV','VERCEL','SUPABASE_URL','SUPABASE_SERVICE_ROLE_KEY','SUPABASE_SECRET_KEY','PORTAL_ALLOW_LOCAL_OTP_STORE','PORTAL_PERSISTENCE_PROVIDER','PORTAL_OTP_PEPPER','PORTAL_OTP_DELIVERY_MODE','PORTAL_SESSION_SECRET'];
@@ -58,7 +58,7 @@ test('HTTP OTP: ACK sem recebimento não autentica; inválido, expirado e falha 
   const context={app,Date,Error,normalizeEmail,isValidPortalEmail,allowOtpRequestFromIp:()=>true,canRequestPortalAccess:(email:string)=>email.endsWith('@example.invalid'),
    enforceMinimumResponseTime:async()=>{},currentSettings:{},resolveInstallationProfile:()=>({portalName:'Portal fictício'}),readOtpChallengeCookie,setOtpChallengeCookie,OtpResendCooldownError,verifyPortalOtp,assertPortalSessionConfigured,setPortalSessionCookie,
    requestAuditedPortalOtp:async(input:Parameters<typeof requestPortalOtp>[0])=>{if(input.email==='delivery-failure@example.invalid')throw Error('Entrega sintética recusada');return requestPortalOtp(input);},
-   getUserRolesForEmail:()=>({globalRoles:[],memberships:[]}),getSupabaseRuntimeStatus:()=>({durablePersistenceReady:false}),
+   getUserRolesForEmail:()=>({globalRoles:[],memberships:[]}),readAccountViewCookie,getSupabaseRuntimeStatus:()=>({durablePersistenceReady:false}),
   };
   runInNewContext(ts.transpileModule(source.slice(start,end)+source.slice(verifyStart,verifyEnd),{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText,context);
   listener=app.listen(0,'127.0.0.1');await new Promise<void>(resolve=>listener!.once('listening',resolve));const address=listener.address();assert.ok(address&&typeof address!=='string');const base=`http://127.0.0.1:${address.port}`;

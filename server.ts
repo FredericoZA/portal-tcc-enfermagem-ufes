@@ -2605,7 +2605,9 @@ export async function createPortalApp() {
 
   // The OTP table consumes the challenge atomically. Checking the code needs
   // committed permissions, but never hydrates or modifies the shared runtime.
-  app.post('/api/auth/verify-code',async(req,res)=>{
+  app.post('/api/auth/verify-code',async(req,res,next)=>{
+    // Requests in account view must still go through its existing denial rules.
+    if(readAccountViewCookie(req,null)!==undefined)return next();
     res.setHeader('Cache-Control','private, no-store');
     const startedAt=Date.now();
     const email=normalizeEmail(String(req.body?.email||''));
