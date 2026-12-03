@@ -129,8 +129,7 @@ export function AdvisorEvaluationPanel({ publicReadOnly = false, process, canEva
   const [preparingSignature, setPreparingSignature] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState(initialDraft ? 'Rascunho recuperado automaticamente após a atualização da página.' : '');
-  const [now, setNow] = useState(Date.now());
-  const releaseBlocker = conceptRegistrationBlocker(process, now);
+  const releaseBlocker = conceptRegistrationBlocker(process);
   const released = releaseBlocker === undefined;
   const canFillConcept = canEvaluate && released && process.avaliacao?.status !== 'CONCLUIDO';
   const canOpenDataReview=canFillConcept&&canReviewData&&!publicReadOnly&&!process.legacyRecord&&!processDataReviewBlocker(process,[]);
@@ -198,7 +197,6 @@ export function AdvisorEvaluationPanel({ publicReadOnly = false, process, canEva
     return()=>window.clearTimeout(timer);
   },[answers,draftFingerprint,documentText,documentEdited,canFillConcept,schema,process.id,process.dataRevision,autosaveRetry,draftLoaded,reviewingData]);
 
-  useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 30000); return () => clearInterval(timer); }, []);
   const studio = schema?.studio;
   const fields = evaluationQuestions(studio);
   const outcomeOptions = schema?.outcomes || [];

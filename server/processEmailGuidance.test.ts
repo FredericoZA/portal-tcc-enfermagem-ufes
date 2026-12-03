@@ -30,8 +30,8 @@ test('departamento recebe confirmação por formulário e não instrução para 
  const text=processEmailGuidance(process,base,'TCC_CREATED','email-reserva');
  assert.match(text,/Responsável pelo local: aceite ou recuse/);assert.match(text,/agendamento apresentado/);assert.doesNotMatch(text,/Não é necessário anexar/);assert.doesNotMatch(text,/https?:|responda a este e-mail|anexem.*PDF/);
 });
-test('agendamento confirmado orienta o registro de conceito e a assinatura pelo orientador no dia da defesa',()=>{
- const text=processEmailGuidance(process,base,'LOCATION_CONFIRMED','email-confirmacao');assert.match(text,/confiram a data, o horário e o local em Dados do processo/);assert.doesNotMatch(text,/confirmados|confirmem/);assert.match(text,/no dia da defesa.*Conceito e Ata.*assinatura/);
+test('agendamento confirmado orienta o registro e a assinatura antes ou depois da defesa',()=>{
+ const text=processEmailGuidance(process,base,'LOCATION_CONFIRMED','email-confirmacao');assert.match(text,/confiram a data, o horário e o local em Dados do processo/);assert.doesNotMatch(text,/confirmados|confirmem/);assert.match(text,/Conceito e Ata.*antes ou depois da defesa.*assinatura/);
  assert.match(text,/A avaliação e o lançamento da nota devem ser feitos no Portal do Professor: professor\.ufes\.br\./);
  assert.equal((text.match(/avaliação/gi)||[]).length,1);
 });

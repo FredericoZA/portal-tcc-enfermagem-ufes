@@ -8,7 +8,7 @@ import { evaluateStudioCondition, validateStudioAnswer } from './courseStudioVal
 import {formQuestionsWithoutIdentifiers} from './studioFormAnswers';
 import {effectiveDefenseReservationStatus} from './defenseReservationState';
 
-export function conceptRegistrationBlocker(process: Pick<ProcessData, 'defesa'>, now = Date.now()): string | undefined {
+export function conceptRegistrationBlocker(process: Pick<ProcessData, 'defesa'>): string | undefined {
   if (effectiveDefenseReservationStatus(process) !== 'CONFIRMADO') {
     return 'O registro de conceito e ata aguarda a confirmação do local da defesa.';
   }
@@ -17,11 +17,10 @@ export function conceptRegistrationBlocker(process: Pick<ProcessData, 'defesa'>,
   }
   const defenseAt = Date.parse(process.defesa.startAt);
   if (!Number.isFinite(defenseAt)) return 'Confira a data e o horário da defesa com a secretaria.';
-  if (defenseAt > now) return 'O registro de conceito e ata será liberado no horário agendado para a defesa.';
 }
 
-export function isConceptRegistrationReleased(process: Pick<ProcessData, 'defesa'>, now = Date.now()): boolean {
-  return conceptRegistrationBlocker(process, now) === undefined;
+export function isConceptRegistrationReleased(process: Pick<ProcessData, 'defesa'>): boolean {
+  return conceptRegistrationBlocker(process) === undefined;
 }
 
 export const EVALUATION_OUTCOMES:EvaluationOutcomeOption[] = [

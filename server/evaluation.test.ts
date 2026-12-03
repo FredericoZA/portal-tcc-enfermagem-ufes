@@ -74,10 +74,11 @@ test('avaliação recusa ausência de conferência, resultado inválido e parece
   for (const patch of [{ dataConfirmed: false }, { parecer: '' }, { parecer: 123 }, { resultadoCode: 'INVENTADO' }]) assert.throws(() => accept(patch), EvaluationError, JSON.stringify(patch));
 });
 
-test('avaliação recusa revisões desatualizadas e apresentação ainda não iniciada', () => {
+test('avaliação recusa revisões desatualizadas e agendamento inválido', () => {
   assert.throws(() => accept({ expectedDataRevision: process.dataRevision - 1 }), (e: EvaluationError) => e.code === 'STALE_DATA_REVIEW');
   assert.throws(() => accept({ expectedSchemaRevision: 999 }), (e: EvaluationError) => e.code === 'STALE_EVALUATION_FORM');
-  assert.throws(() => acceptEvaluation(process, valid, settings, process.orientador.email, new Date('2026-01-01')), (e: EvaluationError) => e.code === 'DEFENSE_NOT_STARTED');
+  const invalid = { ...process, defesa: { ...process.defesa, startAt: '' } };
+  assert.throws(() => acceptEvaluation(invalid, valid, settings, process.orientador.email, now), (e: EvaluationError) => e.code === 'INVALID_DEFENSE_DATE');
 });
 
 test('configuração antiga não consegue reintroduzir nota na avaliação', () => {
@@ -146,6 +147,7 @@ test('três conceitos chegam ao PDF da ata e à comunicação autorizada sem not
     const copy = 'syntheticAtaCopy';
     let merged = `Conceito: <<CAMPO_09>>
 Parecer: <<CAMPO_11>>
+Data da defesa: <<DEFESA_DATA_HORA>>
 <<AVALIACAO_NOTA>>
 `;
     const fetchImpl: typeof fetch = async (input, init) => {
@@ -180,8 +182,8 @@ Parecer: <<CAMPO_11>>
       throw new Error(`Unexpected provider operation: ${init?.method || 'GET'} ${url}`);
     };
     const rendered = await renderGoogleDriveTemplateToPdf({accessToken:'fixture-only',templateUrlOrId:model,
-      replacements:{CAMPO_09:variables.CAMPO_09,CAMPO_11:variables.CAMPO_11,AVALIACAO_NOTA:variables.AVALIACAO_NOTA},fetchImpl});
-    assert.equal(rendered.replacementsChanged,3);
+      replacements:{CAMPO_09:variables.CAMPO_09,CAMPO_11:variables.CAMPO_11,DEFESA_DATA_HORA:variables.DEFESA_DATA_HORA,AVALIACAO_NOTA:variables.AVALIACAO_NOTA},fetchImpl});
+    assert.equal(rendered.replacementsChanged,4);
     assert.deepEqual(rendered.unresolvedMarkers,[]);
     const loading = getDocument({data:new Uint8Array(rendered.pdf),verbosity:0});
     try {
@@ -189,6 +191,7 @@ Parecer: <<CAMPO_11>>
       const text = (await (await pdf.getPage(1)).getTextContent()).items.map(item=>'str' in item?item.str:'').join(' ');
       assert.ok(text.includes('Conceito: ' + label));
       assert.ok(text.includes(evaluated.parecer));
+      assert.ok(text.includes('Data da defesa: ' + variables.DEFESA_DATA_HORA));
       assert.doesNotMatch(text,/9[.,]25|DADO-QUE-NAO-DEVE-SER-PUBLICADO/);
     } finally { await loading.destroy(); }
 

@@ -782,7 +782,7 @@ export const ConfiguracoesPage: React.FC = () => {
       stageNumber: 3,
       title: 'Preparação e realização da defesa',
       triggerEvent: 'INVITATION_SENT',
-      description: 'Mantém os participantes informados e orienta o acesso do orientador no dia da defesa.',
+      description: 'Mantém os participantes informados e orienta o acesso do orientador à aba Conceito e Ata.',
       actions: [
         { id: 'act-302', type: 'email', refId: 'email-confirmacao', title: 'Lembrete da defesa e acesso a Conceito e Ata', recipientOrDetail: 'Destinatários: aluno, orientador e banca' }
       ]

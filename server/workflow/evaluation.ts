@@ -4,12 +4,11 @@ import { acceptEvaluationAnswers, evaluationReviewRows, EVALUATION_OUTCOMES } fr
 export class EvaluationError extends Error {
   constructor(message: string, public status: number, public code: string) { super(message); }
 }
-export function acceptEvaluation(process: ProcessData, input: any, settings: GlobalSettings, actorEmail: string, now = new Date(), options:{previewOnly?:boolean}={}) {
+export function acceptEvaluation(process: ProcessData, input: any, settings: GlobalSettings, actorEmail: string, now = new Date()) {
   if (input?.dataConfirmed !== true) throw new EvaluationError('Confira os dados do aluno e marque a confirmação antes de registrar o conceito e o parecer.', 400, 'DATA_REVIEW_REQUIRED');
   if (!Number.isInteger(input.expectedDataRevision) || input.expectedDataRevision !== process.dataRevision) throw new EvaluationError('Os dados do TCC foram atualizados. Recarregue e confira a versão atual.', 409, 'STALE_DATA_REVIEW');
   if (input.expectedSchemaRevision !== (settings.integrationStudio?.revision || 0)) throw new EvaluationError('O formulário foi atualizado pelo Master. Recarregue e confira os campos atuais.', 409, 'STALE_EVALUATION_FORM');
-  const defenseAt = Date.parse(process.defesa.startAt);
-  if (!options.previewOnly && (!Number.isFinite(defenseAt) || defenseAt > now.getTime())) throw new EvaluationError('O conceito e o parecer só podem ser registrados a partir do horário agendado para a defesa.', 409, 'DEFENSE_NOT_STARTED');
+  if (!Number.isFinite(Date.parse(process.defesa.startAt))) throw new EvaluationError('Confira a data e o horário da defesa com a secretaria.', 409, 'INVALID_DEFENSE_DATE');
   let values: ReturnType<typeof acceptEvaluationAnswers>;
   try { values = acceptEvaluationAnswers(input, EVALUATION_OUTCOMES, settings.integrationStudio); }
   catch (error) { throw new EvaluationError(error instanceof Error ? error.message : 'Registro de conceito e ata inválido.', 400, 'INVALID_EVALUATION'); }

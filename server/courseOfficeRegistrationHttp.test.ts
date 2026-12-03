@@ -32,7 +32,11 @@ test('HTTP registration accepts any registered email domain and preserves login,
  const larissa='laripandolfi@gmail.com';
  const personal='aluno@outlook.com';
  const inactive='inativo@gmail.com';
- await writeFile(path.join(directory,'portal-state.json'),JSON.stringify({settings:{...structuredClone(INITIAL_SETTINGS),masterEmail:email},processes:[],memberships:[],authorizedStudents:[frederico,larissa,personal,inactive].map((student,index)=>({id:`authorized-${index}`,email:student,nome:'Pessoa de teste',active:student!==inactive,processIds:[],roles:['STUDENT'],accessType:'STUDENT',origin:'MASTER_LIST',createdBy:email,createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()}))}));
+ const settings={...structuredClone(INITIAL_SETTINGS),masterEmail:email,
+  featureFlags:[{key:'ACADEMIC_CYCLES',enabled:true}],
+  academicCycles:[{id:'cycle-test',label:'Período de teste',year:2020,term:'1',submissionOpenAt:'2020-01-01',submissionCloseAt:'2020-01-31',defenseStartAt:'2020-02-01',defenseEndAt:'2020-06-30',status:'OPEN',active:true,createdAt:'2020-01-01',updatedAt:'2020-01-01'}],
+ };
+ await writeFile(path.join(directory,'portal-state.json'),JSON.stringify({settings,processes:[],memberships:[],authorizedStudents:[frederico,larissa,personal,inactive].map((student,index)=>({id:`authorized-${index}`,email:student,nome:'Pessoa de teste',active:student!==inactive,processIds:[],roles:['STUDENT'],accessType:'STUDENT',origin:'MASTER_LIST',createdBy:email,createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()}))}));
  const port=45900+Math.floor(Math.random()*200),base=`http://127.0.0.1:${port}`;
  const child=spawn(process.execPath,['--import','tsx','server.ts'],{cwd:process.cwd(),env:{...process.env,NODE_ENV:'development',HOST:'127.0.0.1',PORT:String(port),PORTAL_DATA_DIR:directory,PORTAL_PERSISTENCE_PROVIDER:'local_file',PORTAL_LOCAL_REVIEW_DATA:'true',PORTAL_LOCAL_REVIEW_DATA_CUSTOM_DIR:'false',PORTAL_ALLOW_INSECURE_DEMO_AUTH:'true',PORTAL_TEST_DOCUMENT_RENDERER:'true',PORTAL_ALLOW_LOCAL_OTP_STORE:'true',PORTAL_ALLOW_LOCAL_SECRET_STORE:'true',PORTAL_OTP_DELIVERY_MODE:'log',PORTAL_SESSION_SECRET:'office-registration-test-0123456789abcdef-0123456789',PORTAL_OTP_PEPPER:'office-registration-pepper-0123456789abcdef',ASTEN_INTEGRATION_ENABLED:'false',SUPABASE_URL:'',SUPABASE_SERVICE_ROLE_KEY:'',SUPABASE_SECRET_KEY:'',VERCEL:''},stdio:'ignore'});
  try{

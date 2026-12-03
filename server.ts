@@ -1044,14 +1044,6 @@ function canRegisterProcess(email:string):boolean{
 }
 function requireFeature(key:PortalFeatureKey){return (_req:express.Request,res:express.Response,next:express.NextFunction)=>isPortalFeatureEnabled(currentSettings,key)?next():res.status(404).json({error:'Recurso não habilitado nesta instalação.'});}
 function currentAcademicCycle():AcademicCycle|undefined{return(currentSettings.academicCycles||[]).find(cycle=>cycle.active&&cycle.status==='OPEN');}
-function validateAcademicWindow():string|null{
-  if(!isPortalFeatureEnabled(currentSettings,'ACADEMIC_CYCLES'))return null;
-  const cycle=currentAcademicCycle();if(!cycle)return null;
-  const now=Date.now(),open=Date.parse(cycle.submissionOpenAt),close=Date.parse(cycle.submissionCloseAt);
-  if(Number.isFinite(open)&&now<open)return`As inscrições do período ${cycle.label} ainda não começaram.`;
-  if(Number.isFinite(close)&&now>close)return`As inscrições do período ${cycle.label} estão encerradas.`;
-  return null;
-}
 function findProcessByReference(reference:string):ProcessData|undefined{
   return processesStore.find(process=>process.id===reference)||processesStore.find(process=>process.protocolo===reference)||processesStore.find(process=>process.previousProtocols?.includes(reference));
 }
@@ -4650,7 +4642,6 @@ export async function createPortalApp() {
     if (!isDefenseWeekday(saoPauloCalendarDate(new Date(defesa.startAt)))) {
       return res.status(400).json({error:DEFENSE_WEEKDAY_MESSAGE,code:'DEFENSE_WEEKEND',fieldKey:'DEFESA_DATA_HORA'});
     }
-    const academicError=validateAcademicWindow();if(academicError&&!isAdministrative)return res.status(409).json({error:academicError,code:'ACADEMIC_WINDOW_CLOSED'});
 
     if(!reservationDepartmentEnabled(currentSettings.emailConfig)&&isManagedDefenseLocation(String(defesa?.local||''),operationalConfig(currentSettings.integrationStudio).reservation.locations))return res.status(409).json({error:'O contato responsável pelas reservas de auditório e sala de reuniões está desativado. Aguarde a ativação pela comissão ou selecione outro local, cuja confirmação será solicitada ao orientador.',code:'ROOM_RESERVATION_CONTACT_DISABLED'});
     const newId = attemptId || `proc-${Date.now()}`;
@@ -5236,12 +5227,8 @@ export async function createPortalApp() {
     }
     const scheduleChanged=reservationScheduleChanged(existing,updated);
     if(scheduleOnly&&!scheduleChanged)return res.json({...existing,reservationRestarted:false});
-    if(proposedSchedule&&!dataReview){
-      const academicError=validateAcademicWindow();
-      if(academicError)return res.status(409).json({error:academicError,code:'ACADEMIC_WINDOW_CLOSED'});
-      if(scheduleChanged&&signatureJobsStore.some(job=>job.processId===existing.id&&job.status!=='CANCELED'&&(job.driveUnsignedFileId||job.driveSignedFileId))){
-        return res.status(409).json({error:'O agendamento está vinculado a um documento emitido. Solicite uma correção administrativa.',code:'ISSUED_DOCUMENT_LOCK'});
-      }
+    if(proposedSchedule&&!dataReview&&scheduleChanged&&signatureJobsStore.some(job=>job.processId===existing.id&&job.status!=='CANCELED'&&(job.driveUnsignedFileId||job.driveSignedFileId))){
+      return res.status(409).json({error:'O agendamento está vinculado a um documento emitido. Solicite uma correção administrativa.',code:'ISSUED_DOCUMENT_LOCK'});
     }
     let overriddenConflicts:ReturnType<typeof findDefenseConflicts>=[];
     const conflictOverrideReason=!dataReview&&!scheduleOnly&&typeof req.body?.conflictOverrideReason==='string'?req.body.conflictOverrideReason.trim():'';
@@ -5578,7 +5565,7 @@ export async function createPortalApp() {
       const provider=req.body?.signatureProvider||'ASTEN';if(!['ASTEN','GOV_BR'].includes(provider))return res.status(400).json({error:'Provedor inválido.'});
       if(req.body?.documentText!==undefined&&ataModelFingerprint(currentSettings.documentModels?.ATA)&&req.body?.expectedModelFingerprint!==ataModelFingerprint(currentSettings.documentModels?.ATA))return res.status(409).json({error:'O modelo da ata mudou. Atualize a página antes de usar um texto revisado.',code:'ATA_MODEL_CHANGED'});
       const operator=processOperator(res,actor);
-      const evaluation=acceptEvaluation(p,{...req.body,dataConfirmed:true},currentSettings,operator.email,new Date(),{previewOnly:true});
+      const evaluation=acceptEvaluation(p,{...req.body,dataConfirmed:true},currentSettings,operator.email);
       const binding=evaluationPreviewBinding(p,actor,evaluation,provider,operator.email);
       const candidate={...p,avaliacao:{...p.avaliacao,...evaluation}};
       const variables=buildProcessVariables({process:candidate,eventCode:'EVALUATION_PREVIEW',actorEmail:operator.email,actorRoles:getActiveProcessRoles(actor,p.id)});variables.DEFESA_DATA_HORA=p.defesa.startAt;
