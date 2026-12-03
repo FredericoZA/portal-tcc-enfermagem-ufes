@@ -4,6 +4,7 @@ import {PortalModalShell} from './PortalModalShell';
 import {apiClient} from '../services/apiClient';
 import {portalNotice} from '../services/portalDialogs';
 import type {ReservationReceiptSummary} from '../types/workflowOperations';
+import type {SignatureSignerSnapshot,SignatureSignerStatus} from '../types/signatures';
 import {formatDateNumericWithWeekday, formatTime24h} from '../utils/formatters';
 import {openDriveDocument} from '../utils/driveDocumentAccess';
 
@@ -15,8 +16,11 @@ export function ProcessDocumentActions({available, working = false, onView, onDo
 }
 
 /** Shared presentation for current process documents and imported originals. */
-export function ProcessDocumentCard({title, signerLabel = 'Assinatura', signerNote, status, statusDescription, tone = 'pending', available, unavailable = !available, working = false, onView, onDownload, viewRef, children}: {
+const signerStatusLabels:Record<SignatureSignerStatus,string>={WAITING:'Pendente',VIEWED:'Visualizou, aguarda assinatura',SIGNED:'Assinou',DECLINED:'Recusou'};
+
+export function ProcessDocumentCard({title, signerLabel = 'Assinatura', signerNote, signers, status, statusDescription, tone = 'pending', available, unavailable = !available, working = false, onView, onDownload, viewRef, children}: {
   key?: string; title: React.ReactNode; signerLabel?: string; signerNote: string;
+  signers?: readonly Pick<SignatureSignerSnapshot,'id'|'name'|'status'>[];
   status: string; statusDescription?: string; tone?: 'available' | 'pending' | 'progress' | 'error' | 'denied';
   available: boolean; unavailable?: boolean; working?: boolean;
   onView: () => void; onDownload: () => void; viewRef?: React.Ref<HTMLButtonElement>; children?: React.ReactNode;
@@ -31,7 +35,18 @@ export function ProcessDocumentCard({title, signerLabel = 'Assinatura', signerNo
     <div className={`portal-document-status font-black normal-case text-[10px] px-2.5 py-0.5 rounded-md border tracking-wide ${tone === 'available' ? 'portal-document-status-available' : tone === 'progress' ? 'portal-document-status-progress' : tone === 'error' ? 'bg-rose-50 text-rose-800 border-rose-200' : tone === 'denied' ? 'bg-red-50 text-red-800 border-red-300' : 'bg-[var(--portal-surface-inner)] text-[var(--portal-text-muted)] border-[var(--portal-border)]'}`}>
       {status}{statusDescription && <span className="block text-[11px] font-medium normal-case leading-snug tracking-normal">{statusDescription}</span>}
     </div>
-    <div className="portal-document-extra">{children}</div>
+    <div className="portal-document-extra space-y-2">
+      {Boolean(signers?.length) && <details className="rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs">
+        <summary className="cursor-pointer font-semibold">Quem assinou e quem falta</summary>
+        <ul aria-label="Status por signatário" className="mt-1 divide-y divide-slate-100">
+          {signers?.map(signer=><li key={signer.id} className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 py-1.5">
+            <span className="min-w-0 break-words font-medium">{signer.name}</span>
+            <span className={`text-[11px] font-semibold ${signer.status==='SIGNED'?'text-emerald-800':signer.status==='DECLINED'?'text-red-800':'text-slate-600'}`}>{signerStatusLabels[signer.status]}</span>
+          </li>)}
+        </ul>
+      </details>}
+      {children}
+    </div>
     <ProcessDocumentActions available={available} working={working} onView={onView} onDownload={onDownload} viewRef={viewRef}/>
   </article>;
 }

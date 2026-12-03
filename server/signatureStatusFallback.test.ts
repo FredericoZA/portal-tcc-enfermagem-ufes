@@ -19,18 +19,21 @@ test('fallback real só consulta envelope existente e não grava estado idêntic
  const calls:string[]=[],now=Date.now();let writes=0,archives=0;
  const process:any={id:'current',dataRevision:3,avaliacao:{status:'CONCLUIDO'}};
  const job:any={id:'existing-term',processId:process.id,documentType:'TERMO',provider:'ASTEN',providerEnvelopeId:'kept-id',status:'SENT',updatedAt:new Date(now-ASTEN_STATUS_CHECK_INTERVAL_MS).toISOString()};
- let verified='SENT';
+ const pendingSigner={id:'signer',status:'WAITING'}, confirmedSigner={...pendingSigner,status:'SIGNED'};
+ job.signers=[pendingSigner];
+ let verified='SENT', signers=job.signers;
  const check=compile('checkCurrentAstenEnvelope',{
   Date,astenStatusChecks:new Map(),ASTEN_STATUS_CHECK_INTERVAL_MS,
   currentAstenCheckDue:()=>true,
   getPersistentAstenConnection:async()=>({token:'test-only'}),
-  callAsten:async(method:string,params:any)=>{calls.push(method);assert.equal(method,'getDadosEnvelope');assert.equal(params.idEnvelope,'kept-id');assert.equal(params.getLobs,'N');return{};},
-  inferAstenJobStatus:()=>verified,
+  readAstenSignatureState:async(current:any)=>{calls.push(current.providerEnvelopeId);return {status:verified,signers};},
   persistPortalStateDurably:async()=>{writes++;},archiveSignatureJobAutomatically:async()=>{archives++;},
  });
- assert.equal(await check(process,job),true);assert.deepEqual(calls,['getDadosEnvelope']);assert.equal(writes,0);assert.equal(archives,0);
- verified='SIGNED';assert.equal(await check(process,job),true);assert.equal(job.status,'SIGNED');assert.equal(job.providerDispatchState,'SENT');assert.equal(writes,1);assert.equal(archives,1);
- calls.length=0;assert.equal(await check(process,job),true);assert.equal(calls.length,0,'assinatura já confirmada só retoma arquivo');assert.equal(writes,2);assert.equal(archives,2);
+ assert.equal(await check(process,job),true);assert.deepEqual(calls,['kept-id']);assert.equal(writes,0);assert.equal(archives,0);
+ job.status='PARTIALLY_SIGNED';verified='PARTIALLY_SIGNED';signers=[confirmedSigner];
+ assert.equal(await check(process,job),true);assert.deepEqual(job.signers,[confirmedSigner]);assert.equal(writes,1);assert.equal(archives,0);
+ verified='SIGNED';assert.equal(await check(process,job),true);assert.equal(job.status,'SIGNED');assert.equal(job.providerDispatchState,'SENT');assert.equal(writes,2);assert.equal(archives,1);
+ calls.length=0;assert.equal(await check(process,job),true);assert.equal(calls.length,0,'assinatura já confirmada só retoma arquivo');assert.equal(writes,3);assert.equal(archives,2);
 });
 
 test('agendador real limita consulta a uma em andamento e respeita escopo de declaração da Presidência',async()=>{

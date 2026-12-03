@@ -1204,6 +1204,7 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
                 return <ProcessDocumentCard key={doc.id}
                   title={docInfo.title}
                   signerNote={signatureSignerNote(signingJob,docInfo.signer)}
+                  signers={!readOnly&&signingJob?.provider==='ASTEN'&&signingJob.providerEnvelopeId?signingJob.signers:undefined}
                   status={status}
                   statusDescription={statusDescription}
                   tone={termDeclined?'denied':pendingSignature?'progress':isDownloadable?'available':'pending'}
