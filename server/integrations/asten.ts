@@ -1,4 +1,4 @@
-import type { SignatureJobStatus } from '../../src/types';
+import type { SignatureJob, SignatureJobStatus, SignatureSignerStatus } from '../../src/types';
 import { createCipheriv, createDecipheriv, createHash, randomBytes, timingSafeEqual } from 'crypto';
 import { loadIntegrationSecret, saveIntegrationSecret } from './integrationSecrets';
 
@@ -450,8 +450,9 @@ export function inferAstenJobStatus(response: unknown, current: SignatureJobStat
   return current;
 }
 
-export function assertAstenEnvelopeSigners(response: unknown, expected: Array<{email:string;order:number}>): Array<{email:string;order:number;signedAt?:string}> {
-  const evidence:Array<{email:string;order:number;signed:boolean;signedAt?:string}>=[];
+function matchAstenEnvelopeSigners(response: unknown, expected: Array<{email:string;order:number}>) {
+  type Evidence = {email:string;order:number;status:SignatureSignerStatus;signedAt?:string};
+  const evidence:Evidence[]=[];
   const normalizedStatus=(value:unknown)=>String(value??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
   const visit=(value:any):void=>{
     if(Array.isArray(value)){value.forEach(visit);return;}
@@ -465,25 +466,58 @@ export function assertAstenEnvelopeSigners(response: unknown, expected: Array<{e
       const flagText=normalizedStatus(flag);
       const rawStatus=value.statusAssinatura??value.situacaoAssinatura??value.status??value.situacao;
       const statusText=normalizedStatus(rawStatus);
-      const negativeStatus=/(^|\b)(nao[ _-]?assinado|pendente|aguardando|recusad|cancelad|expirad|nao[ _-]?conclu|nao[ _-]?finaliz)(\b|$)/.test(statusText);
-      const positiveStatus=/(^|\b)(assinado|concluido|concluida|finalizado|finalizada)(\b|$)/.test(statusText);
+      const declined=/(^|\b)recusad[oa]\b/.test(statusText);
+      const negativeStatus=/(^|\b)(nao[ _-]?assinad[oa]|pendente|aguardando|recusad[oa]|cancelad[oa]|expirad[oa]|nao[ _-]?concluid[oa]|nao[ _-]?finalizad[oa])\b/.test(statusText);
+      const positiveStatus=/(^|\b)(assinad[oa]|concluid[oa]|finalizad[oa])\b/.test(statusText);
       const numerical=String(rawStatus??'').trim();
-      const signed= !negativeStatus && numerical!=='1'&&numerical!=='2'&&numerical!=='4'&&numerical!=='5'&&numerical!=='6' &&
-        (numerical==='3'||Boolean(signedAt)||(typeof flag==='boolean'&&flag)||['s','sim','true','1'].includes(flagText)||positiveStatus);
-      evidence.push({email,order,signed,...(typeof signedAt==='string'&&Number.isFinite(Date.parse(signedAt))?{signedAt:new Date(signedAt).toISOString()}: {})});
+      const signatureTime=typeof signedAt==='string'&&Number.isFinite(Date.parse(signedAt))?new Date(signedAt).toISOString():undefined;
+      const signed=!negativeStatus&&!['1','2','4','5','6'].includes(numerical)&&
+        (numerical==='3'||Boolean(signatureTime)||['s','sim','true','1'].includes(flagText)||positiveStatus);
+      const status=signed?'SIGNED':declined?'DECLINED':/^(visualizad[oa]|lido|lida)$/.test(statusText.trim())?'VIEWED':'WAITING';
+      evidence.push({email,order,status,...(signed&&signatureTime?{signedAt:signatureTime}:{})});
       return;
     }
     Object.values(value).forEach(visit);
   };
   visit(response);
-  const unique=new Map<string,{email:string;order:number;signed:boolean;signedAt?:string}>();
-  for(const signer of evidence){const key=`${signer.email}|${signer.order}`;const previous=unique.get(key);unique.set(key,previous?{...signer,signed:previous.signed||signer.signed}:signer);}
+  const priority:Record<SignatureSignerStatus,number>={WAITING:0,VIEWED:1,DECLINED:2,SIGNED:3};
+  const unique=new Map<string,Evidence>();
+  for(const signer of evidence){
+    const key=`${signer.email}|${signer.order}`;
+    const previous=unique.get(key);
+    if(!previous||priority[signer.status]>priority[previous.status]||signer.status===previous.status&&signer.signedAt&&!previous.signedAt)unique.set(key,signer);
+  }
   const actual=[...unique.values()];
   const wanted=expected.map(signer=>({email:String(signer.email||'').trim().toLowerCase(),order:Number(signer.order)}));
   if(!actual.length)throw new Error('A Asten não devolveu evidência verificável dos signatários; o PDF não será arquivado.');
   if(actual.length!==wanted.length||wanted.some(signer=>!actual.some(item=>item.email===signer.email&&item.order===signer.order)))throw new Error('Os signatários ou a ordem do envelope Asten divergem da versão registrada no portal.');
-  if(actual.some(signer=>!signer.signed))throw new Error('A Asten ainda não confirma a assinatura de todos os participantes esperados.');
+  return unique;
+}
+
+export function assertAstenEnvelopeSigners(response: unknown, expected: Array<{email:string;order:number}>): Array<{email:string;order:number;signedAt?:string}> {
+  const actual=[...matchAstenEnvelopeSigners(response,expected).values()];
+  if(actual.some(signer=>signer.status!=='SIGNED'))throw new Error('A Asten ainda não confirma a assinatura de todos os participantes esperados.');
   return actual.map(({email,order,signedAt})=>({email,order,signedAt}));
+}
+
+export async function readAstenSignatureState(job: SignatureJob, token: string) {
+  const idEnvelope=job.providerEnvelopeId;
+  if(!idEnvelope)throw new Error('Envelope Asten não encontrado.');
+  const envelope=await callAsten('getDadosEnvelope',{idEnvelope,getLobs:'N'},token);
+  const status=inferAstenJobStatus(envelope,job.status,idEnvelope);
+  if(status!=='SENT'&&status!=='PARTIALLY_SIGNED')return {status,signers:job.signers};
+
+  const response=await callAsten('getSignatariosPorEnvelope',{idEnvelope},token);
+  const evidence=matchAstenEnvelopeSigners(response,job.signers.map(signer=>({email:signer.email,order:signer.signingOrder})));
+  const next=job.signers.map(signer=>{
+    const seen=evidence.get(`${signer.email.trim().toLowerCase()}|${signer.signingOrder}`)!;
+    if(seen.status==='WAITING'||(signer.status==='SIGNED'&&seen.status!=='SIGNED')||(signer.status==='DECLINED'&&seen.status==='VIEWED'))return signer;
+    const signedAt=signer.signedAt||seen.signedAt;
+    if(signer.status===seen.status&&signer.signedAt===signedAt)return signer;
+    return {...signer,status:seen.status,...(signedAt?{signedAt}:{})};
+  });
+  const signers=next.some((signer,index)=>signer!==job.signers[index])?next:job.signers;
+  return {status:signers.some(signer=>signer.status==='SIGNED')?'PARTIALLY_SIGNED' as const:status,signers};
 }
 export function extractAstenSignedPdf(response: any): Buffer {
   // API Asten: envelopeContent, com incluirDocs=N para receber PDF (S retorna ZIP).
