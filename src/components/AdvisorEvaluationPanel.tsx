@@ -264,13 +264,12 @@ export function AdvisorEvaluationPanel({ publicReadOnly = false, process, canEva
     {process.avaliacao?.status==='CONCLUIDO'&&canReopen&&<button type="button" className="portal-action m-4" onClick={onReopen}>Reabrir conceito e ata</button>}
     <div className="portal-card space-y-5 p-4 sm:p-5">
       {canFillConcept&&<p role="note" className="mx-auto w-fit max-w-full rounded-lg border border-red-300 bg-red-50 p-3 text-center text-sm font-semibold text-red-800">A avaliação e o lançamento de notas e frequência devem ser feitos no <a className="font-bold underline text-red-800" href="https://professor.ufes.br/" target="_blank" rel="noopener noreferrer">Portal do Professor</a>.</p>}
-      {canOpenDataReview&&<aside className="portal-instruction mx-auto max-w-4xl space-y-3 p-4 text-sm leading-6">
-        <p className="font-semibold">Última oportunidade de corrigir os dados do processo para a geração da ata e dos demais termos!</p>
-        <p>A conferência pelo botão só é necessária se houver erro, informação incompleta ou alteração nos dados cadastrais. Se o cadastro estiver correto e completo, siga com o registro da ata.</p>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="min-w-0 flex-1 basis-80">Você pode corrigir os dados do trabalho e dos participantes. Apenas o e-mail do orientador não pode ser alterado!</p>
-          <button type="button" className="portal-action shrink-0" disabled={busy} onClick={()=>{setReviewingData(true);onEditingChange?.(true);}}><ClipboardCheck className="mr-2 h-4 w-4"/>Verificar dados do processo</button>
+      {canOpenDataReview&&<aside className="portal-instruction grid w-full gap-2.5 px-4 py-3 text-sm leading-snug md:grid-cols-[minmax(0,1fr)_auto] md:items-center md:gap-4">
+        <div className="min-w-0 text-left">
+          <p className="font-semibold">Última oportunidade para corrigir os dados antes de registrar a ata.</p>
+          <p>Se houver dados incorretos ou incompletos, revise o cadastro do trabalho e dos participantes. O e-mail do orientador só pode ser alterado pelo administrador.</p>
         </div>
+        <button type="button" className="portal-action justify-self-end" disabled={busy} onClick={()=>{setReviewingData(true);onEditingChange?.(true);}}><ClipboardCheck className="mr-2 h-4 w-4 shrink-0" aria-hidden="true"/>Verificar dados do processo</button>
       </aside>}
       {error && <p role="alert" className="portal-error">{error}<button type="button" onClick={()=>{attemptedFinalization.current='';setAutosaveRetry(n=>n+1);}} className="ml-2 rounded-full border border-slate-300 bg-white px-2 py-1 text-xs text-slate-900">Tentar novamente</button></p>}
       {publicReadOnly && !process.legacyRecord && process.avaliacao?.status === 'CONCLUIDO' && !process.avaliacao.resultadoCode

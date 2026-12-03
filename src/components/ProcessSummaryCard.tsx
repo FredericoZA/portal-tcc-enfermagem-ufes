@@ -21,8 +21,6 @@ type ProcessSummaryProps = {
   canEdit: boolean;
   confirmInvitationRevalidation?: () => Promise<boolean>;
   canEditReservation?: boolean;
-  registrationEditing?: boolean;
-  onToggleRegistrationEdit?: () => void;
   advisorViewerEmail?: string;
   isAuthenticated?: boolean;
   onEditingChange?: (editing:boolean)=>void;
@@ -58,7 +56,7 @@ const fieldValue = 'text-[11px] font-semibold leading-4 text-slate-900';
 const summaryActionClass = 'inline-flex min-h-9 items-center justify-center gap-1.5 rounded-full border border-red-700 bg-red-700 px-3 py-1.5 text-[10px] font-bold text-white shadow-sm hover:bg-red-800 disabled:cursor-not-allowed disabled:opacity-60';
 
 export const ProcessSummaryCard: React.FC<ProcessSummaryProps> = ({
-  process, canEdit, confirmInvitationRevalidation, canEditReservation=false, registrationEditing=false, onToggleRegistrationEdit, advisorViewerEmail, isAuthenticated=false, onEditingChange, studio, onUpdated,onReservationSaved,
+  process, canEdit, confirmInvitationRevalidation, canEditReservation=false, advisorViewerEmail, isAuthenticated=false, onEditingChange, studio, onUpdated,onReservationSaved,
 }) => {
   const [titleEditing, setTitleEditing] = useState(false);
   const [title, setTitle] = useState(process.titulo);
@@ -83,6 +81,7 @@ export const ProcessSummaryCard: React.FC<ProcessSummaryProps> = ({
   const webmailUrl = alert?.awaitsViewerResponse
     ? webmailByDomain.get(advisorViewerEmail?.split('@')[1] || '')
     : undefined;
+  const hasReservationAction = Boolean(webmailUrl || canEditReservation);
   const confirmed = !alert && !process.legacyRecord && effectiveDefenseReservationStatus(process) === 'CONFIRMADO';
   const denial = alert?.kind === 'denied';
   const outstanding = !alert?.awaitsViewerResponse && alert?.kind === 'waiting' && ['PENDING', 'SENT'].includes(
@@ -220,14 +219,7 @@ export const ProcessSummaryCard: React.FC<ProcessSummaryProps> = ({
             <span className={fieldValue}>{process.protocolo}</span>
           </div>
           <div className={`portal-tcc-record-title ${compactField} sm:col-span-8`}>
-            <div className="flex items-center justify-between gap-2">
-              <span className={fieldLabel}>Título do trabalho</span>
-              {canEdit && !titleEditing && (
-                <button type="button" onClick={() => {setTitleBaseRevision(process.dataRevision);setTitleEditing(true);}} aria-label="Editar título do trabalho" title="Editar título" className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-800 hover:underline">
-                  <Pencil className="h-3 w-3" aria-hidden="true" /> Editar
-                </button>
-              )}
-            </div>
+            <span className={fieldLabel}>Título do trabalho</span>
             {titleEditing ? (
               <div className="space-y-1">
                 <input autoFocus type="text" value={title} maxLength={500} onChange={(event) => setTitle(event.target.value)} className="w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 text-[11px] text-slate-900" aria-label="Título completo do TCC" aria-invalid={titleCaseInvalid || undefined} />
@@ -237,6 +229,22 @@ export const ProcessSummaryCard: React.FC<ProcessSummaryProps> = ({
                   <button type="button" onClick={() => void saveTitle()} disabled={titleSaving || titleCaseInvalid} className="rounded-full bg-emerald-800 px-3 py-1 text-[10px] font-bold text-white disabled:opacity-50">{titleSaving ? 'Salvando…' : 'Salvar título'}</button>
                   <button type="button" disabled={titleSaving} onClick={() => { setTitleEditing(false); setTitle(process.titulo); setError(''); }} className="rounded-full bg-slate-200 px-3 py-1 text-[10px] font-bold text-slate-800">Cancelar</button>
                 </div>
+              </div>
+            ) : canEdit ? (
+              <div className="portal-inline-field">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTitleBaseRevision(process.dataRevision);
+                    setTitleEditing(true);
+                  }}
+                  aria-label="Editar título do trabalho"
+                  title="Editar título do trabalho"
+                  className="portal-inline-field-trigger justify-center text-center text-[11px] font-semibold text-slate-900"
+                >
+                  <span className="portal-inline-field-value">{process.titulo}</span>
+                  <Pencil className="portal-inline-field-pencil" size={13} aria-hidden="true" />
+                </button>
               </div>
             ) : (
               <div className="rounded-md border border-slate-300 bg-white/60 px-2 py-1.5 text-center text-[11px] font-semibold text-slate-900">{process.titulo}</div>
@@ -254,11 +262,11 @@ export const ProcessSummaryCard: React.FC<ProcessSummaryProps> = ({
             <span className={fieldLabel}>Horário</span>
             <span className={fieldValue}>{process.defesa?.startAt && !/^\d{4}-\d{2}-\d{2}$/.test(process.defesa.startAt) ? formatTime24h(process.defesa.startAt) : 'A definir'}</span>
           </div>
-          <div className={`${compactField} ${webmailUrl && canEditReservation ? 'sm:col-span-3' : 'sm:col-span-5'}`}>
+          <div className={`${compactField} ${!hasReservationAction ? 'sm:col-span-7' : webmailUrl && canEditReservation ? 'sm:col-span-3' : 'sm:col-span-5'}`}>
             <span className={fieldLabel}>Local da defesa</span>
             <span className={`${fieldValue} break-words`}>{process.defesa?.local || 'A confirmar'}</span>
           </div>
-          <div className={`flex flex-wrap items-center justify-end gap-2 ${webmailUrl && canEditReservation ? 'sm:col-span-4' : 'sm:col-span-2'}`}>
+          {hasReservationAction && <div className={`flex flex-wrap items-center justify-end gap-2 ${webmailUrl && canEditReservation ? 'sm:col-span-4' : 'sm:col-span-2'}`}>
             {webmailUrl && (
               <a href={webmailUrl} target="_blank" rel="noopener noreferrer" className="portal-action inline-flex items-center gap-1.5">
                 <Mail className="h-3.5 w-3.5" aria-hidden="true"/>
@@ -278,20 +286,7 @@ export const ProcessSummaryCard: React.FC<ProcessSummaryProps> = ({
                 {denial ? 'Refazer reserva' : 'Alterar reserva'}
               </button>
             )}
-            {onToggleRegistrationEdit && (
-              <button
-                type="button"
-                onClick={onToggleRegistrationEdit}
-                aria-label={registrationEditing ? 'Encerrar edição dos dados do processo' : 'Alterar dados do processo'}
-                aria-pressed={registrationEditing}
-                title={registrationEditing ? 'Encerrar edição dos dados cadastrais' : 'Editar título e dados dos membros'}
-                className={summaryActionClass}
-              >
-                <Pencil className="h-3.5 w-3.5" aria-hidden="true"/>
-                {registrationEditing ? 'Encerrar edição' : 'Alterar dados'}
-              </button>
-            )}
-          </div>
+          </div>}
         </div>
         {confirmed && (
           <p role="status" className="mx-auto mt-2 w-fit max-w-full rounded-lg border text-center border-[var(--portal-brand-action-border)] bg-[var(--portal-brand-sage)] px-3 py-2 text-[11px] leading-4 text-[var(--portal-text-dark)]">
