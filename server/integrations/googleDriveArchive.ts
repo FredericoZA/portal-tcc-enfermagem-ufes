@@ -52,18 +52,34 @@ async function assertPrivateContainer(accessToken:string,fileId:string){
   if(unauthorized.length)throw new Error('O destino no Google Drive possui compartilhamento público, por domínio, grupo ou permissão não reconhecida. Acesso nominal de usuários autorizados pode permanecer.');
 }
 
+async function updateProcessFolderMetadata(accessToken:string,id:string,metadata:{name?:string;properties?:Record<string,string>;inheritedPermissionsDisabled?:true}){
+  const response=await driveRequest(`${DRIVE_API}/files/${encodeURIComponent(id)}?fields=id,inheritedPermissionsDisabled&supportsAllDrives=true`,accessToken,{
+    method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(metadata),
+  });
+  if(!metadata.inheritedPermissionsDisabled)return;
+  const saved=await response.json();
+  if(saved.id!==id||saved.inheritedPermissionsDisabled!==true)
+    throw new Error('A pasta do processo ainda não tem o acesso limitado confirmado pelo Google Drive.');
+}
+
 async function ensureFolder(accessToken: string, parentId: string, name: string, aliases:readonly string[]=[name], appProperties:Record<string,string>={}, properties:Record<string,string>={}) {
   const names=[...new Set([name,...aliases])];
   const query = `(${names.map(value=>`name = '${escapeQuery(value)}'`).join(' or ')}) and mimeType = 'application/vnd.google-apps.folder' and '${escapeQuery(parentId)}' in parents and trashed = false`;
-  const result = await driveRequest(`${DRIVE_API}/files?q=${encodeURIComponent(query)}&fields=files(id,name,webViewLink,appProperties,properties),nextPageToken&pageSize=2&supportsAllDrives=true&includeItemsFromAllDrives=true`, accessToken);
+  const result = await driveRequest(`${DRIVE_API}/files?q=${encodeURIComponent(query)}&fields=files(id,name,webViewLink,appProperties,properties,inheritedPermissionsDisabled),nextPageToken&pageSize=2&supportsAllDrives=true&includeItemsFromAllDrives=true`, accessToken);
   const listing=await result.json(),files=listing.files||[];
   if (files.length > 1||listing.nextPageToken) throw new Error(`Há pastas duplicadas chamadas ${name}. Corrija a estrutura antes de arquivar.`);
   if (files[0]) { await assertPrivateContainer(accessToken,String(files[0].id)); return files[0]; }
-  const created = await driveRequest(`${DRIVE_API}/files?fields=id,name,webViewLink,properties&supportsAllDrives=true`, accessToken, {
+  const created = await driveRequest(`${DRIVE_API}/files?fields=id,name,webViewLink,properties,inheritedPermissionsDisabled&supportsAllDrives=true`, accessToken, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name, mimeType: 'application/vnd.google-apps.folder', parents: [parentId], appProperties: { portal: 'portal-tcc', ...appProperties },properties })
+    body: JSON.stringify({ name, mimeType: 'application/vnd.google-apps.folder', parents: [parentId], appProperties: { portal: 'portal-tcc', ...appProperties },properties,inheritedPermissionsDisabled:true })
   });
-  return created.json();
+  const folder=await created.json();
+  if(typeof folder.id!=='string'||!folder.id)throw new Error('O Google Drive não confirmou a criação da pasta do processo.');
+  if(folder.inheritedPermissionsDisabled!==true){
+    await updateProcessFolderMetadata(accessToken,folder.id,{inheritedPermissionsDisabled:true});
+    folder.inheritedPermissionsDisabled=true;
+  }
+  return folder;
 }
 
 async function isWithinDriveFolder(accessToken:string,file:any,ancestorId:string):Promise<boolean>{
@@ -80,7 +96,7 @@ async function isWithinDriveFolder(accessToken:string,file:any,ancestorId:string
 }
 
 async function findArchivedFiles(accessToken:string,query:string):Promise<any[]>{
-  const response=await driveRequest(`${DRIVE_API}/files?q=${encodeURIComponent(query)}&fields=files(id,name,mimeType,trashed,parents,webViewLink,appProperties,properties,sha256Checksum),nextPageToken&pageSize=2&supportsAllDrives=true&includeItemsFromAllDrives=true`,accessToken);
+  const response=await driveRequest(`${DRIVE_API}/files?q=${encodeURIComponent(query)}&fields=files(id,name,mimeType,trashed,parents,webViewLink,appProperties,properties,sha256Checksum,inheritedPermissionsDisabled),nextPageToken&pageSize=2&supportsAllDrives=true&includeItemsFromAllDrives=true`,accessToken);
   const result=await response.json();
   if(!Array.isArray(result.files)||result.nextPageToken||result.files.length>1)throw new Error('Há arquivos duplicados para o mesmo vínculo no Google Drive.');
   return result.files;
@@ -103,7 +119,7 @@ export async function ensurePortalProcessDriveFolder(input:{accessToken:string;r
   const folderName=buildDriveProcessFolderName({protocol:input.protocol,studentNames:input.studentNames||[],legacy:input.legacy});
   let processFolder:any;
   if(input.folderId){
-    processFolder=await(await driveRequest(`${DRIVE_API}/files/${encodeURIComponent(input.folderId)}?fields=id,name,mimeType,trashed,parents,webViewLink,appProperties,properties&supportsAllDrives=true`,input.accessToken)).json();
+    processFolder=await(await driveRequest(`${DRIVE_API}/files/${encodeURIComponent(input.folderId)}?fields=id,name,mimeType,trashed,parents,webViewLink,appProperties,properties,inheritedPermissionsDisabled&supportsAllDrives=true`,input.accessToken)).json();
     if(processFolder.id!==input.folderId)throw new Error('O Drive não confirmou a pasta vinculada ao processo.');
   }else{
     const query=`mimeType = 'application/vnd.google-apps.folder' and appProperties has { key='portalProcessId' and value='${escapeQuery(input.processId)}' } and trashed = false`;
@@ -118,7 +134,13 @@ export async function ensurePortalProcessDriveFolder(input:{accessToken:string;r
     if(processFolder.appProperties?.portalProcessId&&processFolder.appProperties.portalProcessId!==input.processId)throw new Error('A pasta encontrada pertence a outro processo.');
   }
   const updateName=Boolean(input.studentNames?.some(name=>name.trim())&&processFolder.name!==folderName);
-  if(updateName||processFolder.properties?.portalDriveLayout!=='flat-v1')await driveRequest(`${DRIVE_API}/files/${encodeURIComponent(processFolder.id)}?fields=id&supportsAllDrives=true`,input.accessToken,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({...(updateName?{name:folderName}:{}),properties:{...processFolder.properties,portalDriveLayout:'flat-v1'}})});
+  const updateLayout=processFolder.properties?.portalDriveLayout!=='flat-v1';
+  const enableLimitedAccess=processFolder.inheritedPermissionsDisabled!==true;
+  if(updateName||updateLayout||enableLimitedAccess)await updateProcessFolderMetadata(input.accessToken,String(processFolder.id),{
+    ...(updateName?{name:folderName}:{}),
+    ...(updateLayout?{properties:{...processFolder.properties,portalDriveLayout:'flat-v1'}}:{}),
+    ...(enableLimitedAccess?{inheritedPermissionsDisabled:true}:{}),
+  });
   return {id:String(processFolder.id),webViewLink:String(processFolder.webViewLink||`https://drive.google.com/drive/folders/${processFolder.id}`)};
 }
 

@@ -45,7 +45,7 @@ test('HTTP: registra a ata na pasta privada antes de sincronizar os dados da nov
       if(url.href==='https://oauth2.googleapis.com/token')return Response.json({access_token:'fake-token',expires_in:3600});
       if(url.hostname==='www.googleapis.com'){
         if(path.endsWith('/permissions'))return Response.json({permissions:[]});
-        if(path.endsWith('/'+ids.folder))return Response.json({id:ids.folder,name:${JSON.stringify(fixture.protocolo)},mimeType:folderMime,parents:[ids.processes],properties:{portalDriveLayout:'flat-v1'}});
+        if(path.endsWith('/'+ids.folder))return Response.json({id:ids.folder,name:${JSON.stringify(fixture.protocolo)},mimeType:folderMime,parents:[ids.processes],properties:{portalDriveLayout:'flat-v1'},inheritedPermissionsDisabled:true});
         if(path.endsWith('/'+ids.processes))return Response.json({id:ids.processes,name:'Processos',mimeType:folderMime,parents:[ids.root]});
         if(path.endsWith('/'+ids.preview))return Response.json({id:ids.preview,mimeType:'application/vnd.google-apps.document',appProperties:{portal:'portal-tcc',lifecycle:'ata-preview'}});
         if(path.endsWith('/'+ids.preview+'/copy')){
