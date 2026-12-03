@@ -90,7 +90,7 @@ test('preparing a process folder never shares its private custom response descen
     if(init?.method){writes++;throw Error('no ACL writes while preparing folders');}
     const u=new URL(String(url));if(u.pathname.endsWith('/permissions'))return Response.json({permissions:[]});
     if(u.pathname.endsWith('/processes_folder'))return Response.json({id:'processes_folder',name:'Processos',mimeType:'application/vnd.google-apps.folder',parents:['portal_root']});
-    return Response.json({files:[{id:'process_folder',name:'TEST-1',mimeType:'application/vnd.google-apps.folder',parents:['processes_folder'],appProperties:{portalProcessId:'process-1'},properties:{portalDriveLayout:'flat-v1'},webViewLink:'https://drive.google.com/drive/folders/process_folder'}]});
+    return Response.json({files:[{id:'process_folder',name:'TEST-1',mimeType:'application/vnd.google-apps.folder',parents:['processes_folder'],appProperties:{portalProcessId:'process-1'},properties:{portalDriveLayout:'flat-v1'},inheritedPermissionsDisabled:true,webViewLink:'https://drive.google.com/drive/folders/process_folder'}]});
   });
   await ensurePortalProcessDriveFolder({accessToken:'fixture',rootFolderId:'portal_root',protocol:'TEST-1',processId:'process-1'});
   assert.equal(writes,0);

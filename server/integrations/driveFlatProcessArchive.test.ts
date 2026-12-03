@@ -12,10 +12,10 @@ const pdf=Buffer.from('%PDF-1.7\nsynthetic fixture'),sha256=createHash('sha256')
 const fixture=()=>({
   root_fixture_123:{id:'root_fixture_123',name:'Portal TCC',mimeType:folderMime},
   processes_fixture_123:{id:'processes_fixture_123',name:'Processos',parents:['root_fixture_123'],mimeType:folderMime},
-  process_fixture_123:{id:'process_fixture_123',name:'TCC - 00001 - Maria Luísa e Pedro Rangel',parents:['processes_fixture_123'],mimeType:folderMime,appProperties:{portalProcessId:'process-1'},properties:{portalDriveLayout:'flat-v1'}}
+  process_fixture_123:{id:'process_fixture_123',name:'TCC - 00001 - Maria Luísa e Pedro Rangel',parents:['processes_fixture_123'],mimeType:folderMime,inheritedPermissionsDisabled:true,appProperties:{portalProcessId:'process-1'},properties:{portalDriveLayout:'flat-v1'}}
 });
 
-function mockDrive(t:any,initial:Record<string,any>,strongEtag=true){
+function mockDrive(t:any,initial:Record<string,any>,strongEtag=true,limitedAccess?:{rejectCreationSetting?:boolean;rejectUpdateSetting?:boolean}){
   const files=structuredClone(initial),writes:Array<{method:string;metadata:any}>=[];let sequence=0;const versions=new Map(Object.keys(files).map(id=>[id,1]));
   t.mock.method(globalThis,'fetch',async(input:unknown,init?:RequestInit)=>{
     const url=new URL(String(input)),id=url.pathname.split('/').pop()!,method=init?.method||'GET';
@@ -33,6 +33,7 @@ function mockDrive(t:any,initial:Record<string,any>,strongEtag=true){
       writes.push({method,metadata});
       const target=method==='POST'?metadata.id||`new_file_fixture_${++sequence}`:id;
       files[target]={...files[target],...metadata,id:target};
+      if(metadata.inheritedPermissionsDisabled&&(method==='POST'?limitedAccess?.rejectCreationSetting:limitedAccess?.rejectUpdateSetting))files[target].inheritedPermissionsDisabled=false;
       if(url.pathname.includes('/upload/')&&metadata.mimeType==='text/markdown'){const text=Buffer.from(init?.body as any).toString().split('\r\n\r\n')[2].split('\r\n--')[0];files[target].sha256Checksum=createHash('sha256').update(text).digest('hex');}
       versions.set(target,(versions.get(target)||0)+1);
       return Response.json(files[target],{headers:{etag:strongEtag?`"${target}-${versions.get(target)}"`:''}});
@@ -84,7 +85,7 @@ test('Markdown espelha instituições, formato e histórico de reserva sem seria
   assert.doesNotMatch(markdown,/private@example|secret internal response/);
 });
 
-test('pasta nova é plana e um ID persistido continua válido após renomeação',async t=>{
+test('pasta nova é plana, nasce com acesso limitado e continua vinculada após renomeação',async t=>{
   const {files,writes}=mockDrive(t,fixture());
   const input={accessToken:'fixture',rootFolderId:'root_fixture_123',protocol:'TCC - 00001',processId:'process-1',studentNames:['Pedro Rangel','Maria Luísa']};
   assert.equal((await ensurePortalProcessDriveFolder(input)).id,'process_fixture_123');
@@ -92,10 +93,27 @@ test('pasta nova é plana e um ID persistido continua válido após renomeação
   assert.equal((await ensurePortalProcessDriveFolder({...input,folderId:'process_fixture_123'})).id,'process_fixture_123');
   assert.equal(files.process_fixture_123.name,'TCC - 00001 - Maria Luísa e Pedro Rangel');
   assert.equal(writes.length,1);
-  const created=await ensurePortalProcessDriveFolder({...input,protocol:'TCC - 00002',processId:'process-2'});
+  const created=await ensurePortalProcessDriveFolder({...input,protocol:'TCC - 00014',processId:'process-14'});
   assert.deepEqual(files[created.id].parents,['processes_fixture_123']);
-  assert.equal(files[created.id].name,'TCC - 00002 - Maria Luísa e Pedro Rangel');
+  assert.equal(files[created.id].name,'TCC - 00014 - Maria Luísa e Pedro Rangel');
+  assert.equal(files[created.id].inheritedPermissionsDisabled,true);
   assert.equal(writes.filter(item=>item.metadata.mimeType===folderMime).length,1);
+  assert.deepEqual(writes.map(item=>item.method),['PATCH','POST']);
+});
+
+test('sem confirmação do acesso limitado a pasta fica pendente e a repetição reutiliza o mesmo ID',async t=>{
+  const behavior={rejectCreationSetting:true,rejectUpdateSetting:true};
+  const {files,writes}=mockDrive(t,fixture(),true,behavior);
+  const input={accessToken:'fixture',rootFolderId:'root_fixture_123',protocol:'TCC - 00014',processId:'process-14'};
+  await assert.rejects(ensurePortalProcessDriveFolder(input),/acesso limitado confirmado/);
+  const [created]=Object.values(files).filter(file=>file.appProperties?.portalProcessId==='process-14');
+  assert.ok(created);
+  assert.equal(created.inheritedPermissionsDisabled,false);
+  behavior.rejectUpdateSetting=false;
+  assert.equal((await ensurePortalProcessDriveFolder(input)).id,created.id);
+  assert.equal(files[created.id].inheritedPermissionsDisabled,true);
+  await ensurePortalProcessDriveFolder({...input,folderId:created.id});
+  assert.deepEqual(writes.map(item=>item.method),['POST','PATCH','PATCH']);
 });
 
 test('ID de pasta fora de Processos ou de outro processo é recusado antes de escrever',async t=>{
