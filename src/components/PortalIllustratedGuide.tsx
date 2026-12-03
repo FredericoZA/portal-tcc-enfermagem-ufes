@@ -122,7 +122,7 @@ export const guideActivities: GuideActivity[] = [
     imageCaption: 'Conceito e Ata: preenchimento e conferência pelo orientador. Acompanhe a assinatura em Documentos administrativos.',
     relatedImages: [{id: 'ata-previa', caption: 'Conferência da prévia: confirme os dados antes de registrar o conceito e continuar nos documentos.'}],
     steps: [
-      'Entre com o e-mail do orientador, abra o TCC e a aba Conceito e Ata. O registro é liberado com local confirmado, convite enviado e a partir do horário da defesa.',
+      'Entre com o e-mail do orientador, abra o TCC e a aba Conceito e Ata. Com o local confirmado e o convite enviado, você pode preparar e registrar a ata antes ou depois da defesa. A ata usa a data e o horário agendados.',
       'Quando a etapa de registro da ata estiver liberada, se houver dados preenchidos incorretamente no cadastro, clique em Verificar dados do processo antes de registrar a ata. Se o cadastro estiver correto, siga sem abrir essa conferência.',
       'Nas abas Trabalho, Autores, Orientação, Examinadores e Data e local, corrija as informações necessárias. É possível informar uma data passada ou futura, mantendo a verificação de conflitos no calendário.',
       'O acesso à correção é exclusivo do orientador vinculado ao trabalho. Apenas o e-mail do orientador não pode ser alterado. Escreva nomes completos e o nome ou endereço do local corretamente, sem abreviações: a grafia informada será usada na documentação.',

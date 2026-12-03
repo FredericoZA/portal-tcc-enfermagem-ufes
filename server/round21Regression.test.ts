@@ -8,7 +8,7 @@ import {processLink,readProcessLink,processWorkflowSection} from '../src/utils/p
 import {formatProcessLabel} from '../src/components/PortalProcessPill';
 import {recipientEmailVariables,upgradeOperationalEmailTemplate} from '../src/utils/operationalEmails';
 import {buildProcessVariables,executeWorkflowEvent} from './workflow/runtime';
-import {acceptEvaluation,EvaluationError} from './workflow/evaluation';
+import {acceptEvaluation} from './workflow/evaluation';
 import {readFileSync} from 'node:fs';
 import {previewProcess} from './workflow/modelPreview';
 import {buildLegacyLocationRequests} from './integrations/googleDocsRenderer';
@@ -38,10 +38,16 @@ test('modelos antigos recebem saudação pessoal, tratamento formal e instruçõ
  assert.match(next.body,/DESTINATARIO_NOME/);assert.match(next.body,/Convidamos você para participar da banca/);assert.match(next.body,/de autoria de/);assert.match(next.body,/ORIENTADOR_NOME_COMPLETO/);assert.match(next.body,/ORIENTACOES_ACESSO/);
  assert.deepEqual(upgradeOperationalEmailTemplate(next),next);
 });
-test('prévia antes da defesa não permite concluir a avaliação antecipadamente',()=>{
+test('a ata usa o agendamento e a conferência registra a data real da ação',()=>{
  const input={answers:{COORIENTADOR_PRESENTE:'Não'},resultadoCode:'APROVADO',parecer:'Parecer para conferência.',dataConfirmed:true,expectedDataRevision:p.dataRevision,expectedSchemaRevision:INITIAL_SETTINGS.integrationStudio?.revision||0};
- const now=new Date('2026-10-20T12:00:00Z');assert.doesNotThrow(()=>acceptEvaluation(p,input,INITIAL_SETTINGS,p.orientador.email,now,{previewOnly:true}));
- assert.throws(()=>acceptEvaluation(p,input,INITIAL_SETTINGS,p.orientador.email,now),(error:EvaluationError)=>error.code==='DEFENSE_NOT_STARTED');
+ for(const actionAt of ['2026-10-20T12:00:00.000Z','2026-11-02T12:00:00.000Z']){
+  const evaluation=acceptEvaluation(p,input,INITIAL_SETTINGS,p.orientador.email,new Date(actionAt));
+  const process={...p,avaliacao:{...p.avaliacao,...evaluation,submittedAt:actionAt}};
+  const variables=buildProcessVariables({process,eventCode:'EVALUATION_SUBMITTED',actorEmail:p.orientador.email,actorRoles:['ADVISOR']});
+  assert.equal(variables.CAMPO_04,p.defesa.startAt);
+  assert.equal(variables.DEFESA_DATA_HORA,'sexta-feira, 23/10/2026 às 20:00');
+  assert.equal(evaluation.dataReview.confirmedAt,actionAt);
+ }
 });
 test('local legado é substituído apenas por texto literal nas cópias e ignora o local já escolhido',()=>{
  const requests=buildLegacyLocationRequests({selected:'Sala de reuniões',alternatives:['Auditório','Sala de reuniões','Auditório']},['tab1']);

@@ -10,7 +10,7 @@ import {academicName} from '../src/utils/personPresentation';
 test('presença do coorientador é confirmada explicitamente antes de gerar ou registrar ata',()=>{
   const process=structuredClone(DEMO_PROCESSES.find(item=>item.coorientador)!);
   const input={resultadoCode:'APROVADO',parecer:'A banca registrou o resultado após a defesa.',dataConfirmed:true,expectedDataRevision:process.dataRevision,expectedSchemaRevision:INITIAL_SETTINGS.integrationStudio?.revision||0};
-  const accept=(answers?:Record<string,unknown>)=>acceptEvaluation(process,{...input,answers},INITIAL_SETTINGS,process.orientador.email,new Date('2099-01-01'),{previewOnly:true});
+  const accept=(answers?:Record<string,unknown>)=>acceptEvaluation(process,{...input,answers},INITIAL_SETTINGS,process.orientador.email);
   assert.throws(()=>accept(),(error:EvaluationError)=>error.code==='COADVISOR_ATTENDANCE_REQUIRED');
   for(const value of [true,false,'Talvez',1])assert.throws(()=>accept({COORIENTADOR_PRESENTE:value}));
   assert.equal(accept({COORIENTADOR_PRESENTE:'Sim'}).coadvisorPresent,true);

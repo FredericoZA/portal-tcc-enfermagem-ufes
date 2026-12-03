@@ -10,7 +10,7 @@ import { DEMO_PROCESSES, DEMO_MEMBERSHIPS, INITIAL_SETTINGS } from '../src/servi
 test('HTTP: orientador confere e registra avaliação; aluno é recusado; aparência dinâmica é ignorada', { timeout: 45000 }, async () => {
   const directory = await mkdtemp(path.join(tmpdir(), 'portal-evaluation-'));
   const p = structuredClone(DEMO_PROCESSES[0]);p.acervo.submittedAt=undefined;
-  p.defesa = { ...p.defesa, localStatus: 'CONFIRMADO', startAt: new Date(Date.now() - 3600000).toISOString(), invitationSentAt: new Date().toISOString() };
+  p.defesa = { ...p.defesa, localStatus: 'CONFIRMADO', startAt: '2020-11-05T14:00:00.000Z', invitationSentAt: '2020-11-02T14:00:00.000Z' };
   const settings = { ...structuredClone(INITIAL_SETTINGS), documentModels: { ATA: { type: 'ATA', driveFileId: 'fixture-model', fileName: 'Ata.docx' }, CONVITE: { type: 'CONVITE', driveFileId: 'fixture-invite', fileName: 'Convite.docx' }, TERMO: { type: 'TERMO', driveFileId: 'fixture-term', fileName: 'Termo.docx' }, DECLARACAO: { type: 'DECLARACAO', driveFileId: 'fixture-declaration', fileName: 'Declaração.docx' } } };
   const custom = { id: 'form-extra-rc10', title: 'Conferência adicional', targetRole: 'Orientador', isActive: true, questions: [
     { id: 'choice', fieldKey: 'ESCOLHA', label: 'Escolha', fieldType: 'select', required: true, options: ['Sim', 'Não'] },
@@ -32,6 +32,7 @@ test('HTTP: orientador confere e registra avaliação; aluno é recusado; aparê
   const archived=structuredClone(p);archived.id='fixture-reopen-archived';archived.status='AGUARDANDO_DADOS_FINAIS';archived.avaliacao.status='CONCLUIDO';archived.acervo.firstSubmittedAt=undefined;
   const archivedJob={id:'fixture-archived-ata',processId:archived.id,documentType:'ATA',provider:'ASTEN',documentVersion:1,sourceDataRevision:archived.dataRevision,status:'ARCHIVED',driveSignedFileId:'fixture-signed-ata',signers:[]};
   const auto={...structuredClone(p),id:'fixture-asten-intent',protocolo:'TESTE-ASTEN-AUTO'};
+  auto.defesa.startAt='2099-11-09T14:00:00.000Z';
   const resumed={...structuredClone(archived),id:'fixture-asten-sent',protocolo:'TESTE-ASTEN-SENT',astenSignatureIntent:{documentType:'ATA' as const,revision:archived.dataRevision,queuedAt:'2026-01-01T00:00:00Z'}};
   const sentJob={...archivedJob,id:'fixture-sent-ata',processId:resumed.id,status:'SENT',driveSignedFileId:undefined,providerEnvelopeId:'12345'};
   const unqueued={...structuredClone(p),id:'fixture-asten-unqueued',protocolo:'TESTE-ASTEN-UNQUEUED',
@@ -43,6 +44,7 @@ test('HTTP: orientador confere e registra avaliação; aluno é recusado; aparê
     ...structuredClone(archived),id:`fixture-final-${type}`,protocolo:`TESTE-FINAL-${type}`,
     acervo:{...archived.acervo,trabalhoCompletoFileUrl:'/private/fixture.pdf',trabalhoCompletoFileId:'fixture-work'},
   }));
+  deliveryFixtures[0].defesa.startAt=auto.defesa.startAt;
   const deliveryJobs=deliveryFixtures.map(({id})=>({...archivedJob,id:`fixture-ata-${id}`,processId:id}));
   const originalJobs=[archivedJob,sentJob,...deliveryJobs];
   await writeFile(path.join(directory, 'portal-state.json'), JSON.stringify({ settings, processes: [p,local,archived,auto,resumed,unqueued,...deliveryFixtures],signatureJobs:originalJobs, memberships: [...memberships, ...[local,archived,auto,resumed,unqueued,...deliveryFixtures].flatMap(process=>memberships.map(m => ({ ...m, id: m.id + '-'+process.id, processId: process.id })))] }));
@@ -150,6 +152,8 @@ test('HTTP: orientador confere e registra avaliação; aluno é recusado; aparê
     assert.equal(earlyPreview.body.code,'CONCEPT_STAGE_NOT_RELEASED');
     const saved = await request(route, p.orientador.email, {...body,previewToken:preview.body.previewToken});
     assert.equal(saved.status, 200); // Registration no longer contacts a signature provider.
+    assert.equal(saved.body.defesa.startAt,p.defesa.startAt);
+    assert.ok(Date.parse(saved.body.avaliacao.submittedAt)>Date.parse(p.defesa.startAt));
     assert.equal(saved.body.avaliacao.notaFinal, undefined);
     assert.equal(saved.body.avaliacao.resultadoLabel,'Aprovado');
     assert.equal(saved.body.avaliacao.dataReview.confirmedBy, p.orientador.email);
@@ -208,6 +212,8 @@ test('HTTP: orientador confere e registra avaliação; aluno é recusado; aparê
     assert.equal(autoPreview.status,200);
     const autoResult=await request(autoRoute,p.orientador.email,{...autoBody,previewToken:autoPreview.body.previewToken});
     assert.equal(autoResult.status,202,JSON.stringify(autoResult.body));
+    assert.equal(autoResult.body.defesa.startAt,auto.defesa.startAt);
+    assert.ok(Date.parse(autoResult.body.avaliacao.submittedAt)<Date.parse(auto.defesa.startAt));
     assert.ok(autoResult.body.documents.some((doc:{type:string;status:string})=>doc.type==='ATA'&&doc.status==='AGUARDANDO_ASSINATURA'));
     assert.equal(autoResult.body.astenSignatureIntent.documentType,'ATA');
     assert.equal(autoResult.body.astenSignatureIntent.revision,autoResult.body.avaliacao.documentRevision);

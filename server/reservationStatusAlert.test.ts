@@ -143,26 +143,17 @@ test('componente usa um único bloco vermelho para avisos e botão de reserva ve
   assert.doesNotMatch(src, /Nova solicitação de reserva aguardando confirmação do responsável\./);
 });
 
-test('ação cadastral ocupa o mesmo quadro e padrão da reserva, preservando seu alcance', () => {
-  const render = (canEditReservation: boolean, onToggleRegistrationEdit?: () => void, registrationEditing = false) => renderToStaticMarkup(createElement(ProcessSummaryCard, {
-    process: process('CONFIRMADO'), canEdit: false, canEditReservation, onToggleRegistrationEdit, registrationEditing, onUpdated: async () => {},
+test('o próprio título abre a edição e a reserva continua como uma ação separada', () => {
+  const p = { ...process('CONFIRMADO'), titulo: 'Educação em saúde na atenção primária' };
+  const render = (canEdit: boolean, canEditReservation: boolean) => renderToStaticMarkup(createElement(ProcessSummaryCard, {
+    process: p, canEdit, canEditReservation, onUpdated: async () => {},
   }));
-  const reservation = render(true);
-  const master = render(false, () => {});
-  const button = (html: string, label: string) => html.match(new RegExp(`<button[^>]*aria-label="${label}"[^>]*>[\\s\\S]*?<\\/button>`))?.[0] || '';
-  const reservationButton = button(reservation, 'Alterar reserva da defesa');
-  const masterButton = button(master, 'Alterar dados do processo');
-  assert.ok(masterButton, 'a ação administrativa continua disponível');
-  assert.equal(masterButton.match(/class="([^"]*)"/)?.[1], reservationButton.match(/class="([^"]*)"/)?.[1]);
-  assert.match(masterButton, /aria-pressed="false"/);
-  assert.match(masterButton, /Editar título e dados dos membros/);
-  assert.ok(master.indexOf(masterButton) < master.indexOf('</section>'), 'a ação fica dentro do quadro Dados do processo');
-  assert.doesNotMatch(master, /Alterar reserva|A mudança inicia uma nova solicitação/);
-  assert.doesNotMatch(render(false), /Alterar dados do processo/);
-  assert.match(button(render(false, () => {}, true), 'Encerrar edição dos dados do processo'), /aria-pressed="true"/);
-  const combined = render(true, () => {});
-  assert.equal((combined.match(/aria-label="Alterar reserva da defesa"/g) || []).length, 1);
-  assert.equal((combined.match(/aria-label="Alterar dados do processo"/g) || []).length, 1);
+  const editable = render(true, true);
+  const title = editable.match(/<button[^>]*aria-label="Editar título do trabalho"[^>]*>[\s\S]*?<\/button>/)?.[0] || '';
+  assert.ok(title.includes(p.titulo), 'o valor do título fica dentro do botão clicável');
+  assert.equal((editable.match(/aria-label="Alterar reserva da defesa"/g) || []).length, 1);
+  assert.doesNotMatch(editable, /Alterar dados do processo|Encerrar edição/);
+  assert.doesNotMatch(render(false, false), /Editar título do trabalho|Alterar reserva da defesa/);
 });
 
 test('dados do processo confirmam a reserva vigente e orientam apenas quem pode alterá-la', () => {

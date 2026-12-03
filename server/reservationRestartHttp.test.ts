@@ -11,7 +11,10 @@ test('HTTP: alterações reiniciam reserva, invalidam comprovante e registram re
  const p=structuredClone(DEMO_PROCESSES[0]);p.acervo.submittedAt=undefined;p.avaliacao={status:'PENDENTE'};p.status='AGUARDANDO_CONFIRMACAO_LOCAL';p.etapaAtual='CONFIRMACAO_LOCAL';p.defesa={...p.defesa,localStatus:'PENDENTE',invitationDriveFileId:'old-invitation',invitationSentAt:'2026-10-01T12:00:00Z',invitationRecipients:['board@example.invalid'],locationProof:{driveFileId:'previous-proof',fileName:'proof.pdf',version:1,sha256:'a'.repeat(64),uploadedAt:new Date().toISOString(),uploadedBy:p.aluno1.email}};
  const second=structuredClone(p);second.id='reservation-competing';second.protocolo='TCC-2026-0999';second.defesa.startAt='2030-11-20T18:00:00Z';second.defesa.locationProof=undefined;second.defesa.local='Outro local';second.defesa.alternateLocation=undefined;
  second.aluno1.email='competing@edu.ufes.br';if(second.aluno2)second.aluno2.email='competing-two@edu.ufes.br';second.orientador.email='competing-advisor@ufes.br';if(second.coorientador)second.coorientador.email='competing-coadvisor@ufes.br';second.banca.forEach((member,index)=>member.email=`competing-examiner-${index}@ufes.br`);
- const settings={...INITIAL_SETTINGS,emailConfig:{...INITIAL_SETTINGS.emailConfig,roomReservationDepartmentEmail:'department@example.invalid'},documentModels:{CONVITE:{driveFileId:'fixture-model'}}};
+ const settings={...INITIAL_SETTINGS,emailConfig:{...INITIAL_SETTINGS.emailConfig,roomReservationDepartmentEmail:'department@example.invalid'},documentModels:{CONVITE:{driveFileId:'fixture-model'}},
+  featureFlags:[{key:'ACADEMIC_CYCLES',enabled:true}],
+  academicCycles:[{id:'fixture-cycle',label:'Período de teste',year:2020,term:'1',submissionOpenAt:'2020-01-01',submissionCloseAt:'2020-01-31',defenseStartAt:'2020-02-01',defenseEndAt:'2020-06-30',status:'OPEN',active:true,createdAt:p.createdAt,updatedAt:p.updatedAt}],
+ };
  const memberships=DEMO_MEMBERSHIPS.filter(m=>m.processId===p.id);
  await writeFile(path.join(directory,'portal-state.json'),JSON.stringify({settings,processes:[p,second],memberships:[...memberships,{id:'member-competing-author',email:second.aluno1.email,processId:second.id,roles:['STUDENT'],active:true}],signatureJobs:[]}));
  const port=45000+Math.floor(Math.random()*500),base=`http://127.0.0.1:${port}`;
@@ -23,6 +26,11 @@ test('HTTP: alterações reiniciam reserva, invalidam comprovante e registram re
   assert.ok([403,404].includes((await change(initial,p.banca.find(member=>member.email!==p.orientador.email)!.email)).status));
   for(const email of ['master@portal.local']){
     assert.equal((await change(initial,email)).status,403);
+  }
+  for(const date of ['2030-11-23','2030-11-24']){
+    const weekend=await change({...initial,date});
+    assert.equal(weekend.status,400);
+    assert.match((await weekend.json()).error,/segunda a sexta/);
   }
   const changed=await change(initial);assert.equal(changed.status,202);const result=await changed.json();assert.equal(result.reservationRestarted,true);assert.equal(result.workflowPending,true);assert.equal(result.workflowProcessing,true);assert.equal(result.defesa.localStatus,'PENDENTE');assert.equal(result.defesa.locationProof,undefined);assert.equal(result.defesa.reservationRevision,1);assert.equal(result.defesa.reservationHistory[0].locationProof.driveFileId,'previous-proof');assert.equal(result.etapaAtual,'CONFIRMACAO_LOCAL');assert.equal(result.defesa.invitationSentAt,undefined);assert.equal(result.defesa.invitationDriveFileId,undefined);assert.equal(result.defesa.reservationHistory[0].invitationDriveFileId,'old-invitation');
   const disk=async()=>JSON.parse(await readFile(path.join(directory,'portal-state.json'),'utf8'));
