@@ -52,7 +52,7 @@ export function operationalEmailLayout(input:{text:string;subject:string;href:st
   if(heading){flushGuidance();guidance=[`<h2 style="font-size:15px;margin:0 0 12px">${escape(p)}</h2>`];continue;}
   const html=/^• Asten(?: \(preferencial\))?:/i.test(p)
    ? `<ul style="margin:0 0 12px;padding-left:22px;font-size:13px;line-height:1.6">${p.split('\n').map(item=>`<li style="margin-bottom:8px">${escape(item.replace(/^• /,'')).replace(/^(Asten(?: \(preferencial\))?|Gov\.br):/i,'<strong>$1:</strong>')}</li>`).join('')}</ul>`
-   : `<p style="margin:0 0 12px;${closing?'text-align:right':''}">${escape(p).replace(/^(Autores(?: e orientador)?|Orientador|Examinadores(?: da banca)?|Asten|Gov\.br|Participantes|Convidados|Departamento|Presidência):/,'<strong>$1:</strong>').replaceAll('\n','<br>')}</p>`;
+   : `<p style="margin:0 0 12px;${closing?'text-align:right':''}">${escape(p).replace(/^(Autores(?: e orientador)?|Orientador(?:a)?|Examinadores(?: da banca)?|Asten|Gov\.br|Participantes|Convidados|Interessad[oa]s?|Departamento|Presidência|Responsável(?: pelo local| pela assinatura)?|Assinatura da ata):/,'<strong>$1:</strong>').replaceAll('\n','<br>')}</p>`;
   if(guidance){
    guidance.push(html);
    if(p===guidanceLinks?.after)guidance.push(`<p style="margin:0 0 12px;">${guidanceLinks.links.map(link=>`<a href="${escape(link.href)}" style="color:#005830;font-weight:bold;text-decoration:underline;">${escape(link.label)}</a>`).join('<br>')}</p>`);

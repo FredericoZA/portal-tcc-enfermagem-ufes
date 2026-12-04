@@ -40,7 +40,8 @@ test('confirmações orientam o professor a registrar conceito e ata no dia da d
  for(const text of [confirmation,notice]){
   assert.match(text,/Orientador: no dia da defesa, abra o TCC no Portal e acesse a aba Conceito e Ata/);
   assert.match(text,/Preencha o conceito e o parecer da banca, confira a prévia e clique em Registrar conceito e ata e ir para documentos/);
-  assert.match(text,/Faça a avaliação e lance a nota no Portal do Professor\./);
+  assert.match(text,/Lance a nota e a frequência no Portal do Professor\./);
+  assert.match(text,/ASTEN envia por e-mail o link individual de assinatura.*Como alternativa, use Gov\.br/);
   assert.doesNotMatch(text,/antes ou depois da defesa/);
  }
 });

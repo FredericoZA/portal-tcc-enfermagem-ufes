@@ -62,6 +62,7 @@ test('convite coletivo distingue os links dos examinadores e do orientador',()=>
   const instructions=message.text.split('ORIENTAÇÕES DO PROCESSO')[1];
   assert.match(instructions,/Examinadores: usem o botão.*Documentos administrativos.*carta-convite/);
   assert.match(instructions,/Orientador: no dia da defesa,.*Conceito e Ata.*Registrar conceito e ata e ir para documentos/);
+  assert.match(instructions,/nota e a frequência no Portal do Professor.*ASTEN envia por e-mail.*Gov\.br/s);
   assert.doesNotMatch(instructions,/Participantes:|antes ou depois da defesa/);
   assert.match(message.html,/<strong>Examinadores da banca:<\/strong>/);
   assert.match(message.html,/<strong>Examinadores:<\/strong> usem o botão/);
@@ -90,7 +91,7 @@ test('botão do convite mantém destino Documentos para convidados e todas as c�
   const message=processEmailMessage({process:p,recipient,templateId:'email-convite',eventCode:'INVITATION_SENT',subject:'Convite',text:'',baseUrl:'https://portal.example',courseName:'Enfermagem'});
   const href=message.html.match(/<a href="([^"]+)"/)![1].replaceAll('&amp;','&');
   const url=new URL(href);assert.equal(url.searchParams.get('tcc'),p.id);assert.equal(url.searchParams.get('secao'),'docs');
-  assert.match(message.text,/após o login, essa aba será aberta automaticamente/);
+  assert.match(message.text,/Após o login, a aba abre automaticamente/);
  }
 });
 test('termo abre Documentos e entrega final abre Repositório para cada responsável',()=>{

@@ -8,7 +8,7 @@ import {reviewOperationalEmailCopy} from './operationalEmailCopy';
 import type {ProcessData} from '../types';
 import type {IntegrationStudioSettings} from '../types/integrationStudio';
 import {processLink} from './processLink';
-import {ADVISOR_DEFENSE_DAY_GUIDANCE,PROCESS_EMAIL_GUIDANCE_TITLE,processEmailGuidance,emailProcessSection} from './processEmailGuidance';
+import {ADVISOR_DEFENSE_DAY_GUIDANCE,ATA_SIGNATURE_EMAIL_GUIDANCE,PROCESS_EMAIL_GUIDANCE_TITLE,processEmailGuidance,emailProcessSection} from './processEmailGuidance';
 import {reservationRequestEmail} from './reservationRequestEmail';
 import {finalDocumentsEmail,isFinalDocumentsEmail} from './finalDocumentsEmail';
 import {operationalEmailLayout} from './operationalEmailLayout';
@@ -85,6 +85,9 @@ export function processEmailMessage(input:{process:ProcessData;recipient:string;
   // Older editable templates can contain their own guidance block.
   text=text.replace(/^Orientador:[^\r\n]*antes ou depois da defesa[^\r\n]*$/gim,'')
    .replace(PROCESS_EMAIL_GUIDANCE_TITLE,`${PROCESS_EMAIL_GUIDANCE_TITLE}\n\n${guidanceLinks.after}`);
+ }
+ if(guidanceLinks&&!text.includes(ATA_SIGNATURE_EMAIL_GUIDANCE)){
+  text=text.replace(guidanceLinks.after,`${guidanceLinks.after}\n\n${ATA_SIGNATURE_EMAIL_GUIDANCE}`);
  }
  if(reservationDecision&&input.reservationReceiptAttached)text+='\n\nO comprovante segue em PDF anexo.';
  text=text.replace(/^Local alternativo:.*$/gmi,'').replace(/^Coorientador:[ \t]*$/gmi,'');
