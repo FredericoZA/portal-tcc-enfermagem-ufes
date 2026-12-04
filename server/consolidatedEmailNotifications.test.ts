@@ -38,7 +38,10 @@ test('cadastro e confirmação não geram avisos duplicados; solicitação, conv
   assert.match(content,/Registrar conceito e ata e ir para documentos/);
   assert.doesNotMatch(content,/antes ou depois da defesa/);
  }
- assert.equal((confirmation.html.match(/<a /g)||[]).length,1);
+ assert.equal((confirmation.html.match(/<a /g)||[]).length,3);
+ assert.ok(confirmation.text.includes(`Abrir Conceito e Ata: https://portal.example/?tcc=${p.id}&secao=avaliacao`));
+ assert.match(confirmation.text,/Abrir Portal do Professor: https:\/\/professor\.ufes\.br\//);
+ assert.match(confirmation.html,/Comprovante de reserva.*<strong>Orientador:<\/strong>.*Abrir Conceito e Ata.*Abrir Portal do Professor/);
  const department=processEmailMessage({...common,recipient:'department@example.invalid',departmentUrl:'https://portal.example/department-receipt'});assert.match(department.text,/Conceito e Ata/);
  const request=processEmailMessage({...common,templateId:'email-reserva',departmentUrl:undefined});assert.match(request.text,/cadastro do trabalho foi recebido/);assert.match(request.text,/confirmação do departamento/);
 });

@@ -54,7 +54,7 @@ test('convite coletivo coloca os dois examinadores em Para e somente os demais e
  const withCoadvisor={...p,coorientador:{nome:'Coorientador Exemplo',email:'coorientador@example.invalid',siape:'',instituicao:''}};
  assert.ok(invitationEmailCopies(withCoadvisor,master).includes('coorientador@example.invalid'));
 });
-test('convite coletivo distingue as orientações dos examinadores e do orientador com um link',()=>{
+test('convite coletivo distingue os links dos examinadores e do orientador',()=>{
  for(const recipient of operationalEmailRecipients('email-convite',p,department,[])){
   const message=processEmailMessage({process:p,recipient,templateId:'email-convite',eventCode:'INVITATION_SENT',subject:'Assunto antigo',text:'Corpo antigo com instrução ao orientador.',baseUrl:'https://portal.example',courseName:'Enfermagem'});
   assert.match(message.subject,/Convite para a banca de TCC/);assert.match(message.text,/Prezados,/);assert.ok(message.text.includes(academicName(p.orientador,'abbreviated')));assert.ok(message.text.includes(p.aluno1.nome));assert.ok(message.text.includes(p.aluno2.nome));
@@ -66,7 +66,9 @@ test('convite coletivo distingue as orientações dos examinadores e do orientad
   assert.match(message.html,/<strong>Examinadores da banca:<\/strong>/);
   assert.match(message.html,/<strong>Examinadores:<\/strong> usem o botão/);
   assert.match(message.html,/<strong>Orientador:<\/strong> no dia da defesa/);
-  assert.equal((message.html.match(/<a /g)||[]).length,1);
+  assert.equal((message.html.match(/<a /g)||[]).length,3);
+  assert.ok(message.text.includes(`Abrir Conceito e Ata: https://portal.example/?tcc=${p.id}&secao=avaliacao`));
+  assert.match(message.html,/<a href="https:\/\/professor\.ufes\.br\/"[^>]*>Abrir Portal do Professor<\/a>/);
  }
 });
 

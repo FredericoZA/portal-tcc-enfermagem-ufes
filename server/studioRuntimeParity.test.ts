@@ -29,6 +29,19 @@ test('customizing any effective operational message retains variables and reache
   assert.doesNotMatch(message.html,/&lt;&lt;[A-Z_0-9]+&gt;&gt;/);
  }
 });
+test('custom invitations retain approved text and receive current advisor guidance and links',()=>{
+ const studio=withOperationalCatalog({} as Partial<import('../src/types/integrationStudio').IntegrationStudioSettings>);
+ const template=studio.emailTemplates!.find(item=>item.id==='email-convite')!;
+ template.operationalCatalogEditable=true;
+ template.body='Texto aprovado pelo Master.\n\nORIENTAÇÕES DO PROCESSO\n\nOrientador: registre a ata antes ou depois da defesa.\n\nExaminadores: consultem a carta-convite.';
+ const message=studioEmailPreview(studio,'email-convite');
+ assert.match(message.text,/Texto aprovado pelo Master/);
+ assert.match(message.text,/Examinadores: consultem a carta-convite/);
+ assert.match(message.text,/Orientador: no dia da defesa/);
+ assert.doesNotMatch(message.text,/antes ou depois da defesa/);
+ assert.equal((message.html.match(/>Abrir Conceito e Ata<\/a>/g)||[]).length,1);
+ assert.equal((message.html.match(/>Abrir Portal do Professor<\/a>/g)||[]).length,1);
+});
 test('explicitly customized text is not overwritten by a later catalog upgrade',()=>{
  const original={id:'email-convite',body:'Texto institucional revisado.',operationalCatalogEditable:true};
  assert.deepEqual(upgradeOperationalEmailTemplate(original),original);
