@@ -67,7 +67,7 @@ const phases = [
     actor: 'Orientador',
     icon: SearchCheck,
     where: 'Meus TCCs → TCC → Conceito e Ata',
-    summary: 'Com a reserva confirmada e o convite enviado, o orientador pode preparar e registrar a ata antes ou depois da defesa. A ata usa a data e o horário do agendamento.',
+    summary: 'No dia da defesa, o orientador deve registrar o conceito, o parecer e a ata em Conceito e Ata. A ata usa a data e o horário do agendamento.',
     details: [
       'Quando o registro da ata estiver liberado para o orientador, use Verificar dados do processo somente se houver dados preenchidos incorretamente no cadastro. Se os dados estiverem corretos, prossiga sem abrir a conferência.',
       'O orientador vinculado ao trabalho pode corrigir os dados nas abas Trabalho, Autores, Orientação, Examinadores e Data e local. Apenas o e-mail do orientador não pode ser alterado. É possível informar uma defesa com data passada ou futura; o calendário continua verificando conflitos.',

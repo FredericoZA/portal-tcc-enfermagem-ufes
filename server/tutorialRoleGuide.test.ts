@@ -95,7 +95,9 @@ test('conceito, entrega e assinatura respeitam os caminhos e as condições reai
   assert.match(advisor, /Aprovado, Aprovado com ressalva ou Reprovado/);
   assert.match(advisor, /Portal do Professor/);
   assert.match(advisor, /Confira o estado da ata e as opções de assinatura disponíveis/);
-  assert.match(advisor, /ASTEN envia o pedido de assinatura automaticamente/);
+  assert.match(advisor, /No dia da defesa,.*acesse a aba Conceito e Ata/);
+  assert.doesNotMatch(advisor, /antes ou depois da defesa/);
+  assert.match(advisor, /Por padrão, a ASTEN envia o pedido por e-mail/);
   assert.match(advisor, /Master confere/);
   assert.match(advisor, /primeira entrega final bloqueia a reabertura/);
   assert.match(student, /exatamente cinco palavras-chave/);

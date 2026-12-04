@@ -4,6 +4,7 @@ import type {ProcessData} from '../types';
 import {type ProcessSection} from './processLink';
 
 export const PROCESS_EMAIL_GUIDANCE_TITLE='ORIENTAÇÕES DO PROCESSO';
+const advisorDefenseDayGuidance='Orientador: no dia da defesa, abra o TCC no Portal e acesse a aba Conceito e Ata. Preencha o conceito e o parecer da banca, confira a prévia e clique em Registrar conceito e ata e ir para documentos. Faça a avaliação e lance a nota no Portal do Professor: professor.ufes.br.';
 export function emailProcessSection(eventCode:string,templateId:string,advisor=false):ProcessSection{
  const event=eventCode.toUpperCase();
  if(templateId==='email-entrega-repositorio')return 'acervo';
@@ -19,7 +20,7 @@ export function processEmailGuidance(process:Pick<ProcessData,'id'|'protocolo'|'
  const authority=advisorApproval===true?'orientador':advisorApproval===false?'departamento':local?(isManagedDefenseLocation(local)?'departamento':'orientador'):'responsável pelo local';
  const reservationNotice=templateId!=='email-entrega-repositorio'&&(templateId==='email-reserva'||templateId==='email-instrucoes-cadastro'||(event==='TCC_CREATED'&&!['email-convite','email-confirmacao'].includes(templateId)));
  const termAfterDelivery='Havendo publicação autorizada, a ASTEN enviará por e-mail o link individual para assinatura do Termo de Autorização a cada autor e ao orientador. Se preferirem assinar pelo Gov.br, acessem Documentos administrativos e selecionem Gov.br no cartão do termo.';
- const concise=templateId==='email-confirmacao'?['Autores: confiram a data, o horário e o local em Dados do processo.','Orientador: com a reserva confirmada e o convite enviado, você pode registrar o conceito e o parecer em Conceito e Ata antes ou depois da defesa. Confira a ata e prossiga para a assinatura. A avaliação e o lançamento da nota devem ser feitos no Portal do Professor: professor.ufes.br.']:
+ const concise=templateId==='email-confirmacao'?['Autores: confiram a data, o horário e o local em Dados do processo.',advisorDefenseDayGuidance]:
 templateId==='email-reserva'?reservationEmailInstructions():
 templateId==='email-entrega-repositorio'?[`Autores:\n• Na aba Repositório acadêmico, preencham o resumo e as palavras-chave, enviem os PDFs finais e escolham quais arquivos autorizam publicar.\n• Confirmem a entrega. ${termAfterDelivery}`,'Observação: a entrega pode ser feita por qualquer um dos autores.','Orientador: acompanhe a entrega. Se optarem pelo Gov.br, reúna as assinaturas dos autores e a sua no mesmo PDF e devolva o arquivo completo pelo Portal.']:
  reservationNotice?[`Autores e orientador: aguardem a resposta do ${authority}, que será encaminhada automaticamente por e-mail.`]:
@@ -28,7 +29,7 @@ templateId==='email-entrega-repositorio'?[`Autores:\n• Na aba Repositório aca
  event==='PUBLICATION_CLEARED'||templateId==='email-assinatura-declaracao'?['Presidência: assine a declaração de participação na banca pelo link enviado automaticamente por e-mail pela ASTEN.','Se preferir assinar pelo Gov.br, abra Documentos administrativos, selecione Gov.br no cartão da declaração, baixe o PDF e devolva o arquivo assinado.']:
  event==='SIGNATURE_REQUESTED'?['Responsável pela assinatura: abra o link que a ASTEN envia automaticamente por e-mail. Acompanhe o andamento do documento em Documentos administrativos.','Se preferir assinar pelo Gov.br, selecione Gov.br no cartão do documento, baixe o PDF e assine. O orientador devolve a ata e o termo com todas as assinaturas exigidas. A presidência devolve a declaração.']:
  event==='INVITATION_SENT'||templateId==='email-convite'?['Examinadores: usem o botão acima para abrir a aba Documentos administrativos e consultar a carta-convite. Se o acesso for solicitado, entrem com o e-mail cadastrado; após o login, essa aba será aberta automaticamente.','O e-mail informado pelo autor no cadastro vincula cada participante a este TCC. Para a área do usuário, solicitem o código enviado a esse mesmo endereço, inclusive quando for de outra instituição. Não é necessário criar senha ou fazer um novo cadastro; o acesso corresponde ao papel no processo.']:
- event==='LOCATION_CONFIRMED'?['Autores: confiram o agendamento e a carta-convite em Documentos administrativos.','Orientador: no Portal TCC, registre o conceito e o parecer em Conceito e Ata. A avaliação e o lançamento da nota devem ser feitos no Portal do Professor: professor.ufes.br.']:
+ event==='LOCATION_CONFIRMED'?['Autores: confiram o agendamento e a carta-convite em Documentos administrativos.',advisorDefenseDayGuidance]:
  event==='SIGNATURE_COMPLETED'&&process.etapaAtual==='REPOSITORIO'?['Autores: a ata assinada foi arquivada. Acessem a aba Repositório acadêmico para enviar os arquivos finais e informar as opções de publicação.',termAfterDelivery,'Orientador: acompanhe os ajustes e a entrega final.']:
  event==='SIGNATURE_COMPLETED'?['A assinatura foi registrada. Consulte os documentos no processo do TCC, pelo Portal.']:
  ['Autores: confiram os dados e as pendências em Dados do processo.','Orientador: acompanhe o trabalho e registre o conceito e o parecer em Conceito e Ata quando a etapa estiver liberada.'];

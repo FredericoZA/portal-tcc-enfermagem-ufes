@@ -30,10 +30,16 @@ test('departamento recebe confirmação por formulário e não instrução para 
  const text=processEmailGuidance(process,base,'TCC_CREATED','email-reserva');
  assert.match(text,/Responsável pelo local: aceite ou recuse/);assert.match(text,/agendamento apresentado/);assert.doesNotMatch(text,/Não é necessário anexar/);assert.doesNotMatch(text,/https?:|responda a este e-mail|anexem.*PDF/);
 });
-test('agendamento confirmado orienta o registro e a assinatura antes ou depois da defesa',()=>{
- const text=processEmailGuidance(process,base,'LOCATION_CONFIRMED','email-confirmacao');assert.match(text,/confiram a data, o horário e o local em Dados do processo/);assert.doesNotMatch(text,/confirmados|confirmem/);assert.match(text,/Conceito e Ata.*antes ou depois da defesa.*assinatura/);
- assert.match(text,/A avaliação e o lançamento da nota devem ser feitos no Portal do Professor: professor\.ufes\.br\./);
- assert.equal((text.match(/avaliação/gi)||[]).length,1);
+test('confirmações orientam o professor a registrar conceito e ata no dia da defesa',()=>{
+ const confirmation=processEmailGuidance(process,base,'LOCATION_CONFIRMED','email-confirmacao');
+ assert.match(confirmation,/confiram a data, o horário e o local em Dados do processo/);
+ const notice=processEmailGuidance(process,base,'LOCATION_CONFIRMED');
+ for(const text of [confirmation,notice]){
+  assert.match(text,/Orientador: no dia da defesa, abra o TCC no Portal e acesse a aba Conceito e Ata/);
+  assert.match(text,/Preencha o conceito e o parecer da banca, confira a prévia e clique em Registrar conceito e ata e ir para documentos/);
+  assert.match(text,/Faça a avaliação e lance a nota no Portal do Professor: professor\.ufes\.br\./);
+  assert.doesNotMatch(text,/antes ou depois da defesa/);
+ }
 });
 test('modelos personalizados e HTML que já possui corpo recebem a variável de orientações sem duplicação',()=>{
  const original={id:'personalizado',body:'Texto mantido',htmlBody:'<p>Texto mantido</p>',recipient:'pessoa@example.org',attachments:['doc']};
