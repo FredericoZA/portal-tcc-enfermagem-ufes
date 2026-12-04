@@ -16,7 +16,10 @@ test('cadastro distingue aprovação do orientador e espaços do departamento',(
  assert.match(guidance('Espaço institucional configurado',false),/resposta do departamento/);
 });
 test('convite, assinatura e entrega mantêm instruções curtas próprias da etapa',()=>{
- const invitation=processEmailGuidance(process,base,'INVITATION_SENT');assert.match(invitation,/carta-convite/);assert.match(invitation,/Examinadores: usem o botão/);assert.doesNotMatch(invitation,/Orientador:|Participantes:|Conceito e Ata/);
+ const invitation=processEmailGuidance(process,base,'INVITATION_SENT');
+ assert.match(invitation,/Examinadores: usem o botão.*Documentos administrativos.*carta-convite/);
+ assert.match(invitation,/Orientador: no dia da defesa, abra o TCC no Portal e acesse a aba Conceito e Ata/);
+ assert.doesNotMatch(invitation,/Participantes:|antes ou depois da defesa/);
  const signature=processEmailGuidance(process,base,'SIGNATURE_REQUESTED');assert.match(signature,/a ASTEN envia automaticamente por e-mail/);assert.match(signature,/Se preferir assinar pelo Gov\.br/);assert.doesNotMatch(signature,/Repositório|https?:/);
  const ata=processEmailGuidance(process,base,'EVALUATION_SUBMITTED');assert.match(ata,/Orientador, examinadores e autores: a ata exige a assinatura/);assert.match(ata,/A ASTEN envia automaticamente os links de assinatura por e-mail/);assert.match(ata,/Gov\.br: se preferirem/);assert.match(ata,/Todos os signatários indicados assinam o mesmo PDF/);assert.match(ata,/aguardem todas as assinaturas e o arquivamento/);assert.doesNotMatch(ata,/Somente o orientador.*assina a ata|e-mail automático/);
  const next=processEmailGuidance({...process,etapaAtual:'REPOSITORIO'},base,'SIGNATURE_COMPLETED');assert.match(next,/ata assinada foi arquivada/);assert.match(next,/Repositório/);

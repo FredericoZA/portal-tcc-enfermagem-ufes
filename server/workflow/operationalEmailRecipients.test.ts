@@ -54,12 +54,19 @@ test('convite coletivo coloca os dois examinadores em Para e somente os demais e
  const withCoadvisor={...p,coorientador:{nome:'Coorientador Exemplo',email:'coorientador@example.invalid',siape:'',instituicao:''}};
  assert.ok(invitationEmailCopies(withCoadvisor,master).includes('coorientador@example.invalid'));
 });
-test('cada convidado recebe o painel completo, com instruções apenas para convidados e um link',()=>{
+test('convite coletivo distingue as orientações dos examinadores e do orientador com um link',()=>{
  for(const recipient of operationalEmailRecipients('email-convite',p,department,[])){
   const message=processEmailMessage({process:p,recipient,templateId:'email-convite',eventCode:'INVITATION_SENT',subject:'Assunto antigo',text:'Corpo antigo com instrução ao orientador.',baseUrl:'https://portal.example',courseName:'Enfermagem'});
   assert.match(message.subject,/Convite para a banca de TCC/);assert.match(message.text,/Prezados,/);assert.ok(message.text.includes(academicName(p.orientador,'abbreviated')));assert.ok(message.text.includes(p.aluno1.nome));assert.ok(message.text.includes(p.aluno2.nome));
   for(const person of p.banca.filter(person=>person.funcao!=='ORIENTADOR'))assert.ok(message.text.includes(academicName(person,'abbreviated')));
-  const instructions=message.text.split('ORIENTAÇÕES DO PROCESSO')[1];assert.match(instructions,/Examinadores: usem o botão/);assert.doesNotMatch(instructions,/Participantes:|Orientador:|após a defesa|registre o resultado/);assert.equal((message.html.match(/<a /g)||[]).length,1);
+  const instructions=message.text.split('ORIENTAÇÕES DO PROCESSO')[1];
+  assert.match(instructions,/Examinadores: usem o botão.*Documentos administrativos.*carta-convite/);
+  assert.match(instructions,/Orientador: no dia da defesa,.*Conceito e Ata.*Registrar conceito e ata e ir para documentos/);
+  assert.doesNotMatch(instructions,/Participantes:|antes ou depois da defesa/);
+  assert.match(message.html,/<strong>Examinadores da banca:<\/strong>/);
+  assert.match(message.html,/<strong>Examinadores:<\/strong> usem o botão/);
+  assert.match(message.html,/<strong>Orientador:<\/strong> no dia da defesa/);
+  assert.equal((message.html.match(/<a /g)||[]).length,1);
  }
 });
 
