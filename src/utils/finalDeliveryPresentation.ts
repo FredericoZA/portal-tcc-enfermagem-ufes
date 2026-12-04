@@ -23,5 +23,5 @@ export function finalDeliveryMessage(process:Pick<ProcessData,'status'|'acervo'|
  if(!requested)return 'Entrega salva, sem necessidade de assinatura do Termo de Autorização. Acompanhe a declaração em Documentos administrativos.';
  return process.signatureProviderPreferences?.TERMO==='GOV_BR'
   ? 'Entrega salva. Em Documentos administrativos, abra Gov.br no Termo de Autorização para baixar o PDF. O orientador deve devolver o mesmo arquivo com todas as assinaturas.'
-  : 'Entrega salva. Acompanhe o encaminhamento automático do Termo de Autorização em Documentos administrativos. Autores e orientador recebem por e-mail os links pessoais para assinatura.';
+  : 'Entrega salva. A ASTEN envia por e-mail os links individuais para assinatura do Termo de Autorização aos autores e ao orientador. Se preferirem assinar pelo Gov.br, abram essa opção no cartão do termo em Documentos administrativos.';
 }

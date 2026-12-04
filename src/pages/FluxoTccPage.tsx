@@ -100,11 +100,11 @@ const phases = [
     title: 'Assinar o termo de autorização',
     actor: 'Todos os autores e orientador',
     icon: FileSignature,
-    where: 'Documentos administrativos → Termo de Autorização e Publicação',
+    where: 'E-mail da ASTEN ou Documentos administrativos → Gov.br',
     summary: 'O termo existe somente quando pelo menos um arquivo foi escolhido para publicação.',
     details: [
       'Sem publicação autorizada, esta assinatura não se aplica. O Portal prossegue sem gerar um termo vazio.',
-      'Após a entrega com publicação autorizada, o Portal gera o termo e solicita automaticamente as assinaturas pela ASTEN. Todos os autores e o orientador recebem links pessoais por e-mail. Acompanhe na caixa do termo; Gov.br permanece como alternativa.',
+      'Após a entrega com publicação autorizada, o Portal gera o termo e solicita automaticamente as assinaturas pela ASTEN. Todos os autores e o orientador recebem links pessoais por e-mail. Acompanhe o andamento em Documentos administrativos. Se preferirem assinar pelo Gov.br, abram essa opção no cartão do termo.',
       'Pelo Gov.br, o orientador reúne todas as assinaturas no mesmo PDF, assina por último e devolve o arquivo completo. O Master registra a conferência antes do arquivamento.',
     ],
     gate: 'Termo assinado e arquivado, quando houver publicação autorizada.',

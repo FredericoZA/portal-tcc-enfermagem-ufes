@@ -30,7 +30,8 @@ test('mensagem confirma entrega, instrui sobre termo e não oculta pendência de
  const process={status:'AGUARDANDO_ASSINATURA' as const,acervo:{publishFullWork:true} as any};
  for (const automaticFlag of [undefined,false,true]) {
   const message=finalDeliveryMessage(process,automaticFlag);
-  assert.match(message,/encaminhamento automático.*Termo de Autorização.*Autores e orientador recebem por e-mail os links pessoais/);
+  assert.match(message,/a ASTEN envia por e-mail os links individuais para assinatura do Termo de Autorização aos autores e ao orientador/i);
+  assert.match(message,/Se preferirem assinar pelo Gov\.br.*Documentos administrativos/);
   assert.doesNotMatch(message,/abra .*solicitar a assinatura/);
  }
  assert.match(finalDeliveryMessage({...process,signatureProviderPreferences:{TERMO:'GOV_BR'}}),/abra Gov.br.*baixar o PDF.*orientador deve devolver.*todas as assinaturas/);

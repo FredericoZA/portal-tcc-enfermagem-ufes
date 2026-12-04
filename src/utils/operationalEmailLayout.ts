@@ -49,8 +49,8 @@ export function operationalEmailLayout(input:{text:string;subject:string;href:st
   if((heading||closing)&&!placed){chunks.push(button);placed=true;}
   if(closing)flushGuidance();
   if(heading){flushGuidance();guidance=[`<h2 style="font-size:15px;margin:0 0 12px">${escape(p)}</h2>`];continue;}
-  const html=p.startsWith('• Asten:')||p.startsWith('• Asten (preferencial):')
-   ? `<ul style="margin:0 0 12px;padding-left:22px;font-size:13px;line-height:1.6">${p.split('\n').map(item=>`<li style="margin-bottom:8px">${escape(item.replace(/^• /,'')).replace(/^(Asten(?: \(preferencial\))?|Gov\.br):/,'<strong>$1:</strong>')}</li>`).join('')}</ul>`
+  const html=/^• Asten(?: \(preferencial\))?:/i.test(p)
+   ? `<ul style="margin:0 0 12px;padding-left:22px;font-size:13px;line-height:1.6">${p.split('\n').map(item=>`<li style="margin-bottom:8px">${escape(item.replace(/^• /,'')).replace(/^(Asten(?: \(preferencial\))?|Gov\.br):/i,'<strong>$1:</strong>')}</li>`).join('')}</ul>`
    : `<p style="margin:0 0 12px;${closing?'text-align:right':''}">${escape(p).replace(/^(Autores(?: e orientador)?|Orientador|Asten|Gov\.br|Participantes|Convidados|Departamento|Presidência):/,'<strong>$1:</strong>').replaceAll('\n','<br>')}</p>`;
   if(guidance)guidance.push(html);
   else chunks.push((/^(?:Observaç(?:ão|ões)|Instruç(?:ão|ões)|Nota|Atenção):/iu.test(p)||/^(?:A confirmação ou a negativa|Use o botão|Baixe o PDF|Acompanhem? o agendamento|O departamento registrará|Confira o local|O orientador registrará)/iu.test(p))?emailInstructionBox(html):html);
