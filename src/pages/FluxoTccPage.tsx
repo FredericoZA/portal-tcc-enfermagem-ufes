@@ -67,7 +67,7 @@ const phases = [
     actor: 'Orientador',
     icon: SearchCheck,
     where: 'Meus TCCs → TCC → Conceito e Ata',
-    summary: 'Com a reserva confirmada e o convite enviado, o orientador pode preparar e registrar a ata antes ou depois da defesa. A ata usa a data e o horário do agendamento.',
+    summary: 'No dia da defesa, o orientador deve registrar o conceito, o parecer e a ata em Conceito e Ata. A ata usa a data e o horário do agendamento.',
     details: [
       'Quando o registro da ata estiver liberado para o orientador, use Verificar dados do processo somente se houver dados preenchidos incorretamente no cadastro. Se os dados estiverem corretos, prossiga sem abrir a conferência.',
       'O orientador vinculado ao trabalho pode corrigir os dados nas abas Trabalho, Autores, Orientação, Examinadores e Data e local. Apenas o e-mail do orientador não pode ser alterado. É possível informar uma defesa com data passada ou futura; o calendário continua verificando conflitos.',
@@ -100,11 +100,11 @@ const phases = [
     title: 'Assinar o termo de autorização',
     actor: 'Todos os autores e orientador',
     icon: FileSignature,
-    where: 'Documentos administrativos → Termo de Autorização e Publicação',
+    where: 'E-mail da ASTEN ou Documentos administrativos → Gov.br',
     summary: 'O termo existe somente quando pelo menos um arquivo foi escolhido para publicação.',
     details: [
       'Sem publicação autorizada, esta assinatura não se aplica. O Portal prossegue sem gerar um termo vazio.',
-      'Após a entrega com publicação autorizada, o Portal gera o termo e solicita automaticamente as assinaturas pela ASTEN. Todos os autores e o orientador recebem links pessoais por e-mail. Acompanhe na caixa do termo; Gov.br permanece como alternativa.',
+      'Após a entrega com publicação autorizada, o Portal gera o termo e solicita automaticamente as assinaturas pela ASTEN. Todos os autores e o orientador recebem links pessoais por e-mail. Acompanhe o andamento em Documentos administrativos. Se preferirem assinar pelo Gov.br, abram essa opção no cartão do termo.',
       'Pelo Gov.br, o orientador reúne todas as assinaturas no mesmo PDF, assina por último e devolve o arquivo completo. O Master registra a conferência antes do arquivamento.',
     ],
     gate: 'Termo assinado e arquivado, quando houver publicação autorizada.',

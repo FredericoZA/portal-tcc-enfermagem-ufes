@@ -8,7 +8,7 @@ import {reviewOperationalEmailCopy} from './operationalEmailCopy';
 import type {ProcessData} from '../types';
 import type {IntegrationStudioSettings} from '../types/integrationStudio';
 import {processLink} from './processLink';
-import {processEmailGuidance,emailProcessSection} from './processEmailGuidance';
+import {ADVISOR_DEFENSE_DAY_GUIDANCE,ATA_SIGNATURE_EMAIL_GUIDANCE,PROCESS_EMAIL_GUIDANCE_TITLE,processEmailGuidance,emailProcessSection} from './processEmailGuidance';
 import {reservationRequestEmail} from './reservationRequestEmail';
 import {finalDocumentsEmail,isFinalDocumentsEmail} from './finalDocumentsEmail';
 import {operationalEmailLayout} from './operationalEmailLayout';
@@ -70,13 +70,32 @@ export function processEmailMessage(input:{process:ProcessData;recipient:string;
   if(!stock||configured.subject!==stock[3])subject=expand(String(configured.subject||''));
  }
  text=expand(text);subject=expand(subject);
+ // The decision email is also used for refusals, which never ask the advisor to register the defense.
+ const needsAdvisorLinks=reservationDecision
+  ? p.defesa.departmentResponse?.decision==='CONFIRMED'
+  : values.ORIENTACOES_ACESSO.includes(ADVISOR_DEFENSE_DAY_GUIDANCE);
+ const guidanceLinks=needsAdvisorLinks?{
+  after:ADVISOR_DEFENSE_DAY_GUIDANCE,
+  links:[
+   {label:'Abrir Conceito e Ata',href:processLink(input.baseUrl,p.id,'avaliacao')},
+   {label:'Abrir Portal do Professor',href:'https://professor.ufes.br/'}
+  ]
+ }:undefined;
+ if(guidanceLinks&&!text.includes(guidanceLinks.after)){
+  // Older editable templates can contain their own guidance block.
+  text=text.replace(/^Orientador:[^\r\n]*antes ou depois da defesa[^\r\n]*$/gim,'')
+   .replace(PROCESS_EMAIL_GUIDANCE_TITLE,`${PROCESS_EMAIL_GUIDANCE_TITLE}\n\n${guidanceLinks.after}`);
+ }
+ if(guidanceLinks&&!text.includes(ATA_SIGNATURE_EMAIL_GUIDANCE)){
+  text=text.replace(guidanceLinks.after,`${guidanceLinks.after}\n\n${ATA_SIGNATURE_EMAIL_GUIDANCE}`);
+ }
  if(reservationDecision&&input.reservationReceiptAttached)text+='\n\nO comprovante segue em PDF anexo.';
  text=text.replace(/^Local alternativo:.*$/gmi,'').replace(/^Coorientador:[ \t]*$/gmi,'');
 
  text=withoutGenericProcessFooter(reservationDecision?text:applyProcessEmailGreeting(text,input.templateId,input.eventCode,Boolean(input.departmentUrl)));
  if(input.advisorApproval&&input.templateId==='email-reserva'&&input.departmentUrl)text=text.replace(/^Prezado Departamento,/,'Prezado orientador,');
  const actions=input.templateId==='email-reserva'&&input.departmentUrl?[{href:href+'?decision=accept',label:'Aceitar reserva'},{href:href+'?decision=decline',label:'Recusar reserva'}]:reservationDecision&&p.defesa.departmentResponse?.decision==='UNAVAILABLE'?[{href,label},{href:processLink(input.baseUrl,p.id,'cadastral'),label:'Refazer reserva',tone:'danger' as const}]:undefined;
- const message=operationalEmailLayout({text,subject,href,label,studio:input.studio,templateId:variant,actions,actionLayout:reservationDecision&&p.defesa.departmentResponse?.decision==='UNAVAILABLE'?'stacked':undefined});
+ const message=operationalEmailLayout({text,subject,href,label,studio:input.studio,templateId:variant,actions,guidanceLinks,actionLayout:reservationDecision&&p.defesa.departmentResponse?.decision==='UNAVAILABLE'?'stacked':undefined});
  if(actions&&input.templateId==='email-reserva')message.text=message.text.replace(`${label}: ${href}`,actions.map(action=>`${action.label}: ${action.href}`).join('\n'));
  if(actions&&reservationDecision)message.text+='\n\nRefazer reserva: '+processLink(input.baseUrl,p.id,'cadastral');
  return {subject,...message,bodyText:text};

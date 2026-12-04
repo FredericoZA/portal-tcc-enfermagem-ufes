@@ -16,9 +16,12 @@ test('cadastro distingue aprovação do orientador e espaços do departamento',(
  assert.match(guidance('Espaço institucional configurado',false),/resposta do departamento/);
 });
 test('convite, assinatura e entrega mantêm instruções curtas próprias da etapa',()=>{
- const invitation=processEmailGuidance(process,base,'INVITATION_SENT');assert.match(invitation,/carta-convite/);assert.match(invitation,/Examinadores: usem o botão/);assert.doesNotMatch(invitation,/Orientador:|Participantes:|Conceito e Ata/);
- const signature=processEmailGuidance(process,base,'SIGNATURE_REQUESTED');assert.match(signature,/Asten/);assert.match(signature,/Gov.br/);assert.doesNotMatch(signature,/Repositório|https?:/);
- const ata=processEmailGuidance(process,base,'EVALUATION_SUBMITTED');assert.match(ata,/Orientador, examinadores e autores: a ata exige a assinatura/);assert.match(ata,/acompanhem o envio automático pelo ASTEN ou usem o Gov.br/);assert.match(ata,/todos os signatários indicados assinam o mesmo PDF/);assert.match(ata,/aguardem todas as assinaturas e o arquivamento/);assert.doesNotMatch(ata,/Somente o orientador.*assina a ata|e-mail automático/);
+ const invitation=processEmailGuidance(process,base,'INVITATION_SENT');
+ assert.match(invitation,/Examinadores: usem o botão.*Documentos administrativos.*carta-convite/);
+ assert.match(invitation,/Orientador: no dia da defesa, abra o TCC no Portal e acesse a aba Conceito e Ata/);
+ assert.doesNotMatch(invitation,/Participantes:|antes ou depois da defesa/);
+ const signature=processEmailGuidance(process,base,'SIGNATURE_REQUESTED');assert.match(signature,/a ASTEN envia automaticamente por e-mail/);assert.match(signature,/Se preferir assinar pelo Gov\.br/);assert.doesNotMatch(signature,/Repositório|https?:/);
+ const ata=processEmailGuidance(process,base,'EVALUATION_SUBMITTED');assert.match(ata,/Orientador, examinadores e autores: a ata exige a assinatura/);assert.match(ata,/A ASTEN envia automaticamente os links de assinatura por e-mail/);assert.match(ata,/Gov\.br: se preferirem/);assert.match(ata,/Todos os signatários indicados assinam o mesmo PDF/);assert.match(ata,/aguardem todas as assinaturas e o arquivamento/);assert.doesNotMatch(ata,/Somente o orientador.*assina a ata|e-mail automático/);
  const next=processEmailGuidance({...process,etapaAtual:'REPOSITORIO'},base,'SIGNATURE_COMPLETED');assert.match(next,/ata assinada foi arquivada/);assert.match(next,/Repositório/);
 });
 test('texto e HTML recebem orientações uma vez e escapam conteúdo',()=>{
@@ -30,10 +33,17 @@ test('departamento recebe confirmação por formulário e não instrução para 
  const text=processEmailGuidance(process,base,'TCC_CREATED','email-reserva');
  assert.match(text,/Responsável pelo local: aceite ou recuse/);assert.match(text,/agendamento apresentado/);assert.doesNotMatch(text,/Não é necessário anexar/);assert.doesNotMatch(text,/https?:|responda a este e-mail|anexem.*PDF/);
 });
-test('agendamento confirmado orienta o registro e a assinatura antes ou depois da defesa',()=>{
- const text=processEmailGuidance(process,base,'LOCATION_CONFIRMED','email-confirmacao');assert.match(text,/confiram a data, o horário e o local em Dados do processo/);assert.doesNotMatch(text,/confirmados|confirmem/);assert.match(text,/Conceito e Ata.*antes ou depois da defesa.*assinatura/);
- assert.match(text,/A avaliação e o lançamento da nota devem ser feitos no Portal do Professor: professor\.ufes\.br\./);
- assert.equal((text.match(/avaliação/gi)||[]).length,1);
+test('confirmações orientam o professor a registrar conceito e ata no dia da defesa',()=>{
+ const confirmation=processEmailGuidance(process,base,'LOCATION_CONFIRMED','email-confirmacao');
+ assert.match(confirmation,/confiram a data, o horário e o local em Dados do processo/);
+ const notice=processEmailGuidance(process,base,'LOCATION_CONFIRMED');
+ for(const text of [confirmation,notice]){
+  assert.match(text,/Orientador: no dia da defesa, abra o TCC no Portal e acesse a aba Conceito e Ata/);
+  assert.match(text,/Preencha o conceito e o parecer da banca, confira a prévia e clique em Registrar conceito e ata e ir para documentos/);
+  assert.match(text,/Lance a nota e a frequência no Portal do Professor\./);
+  assert.match(text,/ASTEN envia por e-mail o link individual de assinatura.*Como alternativa, use Gov\.br/);
+  assert.doesNotMatch(text,/antes ou depois da defesa/);
+ }
 });
 test('modelos personalizados e HTML que já possui corpo recebem a variável de orientações sem duplicação',()=>{
  const original={id:'personalizado',body:'Texto mantido',htmlBody:'<p>Texto mantido</p>',recipient:'pessoa@example.org',attachments:['doc']};

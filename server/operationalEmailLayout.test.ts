@@ -26,11 +26,13 @@ test('UFES email uses the original institutional crest despite a saved course lo
 });
 
 test('observations and instructions use pale yellow, outside the main text and signature',()=>{
- const output=operationalEmailLayout({text:'Prezados autores,\n\nDados do trabalho.\n\nObservação: local alternativo informado.\n\nORIENTAÇÕES DO PROCESSO\n\nAutores: confiram o termo.\n\n• Asten: assinem pelo e-mail.\n• Gov.br: devolvam o PDF.\n\nAtenciosamente,\nComissão de TCC',subject:'Teste',href:'https://portal.example/tcc',label:'TCC'});
+ const output=operationalEmailLayout({text:'Prezados autores,\n\nDados do trabalho.\n\nObservação: local alternativo informado.\n\nORIENTAÇÕES DO PROCESSO\n\nAutores: confiram o termo.\n\nInteressado: confira o documento.\n\nResponsável pela assinatura: assine o PDF.\n\n• Asten: assinem pelo e-mail.\n• Gov.br: devolvam o PDF.\n\nAtenciosamente,\nComissão de TCC',subject:'Teste',href:'https://portal.example/tcc',label:'TCC'});
  assert.equal((output.html.match(/bgcolor="#fffbeb"/g)||[]).length,2);
  assert.match(output.html,/<td bgcolor="#fffbeb"[^>]*>[\s\S]*?Observação: local alternativo informado/);
  assert.match(output.html,/<h2[^>]*>ORIENTAÇÕES DO PROCESSO<\/h2>[\s\S]*?Autores:[\s\S]*?<ul/);
  assert.match(output.html,/<\/td><\/tr><\/table><p[^>]*>Atenciosamente/);
+ assert.match(output.html,/<strong>Interessado:<\/strong> confira o documento/);
+ assert.match(output.html,/<strong>Responsável pela assinatura:<\/strong> assine o PDF/);
  assert.ok(output.html.indexOf('<a ')<output.html.indexOf('<h2'));
  assert.doesNotMatch(output.text,/<table|bgcolor/);
 });

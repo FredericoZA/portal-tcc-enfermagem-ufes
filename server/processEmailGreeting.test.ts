@@ -28,12 +28,13 @@ test('confirmação identifica autores e comprovante do departamento registra as
  const common={process,recipient:'departamento@example.invalid',subject:'Reserva confirmada',text:'Corpo antigo',templateId:'email-comprovante-reserva',baseUrl:'https://portal.example',courseName:'Enfermagem',departmentUrl:'https://portal.example/receipt'};
  for(const decision of ['CONFIRMED','UNAVAILABLE'] as const){
   process.defesa.departmentResponse={revision:1,decision,respondedAt:'2026-10-26',respondedBy:common.recipient,startAt:process.defesa.startAt,endAt:process.defesa.endAt,local:process.defesa.local};
-  const result=processEmailMessage(common);assert.match(result.subject,decision==='CONFIRMED'?/Reserva confirmada/:/Agendamento recusado/);assert.match(result.text,/Resposta registrada em [a-zçáéíóú-]+, \d{2}\/\d{2}\/\d{4}/);assert.match(result.text,decision==='CONFIRMED'?/Resultado: reserva confirmada/:/Resultado: reserva recusada/);if(decision==='CONFIRMED')assert.match(result.text,/Conceito e Ata/);assert.equal((result.html.match(/<a /g)||[]).length,decision==='CONFIRMED'?1:2);
+  const result=processEmailMessage(common);assert.match(result.subject,decision==='CONFIRMED'?/Reserva confirmada/:/Agendamento recusado/);assert.match(result.text,/Resposta registrada em [a-zçáéíóú-]+, \d{2}\/\d{2}\/\d{4}/);assert.match(result.text,decision==='CONFIRMED'?/Resultado: reserva confirmada/:/Resultado: reserva recusada/);if(decision==='CONFIRMED')assert.match(result.text,/Conceito e Ata/);assert.equal((result.html.match(/<a /g)||[]).length,decision==='CONFIRMED'?3:2);
   if(decision==='UNAVAILABLE'){
    assert.match(result.text,/É necessário solicitar novamente a reserva/);
    assert.match(result.text,/abram o mesmo TCC.*Dados do processo.*Refazer reserva/);
    assert.match(result.text,/O código do TCC será mantido; não criem outro trabalho/);
    assert.match(result.html,/Refazer reserva/);
+   assert.doesNotMatch(result.html,/Abrir Conceito e Ata|Abrir Portal do Professor/);
   }
  }
  process.defesa.departmentResponse!.decision='CONFIRMED';
@@ -48,12 +49,22 @@ test('comprovante de outro local identifica o orientador e preserva o nome do es
  assert.match(message.text,/^Prezados autores e orientador,/);
  assert.match(message.text,/O orientador confirmou a reserva/);
  assert.ok(message.text.includes(local));
+ assert.match(message.html,/<a href="https:\/\/portal\.example\/\?tcc=[^"]+&amp;secao=avaliacao"[^>]*>Abrir Conceito e Ata<\/a>/);
+ assert.match(message.html,/<a href="https:\/\/professor\.ufes\.br\/"[^>]*>Abrir Portal do Professor<\/a>/);
 });
 test('ata tem métodos em lista menor e termo exige um PDF conjunto, com observação da entrega sem negrito',()=>{
  const process=structuredClone(DEMO_PROCESSES[0]),common={process,recipient:process.orientador.email,subject:'Documento',text:'Prezado participante,\n\nDocumento disponível.',baseUrl:'https://portal.example',courseName:'Enfermagem'};
- const ata=processEmailMessage({...common,templateId:'email-assinatura-ata',eventCode:'EVALUATION_SUBMITTED'});assert.match(ata.text,/^Prezado orientador,/);assert.match(ata.text,/Orientador, examinadores e autores: a ata exige a assinatura/);assert.doesNotMatch(ata.text,/Somente o orientador.*assina a ata/);assert.doesNotMatch(ata.text,/assinaturas dos autores|Autores e orientador:/);assert.match(ata.html,/<ul style="[^"]*font-size:13px/);assert.equal((ata.html.match(/<li /g)||[]).length,2);
- const term=processEmailMessage({...common,templateId:'email-assinatura-termo',eventCode:'REPOSITORY_SUBMITTED'});assert.match(term.text,/Cada autor e o orientador assinam no mesmo nível/);assert.match(term.text,/único arquivo completo/);assert.doesNotMatch(term.text,/botão Asten/i);assert.match(term.text,/link individual recebido por e-mail/);
- const delivery=processEmailMessage({...common,templateId:'email-entrega-repositorio',eventCode:'SIGNATURE_COMPLETED'});assert.match(delivery.text,/^Prezados autores,/);assert.match(delivery.text,/o Termo ficará disponível/);assert.match(delivery.html,/Observação: a entrega pode ser feita por qualquer um dos autores\./);assert.doesNotMatch(delivery.html,/<strong>Observação/);
+ const ata=processEmailMessage({...common,templateId:'email-assinatura-ata',eventCode:'EVALUATION_SUBMITTED'});assert.match(ata.text,/^Prezado orientador,/);assert.match(ata.text,/Orientador, examinadores e autores: a ata exige a assinatura/);assert.match(ata.text,/A ASTEN envia automaticamente os links de assinatura por e-mail/);assert.match(ata.text,/Gov\.br: se preferirem/);assert.doesNotMatch(ata.text,/Somente o orientador.*assina a ata/);assert.doesNotMatch(ata.text,/assinaturas dos autores|Autores e orientador:/);assert.match(ata.html,/<ul style="[^"]*font-size:13px/);assert.equal((ata.html.match(/<li /g)||[]).length,2);
+ const term=processEmailMessage({...common,templateId:'email-assinatura-termo',eventCode:'REPOSITORY_SUBMITTED'});assert.match(term.text,/a ASTEN envia automaticamente por e-mail o link de assinatura/);assert.match(term.text,/Gov\.br: se preferirem, em Documentos administrativos/);assert.match(term.text,/Cada autor e o orientador assinam no mesmo nível/);assert.match(term.text,/único arquivo completo/);assert.doesNotMatch(term.text,/botão Asten/i);assert.match(term.text,/link individual recebido por e-mail/);
+ const delivery=processEmailMessage({...common,templateId:'email-entrega-repositorio',eventCode:'SIGNATURE_COMPLETED'});
+ assert.match(delivery.text,/^Prezados autores,/);
+ for (const content of [delivery.text, delivery.html]) {
+  assert.match(content,/Havendo publicação autorizada, a ASTEN enviará por e-mail o link individual para assinatura do Termo de Autorização/);
+  assert.match(content,/Se preferirem assinar pelo Gov\.br, acessem Documentos administrativos/);
+  assert.doesNotMatch(content,/o Termo ficará disponível para assinatura em Documentos administrativos/);
+ }
+ assert.match(delivery.html,/Observação: a entrega pode ser feita por qualquer um dos autores\./);
+ assert.doesNotMatch(delivery.html,/<strong>Observação/);
 });
 test('convite mantém orientação e coorientação no mesmo bloco e não inventa coorientação',()=>{
  const process=structuredClone(DEMO_PROCESSES[0]);process.banca=[{id:'guest1',nome:'Beatriz Santos',email:'guest1@example.invalid',funcao:'EXAMINER_2'},{id:'guest2',nome:'Rafael Lima',email:'guest2@example.invalid',funcao:'EXAMINER_3'}];process.coorientador={...process.orientador,nome:'Ana Souza',email:'ana@example.invalid'};
