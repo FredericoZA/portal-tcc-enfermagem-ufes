@@ -88,7 +88,7 @@ test('HTTP: arquiva a prévia privada e reabre após confirmar o cancelamento na
           if(init.method==='DELETE')return new Response(null,{status:204});
           if(init.method==='PATCH'){
             const persisted=JSON.parse(await readFile(${JSON.stringify(statePath)},'utf8')).processes[0];
-            if(persisted.avaliacao.status!=='PENDENTE'||JSON.parse(init.body).trashed!==true)throw Error('Limpeza antes da reabertura confirmada.');
+            if(persisted.avaliacao.status!=='PENDENTE'||JSON.parse(init.body).trashed!==true||new Headers(init.headers).get('Content-Type')!=='application/json')throw Error('Limpeza antes da reabertura confirmada.');
             await writeFile(${JSON.stringify(retiredMarker)},ids.saved);
           }
           return Response.json({id:ids.saved,mimeType:'application/vnd.google-apps.document',appProperties:{portal:'portal-tcc',lifecycle:'ata-reviewed',portalProcessId:fixtureId}});

@@ -2476,35 +2476,38 @@ async function finishArchivedSignature(job:SignatureJob,actorEmail:string):Promi
 async function commitSignatureArchive(
   process:ProcessData,job:SignatureJob,actorEmail:string,
   archive:Pick<SignatureJob,'driveSignedFileId'|'driveSignedWebViewLink'|'signedSha256'>,
+  archiveOnly=false,
 ):Promise<void>{
   if(!(processesStore.includes(process)||currentPublicationProcess(process))||!signatureJobsStore.includes(job)||!signatureJobMatchesCurrentRevision(process,job)){
     throw new Error('O documento mudou durante o arquivamento. Consulte a versão atual.');
   }
   if(job.status==='ARCHIVED')return;
-  if(hasCompetingSignatureArchive(process,job,signatureJobsStore))throw new Error('Esta versão já foi arquivada por outra solicitação.');
+  if(!archiveOnly&&hasCompetingSignatureArchive(process,job,signatureJobsStore))throw new Error('Esta versão já foi arquivada por outra solicitação.');
   const beforeStatus=job.status;
   Object.assign(job,archive);
   job.verificationCode=job.verificationCode||randomBytes(18).toString('base64url');
   job.signers=job.signers.map(signer=>({...signer,status:'SIGNED'}));
   job.status='ARCHIVED';
   job.completedAt=job.updatedAt=new Date().toISOString();
-  job.postArchivePending=true;
+  job.postArchivePending=archiveOnly?undefined:true;
   job.lastError=undefined;
-  if(job.documentType==='ATA'&&!process.acervo?.submittedAt){
-    process.status='AGUARDANDO_DADOS_FINAIS';
-    process.etapaAtual='REPOSITORIO';
+  if(!archiveOnly){
+    if(job.documentType==='ATA'&&!process.acervo?.submittedAt){
+      process.status='AGUARDANDO_DADOS_FINAIS';
+      process.etapaAtual='REPOSITORIO';
+    }
+    if(process.astenSignatureIntent?.documentType===job.documentType)process.astenSignatureIntent=undefined;
+    if(job.documentType!=='DECLARACAO'&&!process.acervo?.publicationChange&&declarationReady(process,signatureJobsStore))queueAutomaticAsten(process,'DECLARACAO');
   }
-  if(process.astenSignatureIntent?.documentType===job.documentType)process.astenSignatureIntent=undefined;
-  if(job.documentType!=='DECLARACAO'&&!process.acervo?.publicationChange&&declarationReady(process,signatureJobsStore))queueAutomaticAsten(process,'DECLARACAO');
   recordSignatureAudit(auditLogsStore,process,job,actorEmail,'SIGNED_DOCUMENT_ARCHIVED',job.provider==='ASTEN'?'ASTEN_SIGNERS_READBACK':'GOV_BR_MANUAL_REVIEW',beforeStatus);
   await persistPortalStateDurably();
-  await finishArchivedSignature(job,actorEmail);
+  if(!archiveOnly)await finishArchivedSignature(job,actorEmail);
 }
 
-async function archiveSignatureJobAutomatically(job:SignatureJob):Promise<SignatureJob>{
+async function archiveSignatureJobAutomatically(job:SignatureJob,archiveOnly=false):Promise<SignatureJob>{
   if(job.status==='ARCHIVED')return job;
   if(!job.providerEnvelopeId)return job;
-  const process=processesStore.find(item=>item.id===job.processId)||publicationProcessById(job.processId);if(!process||!signatureJobMatchesCurrentRevision(process,job)||hasCompetingSignatureArchive(process,job,signatureJobsStore))return job;
+  const process=processesStore.find(item=>item.id===job.processId)||publicationProcessById(job.processId);if(!process||!signatureJobMatchesCurrentRevision(process,job)||(!archiveOnly&&hasCompetingSignatureArchive(process,job,signatureJobsStore)))return job;
   let archive:Pick<SignatureJob,'driveSignedFileId'|'driveSignedWebViewLink'|'signedSha256'>;
   try{
     assertCurrentSignatureRecipients(process,job.documentType,job,currentSettings);
@@ -2533,7 +2536,7 @@ async function archiveSignatureJobAutomatically(job:SignatureJob):Promise<Signat
     await persistPortalStateDurably();
     return job;
   }
-  await commitSignatureArchive(process,job,'webhook@asten.local',archive);
+  await commitSignatureArchive(process,job,'webhook@asten.local',archive,archiveOnly);
   return job;
 }
 function findAstenEnvelopeId(b:any):string|null{const f=[b?.idEnvelope,b?.Envelope?.id,b?.envelope?.id,b?.data?.idEnvelope,b?.response?.data?.idEnvelope].find(v=>v!==undefined&&v!==null&&String(v));return f?String(f):null;}
@@ -6171,6 +6174,16 @@ export async function createPortalApp() {
           remoteStates.set(job.id,status);
         }
       }
+      // Archive a completed envelope while the old revision is still current.
+      // Skipping normal completion actions avoids advancing the outgoing ata.
+      const signedAstenJobs=jobs.filter(job=>job.provider==='ASTEN'&&job.providerEnvelopeId&&!job.driveSignedFileId
+        &&(job.status==='SIGNED'||job.status==='DRIVE_SYNC_PENDING'||remoteStates.get(job.id)==='SIGNED'));
+      for(const job of signedAstenJobs){
+        const archived=await archiveSignatureJobAutomatically(job,true);
+        if(archived.status!=='ARCHIVED'||!archived.driveSignedFileId){
+          throw new Error('A Asten concluiu a assinatura da ata anterior. O Portal precisa arquivar o PDF assinado para reabrir. Tente novamente em instantes.');
+        }
+      }
       const index=processesStore.indexOf(proc);
       if(index<0)throw new Error('O processo mudou durante a reabertura. Atualize a tela e tente novamente.');
       const now=new Date().toISOString();
@@ -6181,8 +6194,8 @@ export async function createPortalApp() {
         if(ataSignatureCompleted(job))continue;
         const remote=remoteStates.get(job.id);
         if(remote==='ARCHIVED')continue;
-        job.status=remote==='SIGNED'?'SIGNED':'CANCELED';
-        job.lastError=remote==='SIGNED'?undefined:'Versão substituída na reabertura de conceito e ata.';
+        job.status='CANCELED';
+        job.lastError='Versão substituída na reabertura de conceito e ata.';
         if(remote)job.providerStatusCheckedAt=now;
         job.updatedAt=now;
       }

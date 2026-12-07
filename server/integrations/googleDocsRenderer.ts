@@ -599,6 +599,7 @@ export async function trashReopenedAta(accessToken: string, fileId: string, proc
   if (file.trashed) return;
   await googleRequest(fetchImpl, accessToken, `${path}?supportsAllDrives=true`, {
     method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ trashed: true }),
   }, 'Falha ao mover a ata anterior para a lixeira');
 }
