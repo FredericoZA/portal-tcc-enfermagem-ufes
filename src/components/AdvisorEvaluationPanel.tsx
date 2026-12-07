@@ -276,7 +276,14 @@ export function AdvisorEvaluationPanel({ publicReadOnly = false, process, canEva
             </label>{key==='RESULTADO'&&process.coorientador&&<label className="block"><span className="mb-2 block font-semibold">O coorientador participou da sessão de defesa? *</span><select className="portal-input" value={String(answers.COORIENTADOR_PRESENTE||'')} onChange={event=>setAnswers(current=>({...current,COORIENTADOR_PRESENTE:event.target.value}))}><option value="">Selecione…</option><option value="Sim">Sim</option><option value="Não">Não</option></select><span className="mt-1 block text-sm">Se participou, o coorientador também assinará a ata.</span></label>}</React.Fragment>;
           })}
         </fieldset>
-        <button type="button" className="portal-action portal-action-primary" disabled={busy} onClick={()=>void viewAta()}>{busy?'Preparando Ata…':'Visualizar ata'}</button>
+        {Boolean(ataNarrative?.beforeOpinion||ataNarrative?.afterOpinion||ataNarrative?.closingPhrase)&&<div className="flex flex-wrap items-center gap-2 text-sm">
+          <p>Este rascunho tem trechos de uma edição anterior. Você pode voltar à redação do modelo e manter o parecer.</p>
+          <button type="button" className="portal-action" disabled={busy} onClick={()=>{
+            setAtaNarrative(undefined);setError('');
+            window.requestAnimationFrame(()=>document.getElementById('evaluation-preview-button')?.focus());
+          }}>Usar redação do modelo</button>
+        </div>}
+        <button id="evaluation-preview-button" type="button" className="portal-action portal-action-primary" disabled={busy} onClick={()=>void viewAta()}>{busy?'Preparando Ata…':'Visualizar ata'}</button>
 
       </div>}
     </div>
