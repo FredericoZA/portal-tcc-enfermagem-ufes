@@ -6180,6 +6180,7 @@ export async function createPortalApp() {
       for(const job of jobs){
         if(ataSignatureCompleted(job))continue;
         const remote=remoteStates.get(job.id);
+        if(remote==='ARCHIVED')continue;
         job.status=remote==='SIGNED'?'SIGNED':'CANCELED';
         job.lastError=remote==='SIGNED'?undefined:'Versão substituída na reabertura de conceito e ata.';
         if(remote)job.providerStatusCheckedAt=now;
@@ -6230,7 +6231,7 @@ export async function createPortalApp() {
           return res.status(503).json({error:'Não foi possível salvar a reabertura. Tente novamente.',code:'EVALUATION_REOPEN_NOT_CONFIRMED'});
         }
       }
-      const reviewedAtaId=jobs.some(ataSignatureCompleted)?undefined:proc.avaliacao.reviewedAta?.fileId;
+      const reviewedAtaId=jobs.some(job=>ataSignatureCompleted(job)||remoteStates.get(job.id)==='ARCHIVED')?undefined:proc.avaliacao.reviewedAta?.fileId;
       const retiredPdfs=jobs.filter(job=>job.status==='CANCELED'&&job.driveUnsignedFileId&&!job.driveUnsignedFileId.startsWith('local_govbr_'));
       if(reviewedAtaId||retiredPdfs.length){
         const settle=beginRuntimeRequestTask(req);
