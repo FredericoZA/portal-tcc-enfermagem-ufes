@@ -62,6 +62,25 @@ test('admissão padrão aceita um dono e 32 esperas, recusa excedente com 503 e 
   (await acquire())();
 });
 
+test('operações em curso mantêm a exclusão; ações do usuário passam na frente das esperas de fundo',async()=>{
+  const acquire=createRuntimeRequestQueue();
+  const finishActive=await acquire();
+  const entered:string[]=[];
+  const queue=(name:string,priority:'foreground'|'normal'|'background')=>
+    acquire(undefined,priority).then(release=>{entered.push(name);release();});
+  const pending=[
+    queue('reconciliação','background'),
+    queue('consulta','normal'),
+    queue('salvar ata','foreground'),
+    queue('registrar entrega','foreground'),
+  ];
+  await Promise.resolve();
+  assert.deepEqual(entered,[]);
+  finishActive();
+  await Promise.all(pending);
+  assert.deepEqual(entered,['salvar ata','registrar entrega','consulta','reconciliação']);
+});
+
 test('timeout de cinco segundos remove espera e libera capacidade, sem liberar o dono ativo',async()=>{
   const clock=fakeClock();
   const acquire=createRuntimeRequestQueue({...clock,maxWaiting:1});

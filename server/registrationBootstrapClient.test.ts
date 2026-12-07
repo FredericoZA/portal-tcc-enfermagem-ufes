@@ -116,3 +116,29 @@ test('the evaluation form recovers its combined read without replaying a write',
     ['/api/processes/fixture/evaluation/draft','PUT'],
   ]);
 });
+
+
+test('salvar a ata repete uma única vez quando recusada antes da execução e preserva o mesmo conteúdo',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  t.mock.method(Math,'random',()=>0);
+  const attempts:unknown[]=[];
+  const data={resultadoCode:'APROVADO',parecer:'Parecer de teste.',dataConfirmed:true as const,expectedDataRevision:1,
+    expectedSchemaRevision:1,signatureProvider:'ASTEN' as const,previewToken:'fixture'};
+  const mock=t.mock.method(globalThis,'fetch',async(url:unknown,opts:RequestInit)=>{
+    assert.equal(url,'/api/processes/fixture/evaluation');
+    assert.equal(opts.method,'POST');
+    attempts.push(JSON.parse(String(opts.body)));
+    return attempts.length===1
+      ? Response.json({code:'RUNTIME_BUSY'},{status:503,headers:{'Retry-After':'5'}})
+      : Response.json({status:'AGUARDANDO_ASSINATURA'});
+  });
+  const saved=apiClient.submitEvaluation('fixture',data);
+  for(let i=0;i<25;i++)await Promise.resolve();
+  assert.equal(mock.mock.callCount(),1);
+  t.mock.timers.tick(5100);
+  assert.equal((await saved).status,'AGUARDANDO_ASSINATURA');
+  assert.deepEqual(attempts,[data,data]);
+  mock.mock.mockImplementation(async()=>Response.json({code:'PERSISTENCE_FAILED'},{status:503,headers:{'Retry-After':'5'}}));
+  await assert.rejects(apiClient.submitEvaluation('fixture',data),{code:'PERSISTENCE_FAILED'});
+  assert.equal(mock.mock.callCount(),3);
+});

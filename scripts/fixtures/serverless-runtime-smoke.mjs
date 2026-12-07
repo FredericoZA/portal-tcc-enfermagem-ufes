@@ -21,6 +21,8 @@ const calls = [];
 const unexpected = [];
 let initialHealthCheckFailed = false;
 let initialHydrationFailed = false;
+let holdNextRuntimeRead = false;
+let releaseRuntimeRead;
 const json = (value) => Response.json(value);
 const runtimePayload={settings:{driveRootFolderId:'root_fixture_123'},processes:[],legacyAcademicRecords:Array.from({length:6},(_,index)=>({
   id:`legado-${String(index+1).padStart(4,'0')}`,protocolo:`${String(index+1).padStart(3,'0')} - Legado`,sourceFingerprint:createHash('sha256').update(String(index)).digest('hex'),titulo:'Private historical title',autores:['Private historical person'],orientador:'Private historical advisor',coorientador:'',coorientadorInstituicao:'',examinadores:[],resumo:'Private historical summary',palavrasChave:['Private historical keyword'],dataDefesa:'2025-08-28',horaDefesa:'',localDefesa:'Private historical location',isPublic:index<3,publishFullWork:index<3,publishExpandedAbstract:false,publicationState:index<3?'PUBLIC':'NOT_REQUESTED',authorizationDecision:index<3?'AUTHORIZED':'DENIED',provenance:{publicationImportBaseline:{publicFiles:[{kind:'TRABALHO_COMPLETO',sha256:'b'.repeat(64)}]},originalConsent:[index<3?'Sim':'Não']},attachments:[{driveFileId:`private_historical_file_${index}`,fileName:'private-historical.pdf',kind:'TRABALHO_COMPLETO',sha256:'b'.repeat(64),evidence:'Original histórico'}],
@@ -31,6 +33,18 @@ globalThis.fetch = async (input, init = {}) => {
   const method = String(init.method || 'GET').toUpperCase();
   calls.push({ host: url.host, path: url.pathname, method });
   if (url.origin === 'https://database.example.invalid') {
+    if(holdNextRuntimeRead){
+      holdNextRuntimeRead=false;
+      await new Promise(resolve=>{releaseRuntimeRead=resolve;});
+      releaseRuntimeRead=undefined;
+    }
+    if (method === 'POST' && url.pathname === '/rest/v1/rpc/portal_read_runtime_projection_v1') {
+      const request=JSON.parse(init.body);
+      const {legacyAcademicRecords,...lean}=runtimePayload;
+      const payload=request.projection_kind==='LEAN'?lean:runtimePayload;
+      const fingerprint=createHash('sha256').update(JSON.stringify(payload)).digest('hex');
+      return json([{revision:1,fingerprint,payload:request.known_fingerprint===fingerprint?null:payload}]);
+    }
     if (method === 'POST' && url.pathname === '/rest/v1/rpc/portal_read_repository_projection_v2') {
       const payload = { processes: [], legacyAcademicRecords: runtimePayload.legacyAcademicRecords, repositorySignatures: [] };
       const fingerprint = createHash('sha256').update(JSON.stringify(payload)).digest('hex');
@@ -98,7 +112,7 @@ globalThis.fetch = async (input, init = {}) => {
 };
 
 const handlers = {};
-for (const name of ['index', 'runtime-asset', 'replication-model', 'public-indicators']) {
+for (const name of ['index', 'runtime-asset', 'replication-model', 'public-indicators', 'portal-read']) {
   handlers[name] = (await import('./api/' + name + '.js')).default;
   assert.equal(typeof handlers[name], 'function');
 }
@@ -109,9 +123,13 @@ const server = createServer(async (req, res) => {
     res.end(JSON.stringify({ calls, unexpected }));
     return;
   }
+  if(url.pathname==='/__smoke/hold-runtime'){holdNextRuntimeRead=true;res.end();return;}
+  if(url.pathname==='/__smoke/runtime-held'){res.end(JSON.stringify({held:Boolean(releaseRuntimeRead)}));return;}
+  if(url.pathname==='/__smoke/release-runtime'){releaseRuntimeRead?.();res.end();return;}
   const name = url.pathname.startsWith('/asset') ? 'runtime-asset'
     : url.pathname.startsWith('/replication') ? 'replication-model'
-      : url.pathname === '/api/public/indicators' ? 'public-indicators' : 'index';
+      : url.pathname === '/api/public/indicators' ? 'public-indicators'
+        : ['/api/portal-read','/api/capabilities'].includes(url.pathname) || /^\/api\/processes\/[^/]+\/(?:detail|evaluation\/schema)$/.test(url.pathname) ? 'portal-read' : 'index';
   req.query = Object.fromEntries(url.searchParams);
   req.headers['x-real-ip'] = '127.0.0.1';
   res.status = (code) => { res.statusCode = code; return res; };

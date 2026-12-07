@@ -240,6 +240,15 @@ export function readAccountViewCookie(req: Request, identity: PortalIdentity | n
   } catch { return null; }
 }
 
+// Admission priority is granted only with a valid signed session. The
+// request still needs the database-backed revocation and ACL checks.
+export function hasSignedPortalSession(req: Request): boolean {
+  const token = parseCookies(req)[cookieName()];
+  if (!token) return false;
+  try { return Boolean(decodeSession(token)); }
+  catch { return false; }
+}
+
 /** Only a signed view bound to a valid session can request the historical access projection. */
 export function hasAuthenticatedAccountView(req: Request): boolean {
   const cookies = parseCookies(req);
