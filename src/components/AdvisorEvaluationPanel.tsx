@@ -6,7 +6,7 @@ import { apiClient, ApiRequestError } from '../services/apiClient';
 import { acceptEvaluationAnswers, evaluationQuestions, standardEvaluationOpinion, evaluationOutcomeLabel, conceptRegistrationBlocker, evaluationReviewRows } from '../utils/evaluationForm';
 import { evaluateStudioCondition } from '../utils/courseStudioValidator';
 import {recoverEvaluationDocument} from '../utils/evaluationDraftModel';
-import {ATA_CLOSING_WORDING,type AtaClosingWording} from '../utils/ataEditorialWording';
+import {ATA_CLOSING_PHRASE, ATA_NARRATIVE_LIMITS, acceptAtaNarrative, type AtaNarrative} from '../utils/ataEditorialWording';
 import {processDataReviewBlocker} from '../utils/processDataReview';
 
 const DocumentFilePreview=React.lazy(()=>import('./DocumentFilePreview').then(module=>({default:module.DocumentFilePreview})));
@@ -67,8 +67,9 @@ export function AdvisorEvaluationPanel({ publicReadOnly = false, process, canEva
   const signatureProvider='ASTEN' as const;
   const [editingDocument,setEditingDocument]=useState(false);
   const [opinionEdit,setOpinionEdit]=useState('');
-  const [endingEdit,setEndingEdit]=useState<AtaClosingWording>();
-  const [closingWording,setClosingWording]=useState<AtaClosingWording>();
+  const [narrativeEdit,setNarrativeEdit]=useState<AtaNarrative>({});
+  const [ataNarrative,setAtaNarrative]=useState<AtaNarrative>();
+  useEffect(()=>{setAtaNarrative(undefined);setNarrativeEdit({});},[process.id]);
   const [preview,setPreview]=useState<{url:string;token:string;fingerprint:string;revision:number;closingWordingAvailable?:boolean}|null>(null);
   const [previewLoaded,setPreviewLoaded]=useState(false);
   const closePreview=()=>{
@@ -102,7 +103,7 @@ export function AdvisorEvaluationPanel({ publicReadOnly = false, process, canEva
   const attemptedFinalization=useRef('');
   const finalizeInFlight=useRef(false);
   const fingerprint=JSON.stringify(answers);
-  const reviewFingerprint=JSON.stringify([answers,closingWording]);
+  const reviewFingerprint=JSON.stringify([answers,ataNarrative]);
   const draftFingerprint=JSON.stringify(answers);
 
   useEffect(() => {
@@ -182,7 +183,7 @@ export function AdvisorEvaluationPanel({ publicReadOnly = false, process, canEva
       requireCoadvisorAttendance();
       const data = acceptEvaluationAnswers({ resultadoCode: answers.RESULTADO, parecer: answers.PARECER, answers }, outcomeOptions, studio);
       const response = await apiClient.submitEvaluation(process.id,{
-        ...data,closingWording,signatureProvider,previewToken:preview.token,dataConfirmed: true,
+        ...data,ataNarrative,signatureProvider,previewToken:preview.token,dataConfirmed: true,
         expectedDataRevision:process.dataRevision,expectedSchemaRevision:Number(studio?.revision||0),
       });
       clearDraft(process.id);
@@ -209,26 +210,29 @@ export function AdvisorEvaluationPanel({ publicReadOnly = false, process, canEva
     try{
       requireCoadvisorAttendance();
       const nextAnswers=applyEdits?{...answers,PARECER:opinionEdit}:answers;
-      const nextWording=applyEdits?endingEdit:closingWording;
+      const nextNarrative=applyEdits?acceptAtaNarrative(narrativeEdit):ataNarrative;
       const data=acceptEvaluationAnswers({resultadoCode:nextAnswers.RESULTADO,parecer:nextAnswers.PARECER,answers:nextAnswers},outcomeOptions,studio);
       const result=await apiClient.previewEvaluation(process.id,{
-        ...data,closingWording:nextWording,signatureProvider,
+        ...data,ataNarrative:nextNarrative,signatureProvider,
         expectedDataRevision:process.dataRevision,expectedSchemaRevision:Number(studio?.revision||0),
       });
       const url=result.downloadUrl||URL.createObjectURL(new Blob([Uint8Array.from(atob(result.contentBase64||''),c=>c.charCodeAt(0))],{type:'application/pdf'}));
       setPreview(previous=>{
         if(previous?.url.startsWith('blob:'))URL.revokeObjectURL(previous.url);
-        return {url,token:result.previewToken,fingerprint:JSON.stringify([nextAnswers,nextWording]),revision:process.dataRevision,closingWordingAvailable:result.closingWordingAvailable};
+        return {url,token:result.previewToken,fingerprint:JSON.stringify([nextAnswers,nextNarrative]),revision:process.dataRevision,closingWordingAvailable:result.closingWordingAvailable};
       });
       setAnswers(nextAnswers);
-      setClosingWording(nextWording);
+      setAtaNarrative(nextNarrative);
+      if(applyEdits)setNarrativeEdit(nextNarrative||{});
       setPreviewLoaded(false);
       setEditingDocument(false);
     }catch(error){setError(error instanceof Error?error.message:'Não foi possível visualizar a ata.');}
     finally{setBusy(false);}
   };
   const editConcept=()=>{
-    if(editingDocument)setAnswers(current=>({...current,PARECER:opinionEdit}));
+    if(editingDocument){
+      setAnswers(current=>({...current,PARECER:opinionEdit}));
+    }
     closePreview();setError('');
     window.requestAnimationFrame(()=>document.getElementById('evaluation-RESULTADO')?.focus());
   };
@@ -247,7 +251,7 @@ export function AdvisorEvaluationPanel({ publicReadOnly = false, process, canEva
       {canOpenDataReview&&<aside className="portal-instruction grid w-full gap-2.5 px-4 py-3 text-sm leading-snug md:grid-cols-[minmax(0,1fr)_auto] md:items-center md:gap-4">
         <div className="min-w-0 text-left">
           <p className="font-semibold">Última oportunidade para corrigir os dados antes de registrar a ata.</p>
-          <p>Se houver dados incorretos ou incompletos, revise o cadastro do trabalho e dos participantes. O e-mail do orientador só pode ser alterado pelo administrador.</p>
+          <p>Confira os dados do trabalho, dos participantes, da data, do horário e do local. O e-mail do orientador só pode ser alterado pelo administrador.</p>
         </div>
         <button type="button" className="portal-action justify-self-end" disabled={busy} onClick={openDataReview}><ClipboardCheck className="mr-2 h-4 w-4 shrink-0" aria-hidden="true"/>Verificar dados do processo</button>
       </aside>}
@@ -265,6 +269,7 @@ export function AdvisorEvaluationPanel({ publicReadOnly = false, process, canEva
 
 
 
+        {!process.defesa.invitationSentAt&&<p role="note" className="text-sm text-slate-600">O envio do convite à banca ainda não consta no processo. Você pode seguir com Conceito e Ata.</p>}
         <fieldset disabled={busy} className="grid gap-5 sm:grid-cols-2">
           <legend className="sr-only">Conceito e parecer da defesa</legend>
           {[...fields.filter(field=>field.fieldKey==='RESULTADO'),...fields.filter(field=>field.fieldKey!=='RESULTADO'&&field.fieldKey!=='COORIENTADOR_PRESENTE')].filter(field=>evaluateStudioCondition(field.visibleWhen,values)).map(field => {
@@ -297,14 +302,22 @@ export function AdvisorEvaluationPanel({ publicReadOnly = false, process, canEva
         <div className={`grid min-h-0 flex-1 overflow-hidden ${editingDocument?'grid-rows-[minmax(0,1fr)_minmax(0,1fr)] md:grid-cols-[minmax(0,1fr)_minmax(20rem,38%)] md:grid-rows-1':'grid-cols-1'}`}>
           <React.Suspense fallback={<p>Carregando ata…</p>}><DocumentFilePreview url={preview.url} format="pdf" label="Ata da defesa" onLoaded={()=>setPreviewLoaded(true)}/></React.Suspense>
           {editingDocument&&<div className="space-y-4 overflow-auto border-t bg-white p-4 md:border-l md:border-t-0">
+            <label className="block">
+              <span className="font-semibold">Texto antes do parecer</span>
+              <textarea className="portal-input mt-1 w-full" rows={2} maxLength={ATA_NARRATIVE_LIMITS.beforeOpinion} disabled={busy}
+                value={narrativeEdit.beforeOpinion||''} onChange={event=>setNarrativeEdit(current=>({...current,beforeOpinion:event.target.value}))}/>
+            </label>
             <label className="block font-semibold" htmlFor="ata-opinion-edit">Parecer da banca</label>
             <textarea id="ata-opinion-edit" className="portal-input w-full" rows={7} maxLength={10000} disabled={busy} value={opinionEdit} onChange={event=>setOpinionEdit(event.target.value)}/>
+            <label className="block">
+              <span className="font-semibold">Texto após o parecer</span>
+              <textarea className="portal-input mt-1 w-full" rows={2} maxLength={ATA_NARRATIVE_LIMITS.afterOpinion} disabled={busy}
+                value={narrativeEdit.afterOpinion||''} onChange={event=>setNarrativeEdit(current=>({...current,afterOpinion:event.target.value}))}/>
+            </label>
             {preview.closingWordingAvailable&&<label className="block">
-              <span className="font-semibold">Redação do encerramento</span>
-              <select className="portal-input mt-1 w-full" disabled={busy} value={endingEdit||''} onChange={event=>setEndingEdit((event.target.value||undefined) as AtaClosingWording|undefined)}>
-                <option value="">{ATA_CLOSING_WORDING[0].find}</option>
-                {ATA_CLOSING_WORDING.map(option=><option key={option.id} value={option.id}>{option.replace}</option>)}
-              </select>
+              <span className="font-semibold">Frase de encerramento</span>
+              <input className="portal-input mt-1 w-full" maxLength={ATA_NARRATIVE_LIMITS.closingPhrase} disabled={busy}
+                value={narrativeEdit.closingPhrase??ATA_CLOSING_PHRASE} onChange={event=>setNarrativeEdit(current=>({...current,closingPhrase:event.target.value}))}/>
             </label>}
             <section className="rounded-lg border border-slate-300 bg-slate-100 p-3 text-sm" aria-labelledby="ata-protected-heading">
               <h3 className="flex items-center gap-2 font-semibold" id="ata-protected-heading"><LockKeyhole className="h-4 w-4" aria-hidden="true"/>Dados bloqueados na ata</h3>
@@ -332,7 +345,7 @@ export function AdvisorEvaluationPanel({ publicReadOnly = false, process, canEva
             {editingDocument?<button type="button" className="portal-action portal-action-primary" disabled={busy} onClick={()=>void viewAta(true)}>{busy?'Gerando ata…':'Aplicar redação à prévia'}</button>
               :<>
                 <button type="button" className="portal-action" disabled={busy||!previewLoaded} onClick={()=>{
-                  setOpinionEdit(String(answers.PARECER||''));setEndingEdit(closingWording);setEditingDocument(true);
+                  setOpinionEdit(String(answers.PARECER||''));setEditingDocument(true);
                 }}>Corrigir redação</button>
                 <button type="button" className="portal-action portal-action-primary" aria-busy={preparingSignature} disabled={busy||!previewLoaded} onClick={()=>void submit()}>
                   {preparingSignature?'Registrando conceito e ata…':'Salvar e continuar'}

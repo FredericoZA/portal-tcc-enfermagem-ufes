@@ -209,7 +209,7 @@ import { createProfessionalPdf } from './server/documents/simplePdf';
 import { extractAstenSignedPdf } from './server/integrations/asten';
 import { buildProcessArchiveFileName, renamePortalProcessFolder, readExistingGeneratedInvitation, downloadDrivePdf, ensurePortalProcessDriveFolder, syncProcessDataMarkdown, inspectPortalDriveArtifact, preparePublicationSource, withdrawDriveFilePublicAccess, withdrawManyPublicDriveFiles, deleteAuthorizationPdfs, uploadGeneratedPdfToDrive, uploadProcessFormPdf, uploadSignedPdfToDrive, reserveProcessFormPdfId, readProcessFormPdfById, type ProcessFormArchiveType } from './server/integrations/googleDriveArchive';
 import {buildDriveProcessDataMarkdown,buildDriveProcessFileName} from './src/utils/driveProcessLayout';
-import {ataClosingReplacement} from './src/utils/ataEditorialWording';
+import {ATA_CLOSING_PHRASE, ataClosingReplacement, ataOpinionText} from './src/utils/ataEditorialWording';
 import { renderGoogleDriveTemplateToPdf,saveReviewedAta,exportReviewedAta,discardAtaCopy,cleanupExpiredAtaPreviews,AtaDocsChangedError } from './server/integrations/googleDocsRenderer';
 import { dispatchTrackedEmail, workflowEmailCopies } from './server/integrations/trackedGmail';
 import { createCriticalAuditJournal, visibleCriticalAudit } from './server/criticalAuditPolicy';
@@ -1071,7 +1071,7 @@ function escapeHtml(v:string){return v.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'
 function documentPreviewSummary(type:'CONVITE'|'ATA'|'TERMO'|'DECLARACAO',p:ProcessData):string{return `${type} • ${p.protocolo} • ${formatStudentsString(p.aluno1,p.aluno2)} • ${p.titulo}. A aparência final é preservada a partir do modelo ativo no Google Drive do Master.`;}
 function publicPortalBaseUrl():string{const explicit=String(process.env.PORTAL_PUBLIC_URL||process.env.APP_URL||'').trim();if(explicit)return explicit.replace(/\/$/,'');const vercel=String(process.env.VERCEL_PROJECT_PRODUCTION_URL||'').trim();return vercel?`https://${vercel.replace(/^https?:\/\//,'').replace(/\/$/,'')}`:'';}
 function buildDocumentVerificationCode(p:ProcessData,type:'ATA'|'TERMO'|'DECLARACAO',documentVersion=1):string{const secret=String(process.env.PORTAL_VERIFICATION_SECRET||process.env.PORTAL_SESSION_SECRET||(productionRuntime?'':'portal-tcc-development-verification-secret')).trim();return documentVerificationCode({secret,installationId:resolveInstallationProfile(currentSettings).installationId,processId:p.id,documentType:type,dataRevision:p.dataRevision,documentVersion});}
-function evaluationPreviewBinding(p:ProcessData,actor:string,evaluation:ReturnType<typeof acceptEvaluation>,provider:string,operator=actor){return {processId:p.id,dataRevision:p.dataRevision,schemaRevision:currentSettings.integrationStudio?.revision||0,modelFingerprint:ataModelFingerprint(currentSettings.documentModels?.ATA),actor:normalizeEmail(actor),provider,ataSignerPolicy:'BOARD_AUTHORS_PROTECTED_V2',signaturePolicyDigest:captureSignaturePolicySnapshot({...p,avaliacao:{...p.avaliacao,...evaluation}},'ATA',currentSettings).digest,coadvisorPresent:evaluation.coadvisorPresent,result: evaluation.resultadoCode,answers:evaluation.answers,parecer:evaluation.parecer,closingWording:evaluation.closingWording,...(operator!==actor?{operator:normalizeEmail(operator)}:{})};}
+function evaluationPreviewBinding(p:ProcessData,actor:string,evaluation:ReturnType<typeof acceptEvaluation>,provider:string,operator=actor){return {processId:p.id,dataRevision:p.dataRevision,schemaRevision:currentSettings.integrationStudio?.revision||0,modelFingerprint:ataModelFingerprint(currentSettings.documentModels?.ATA),actor:normalizeEmail(actor),provider,ataSignerPolicy:'BOARD_AUTHORS_PROTECTED_V2',signaturePolicyDigest:captureSignaturePolicySnapshot({...p,avaliacao:{...p.avaliacao,...evaluation}},'ATA',currentSettings).digest,coadvisorPresent:evaluation.coadvisorPresent,result: evaluation.resultadoCode,answers:evaluation.answers,parecer:evaluation.parecer,closingWording:evaluation.closingWording,ataNarrative:evaluation.ataNarrative,...(operator!==actor?{operator:normalizeEmail(operator)}:{})};}
 function evaluationPreviewSecret(){return String(process.env.PORTAL_SESSION_SECRET||(productionRuntime?'':'local-evaluation-preview-secret'));}
 async function recordSignatureOperationInAccountView(res:express.Response,email:string,job:SignatureJob,action:string){
   if(!res.locals.accountView)return;
@@ -1096,6 +1096,10 @@ function buildOfficialTemplateReplacements(p:ProcessData,verificationCode?:strin
     replacements['data da defesa (por extenso)']=formatDateWithWeekday(closing.iso);
   }
   Object.assign(replacements,documentVariables(p));
+  if (documentType === 'ATA' && (p.avaliacao.ataNarrative?.beforeOpinion || p.avaliacao.ataNarrative?.afterOpinion)) {
+    const narrative = ataOpinionText(p.avaliacao.parecer || '', p.avaliacao.ataNarrative);
+    for (const key of ['CAMPO_11', 'AVALIACAO_PARECER', 'PARECER', 'parecer']) replacements[key] = narrative;
+  }
   replacements['nome completo aluno (1)']=replacements.AUTORIA_PRIMEIRO_NOME;replacements['nome completo aluno (2)']=replacements.AUTORIA_SEGUNDO_NOME;
   for(const [key,person] of [['CAMPO_03',p.orientador],['ORIENTADOR_NOME',p.orientador],['NOME_ORIENTADOR',p.orientador],['orientador (1)',p.orientador],['CAMPO_COORIENTADOR',p.coorientador],['COORIENTADOR_NOME',p.coorientador],['coorientador',p.coorientador],['examinador (2)',p.banca.find(m=>m.funcao==='EXAMINER_2')||p.banca[0]],['examinador (3)',p.banca.find(m=>m.funcao==='EXAMINER_3')||p.banca[1]]] as const)replacements[key]=academicName(person,'abbreviated');
   return replacements;
@@ -1107,9 +1111,9 @@ async function renderOfficialTemplatePdf(p:ProcessData,type:'CONVITE'|'ATA'|'TER
   const published=currentSettings.documentModels?.[type];if(!published?.driveFileId)throw new DocumentModelError('DOCUMENT_MODEL_REQUIRED');
   const model=modelForRendering(published,p.id,previewSource);
   if(p.id!=='model-preview'&&localDocumentModelsEnabled()){
-    const closing=ataClosingReplacement(p.avaliacao.closingWording)?.replace||'lavrada a presente ata';
+    const closing=p.avaliacao.ataNarrative?.closingPhrase||ataClosingReplacement(p.avaliacao.closingWording)?.replace||ATA_CLOSING_PHRASE;
     const summary=type==='ATA'
-      ?[documentPreviewSummary(type,p),`Conceito: ${p.avaliacao.resultadoLabel||''}`,p.avaliacao.parecer,`Foi ${closing}.`].filter(Boolean).join('\n')
+      ?[documentPreviewSummary(type,p),`Defesa em ${formatDateExtensoWithWeekday(p.defesa.startAt)} às ${formatTime24h(p.defesa.startAt)} em ${p.defesa.local}.`,`Conceito: ${p.avaliacao.resultadoLabel||''}`,ataOpinionText(p.avaliacao.parecer||'',p.avaliacao.ataNarrative),`Foi ${closing}.`].filter(Boolean).join('\n')
       :documentPreviewSummary(type,p);
     const body=adaptDocumentLanguage(p.avaliacao?.documentText||summary,p,type);
     onDocumentText?.(body);
@@ -1120,8 +1124,9 @@ async function renderOfficialTemplatePdf(p:ProcessData,type:'CONVITE'|'ATA'|'TER
   await verifyMasterDocumentModelFingerprint({accessToken,fileId:model.driveFileId,contentSha256:model.contentSha256,driveRevisionId:model.driveRevisionId,driveModifiedTime:model.driveModifiedTime});
   const artifactId=String(studioOverride?.docTemplates.find(item=>String(item.type).toUpperCase()===type)?.id||`tmpl-${type.toLowerCase()}`);
   const crest=institutionalDocumentLogo(studioOverride);
-  const closingReplacement=type==='ATA'?ataClosingReplacement(p.avaliacao?.closingWording):undefined;
-  const rendered=await renderGoogleDriveTemplateToPdf({retainAtaPreview:Boolean(onAtaPreview),institutionalCrestUrl:crest&&publicPortalBaseUrl()?new URL(crest,publicPortalBaseUrl()).href:undefined,presentation:{process:p,documentType:type,...(type!=='CONVITE'&&(signatureSignersOverride||studioOverride?.docTemplates.some(item=>resolveSignatureTemplateType(item)===type&&item.signatureRecipientRoles!==undefined))?{signatureSigners:signatureSignersOverride||registeredSignatureSigners(p,type,{...currentSettings,integrationStudio:studioOverride})}:{})},accessToken,templateUrlOrId:model.driveFileId,documentText:type==='ATA'?(extraVariables?.ATA_TEXTO_INTEGRAL!==undefined?String(extraVariables.ATA_TEXTO_INTEGRAL):p.avaliacao?.documentText):undefined,legacyDefenseLocations:{selected:p.defesa.local,alternatives:[...operationalConfig(studioOverride).reservation.locations,resolveInstallationProfile(currentSettings).defaultDefenseLocation]},replacements:presentVariables(buildOfficialTemplateReplacements(p,verificationCode,extraVariables,type),artifactId,studioOverride),boldMarkers:(operationalConfig(studioOverride).presentations[artifactId]||[]).filter(rule=>rule.bold).map(rule=>rule.marker),temporaryParentId:await ensurePortalRenderFolder(accessToken,currentSettings.driveRootFolderId||''),outputName,...(type==='CONVITE'?{literalReplacements:invitationTemplateCorrections(p),invitationLayout:true}:closingReplacement?{literalReplacements:[closingReplacement]}:{})});
+  const ataClosingPhrase=type==='ATA'?p.avaliacao.ataNarrative?.closingPhrase:undefined;
+  const closingReplacement=type==='ATA'&&!ataClosingPhrase?ataClosingReplacement(p.avaliacao?.closingWording):undefined;
+  const rendered=await renderGoogleDriveTemplateToPdf({retainAtaPreview:Boolean(onAtaPreview),ataClosingPhrase,institutionalCrestUrl:crest&&publicPortalBaseUrl()?new URL(crest,publicPortalBaseUrl()).href:undefined,presentation:{process:p,documentType:type,...(type!=='CONVITE'&&(signatureSignersOverride||studioOverride?.docTemplates.some(item=>resolveSignatureTemplateType(item)===type&&item.signatureRecipientRoles!==undefined))?{signatureSigners:signatureSignersOverride||registeredSignatureSigners(p,type,{...currentSettings,integrationStudio:studioOverride})}:{})},accessToken,templateUrlOrId:model.driveFileId,documentText:type==='ATA'?(extraVariables?.ATA_TEXTO_INTEGRAL!==undefined?String(extraVariables.ATA_TEXTO_INTEGRAL):p.avaliacao?.documentText):undefined,legacyDefenseLocations:{selected:p.defesa.local,alternatives:[...operationalConfig(studioOverride).reservation.locations,resolveInstallationProfile(currentSettings).defaultDefenseLocation]},replacements:presentVariables(buildOfficialTemplateReplacements(p,verificationCode,extraVariables,type),artifactId,studioOverride),boldMarkers:(operationalConfig(studioOverride).presentations[artifactId]||[]).filter(rule=>rule.bold).map(rule=>rule.marker),temporaryParentId:await ensurePortalRenderFolder(accessToken,currentSettings.driveRootFolderId||''),outputName,...(type==='CONVITE'?{literalReplacements:invitationTemplateCorrections(p),invitationLayout:true}:closingReplacement?{literalReplacements:[closingReplacement]}:{})});
   try{
     await verifyMasterDocumentModelFingerprint({accessToken,fileId:model.driveFileId,contentSha256:model.contentSha256,driveRevisionId:model.driveRevisionId,driveModifiedTime:model.driveModifiedTime});
   }catch(error){
@@ -5660,6 +5665,7 @@ export async function createPortalApp() {
         input.previewToken,input.dataConfirmed,input.expectedDataRevision,input.expectedSchemaRevision,input.signatureProvider,
         input.expectedModelFingerprint,input.resultadoCode,input.parecer,input.answers,input.documentText,input.correctedDocumentText,
         ...(input.recordCorrections===undefined?[]:[input.recordCorrections]),
+        ...(input.ataNarrative===undefined?[]:[input.ataNarrative]),
       ])).digest('hex'):undefined;
     if(proc.avaliacao.status==='CONCLUIDO'&&submissionSha256&&proc.avaliacao.submissionSha256===submissionSha256
       &&normalizeEmail(proc.avaliacao.submittedBy||'')===normalizeEmail(operator.email)){

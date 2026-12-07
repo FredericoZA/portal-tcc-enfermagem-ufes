@@ -172,6 +172,7 @@ export interface EvaluationInfo {
   coadvisorPresent?: boolean;
   submissionSha256?: string;
   closingWording?:import('../utils/ataEditorialWording').AtaClosingWording;
+  ataNarrative?:import('../utils/ataEditorialWording').AtaNarrative;
   reviewedAta?: {fileId:string;version:number;verificationCode:string;signaturePolicySnapshot?:import('./signatures').SignaturePolicySnapshot};
   documentText?: string;
   documentRevision?: number;

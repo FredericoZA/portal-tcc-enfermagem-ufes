@@ -3,7 +3,7 @@ import {waitForAuditLogRetry} from '../utils/auditLogPageState';
 import { ProcessData, ProcessDocument, GlobalSettings, AuditLog, DocumentCorrectionRequest, GoogleCalendarSyncedEvent, SignatureJob, AstenIntegrationStatus } from '../types';
 import type { IntegrationStudioSettings } from '../types/integrationStudio';
 import type {ProcessDataReviewInput} from '../types/processDataReview';
-import type {AtaClosingWording} from '../utils/ataEditorialWording';
+import type {AtaClosingWording, AtaNarrative} from '../utils/ataEditorialWording';
 import type { WorkflowSimulationResult, WorkflowSimulationScenario, WorkflowTraceEntry } from '../types/automation';
 import type { FeedbackEntry, FeedbackPage } from '../types/feedback';
 import type {AstenDocumentFoldersStatus,AstenDocumentFolderType} from '../types/signatures';
@@ -425,6 +425,7 @@ export const apiClient = {
     dataConfirmed:true; expectedDataRevision:number; expectedSchemaRevision:number;
     signatureProvider:'ASTEN'|'GOV_BR'; previewToken:string;
     closingWording?:AtaClosingWording;
+    ataNarrative?:AtaNarrative;
   }) => fetchApi<WorkflowProcessResponse & {documents?:ProcessDocument[]}>(`/api/processes/${encodeURIComponent(id)}/evaluation`,{
     method:'POST',timeoutMs:LONG_REQUEST_TIMEOUT_MS,body:JSON.stringify(data),
   }),

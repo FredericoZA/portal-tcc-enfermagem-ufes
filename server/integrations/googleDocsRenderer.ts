@@ -2,7 +2,7 @@ import {institutionalClosingRequests,institutionalClosingStyleRequests,assertInv
 import {institutionalLogoRequests,institutionalHeadingRequests} from './institutionalLogo';
 import {ataPageLayoutRequests,numberAtaLines} from '../documents/ataLayout';
 import {ataSignatureColumnRequests,assertAtaSignatureColumnReadback,assertAtaSignatureTabs,ataSignatureTextBlock} from './ataSignatureColumns';
-import {ATA_CLOSING_WORDING} from '../../src/utils/ataEditorialWording';
+import {ATA_CLOSING_PHRASE, ataClosingPhraseIndex} from '../../src/utils/ataEditorialWording';
 import {prepareAtaDocxTabs} from './ataDocxTabs';
 import {documentMainBody,bodyEditRequests} from './googleDocsBody';
 import {ataClosingContinuationRequests,presentationEditRequests,individualAuthorSignatureRequests,individualAuthorSignatureStyleRequests,optionalAuthorBlockRequests,authorizationSignatureLayoutRequests,declarationDateLayoutRequests,ataStudentSignatureLayoutRequests,authorizationOptionsLayoutRequests,ataCoadvisorBlockRequests,coadvisorIdentificationRequests} from './documentPresentation';
@@ -52,6 +52,7 @@ export interface GoogleTemplateRenderInput {
   reservationReceiptLayout?: boolean;
   boldMarkers?: string[];
   documentText?: string;
+  ataClosingPhrase?: string;
   retainAtaPreview?: boolean;
   legacyDefenseLocations?: {selected:string;alternatives:string[]};
   temporaryParentId?: string;
@@ -330,6 +331,7 @@ export async function renderGoogleDriveTemplateToPdf(input: GoogleTemplateRender
   let result: GoogleTemplateRenderResult | undefined;
   let primaryError: unknown;
   let cleanupError: unknown;
+  let closingWordingAvailable = false;
 
   try {
     temporaryFileId = source.mimeType === GOOGLE_DOC_MIME
@@ -351,7 +353,6 @@ export async function renderGoogleDriveTemplateToPdf(input: GoogleTemplateRender
     // The logo batch advances the revision; read it back before writing text.
     if(logoRequests.length){const fresh=await googleRequest(fetchImpl,input.accessToken,`${DOCS_API}/documents/${encodeURIComponent(temporaryFileId)}?includeTabsContent=true`,{},'Falha ao conferir o brasão institucional');Object.assign(readback,await fresh.json());}
     if (String(readback.documentId || '') !== temporaryFileId) throw new Error('O Google Docs devolveu um documento diferente da cópia temporária.');
-    const closingWordingAvailable=input.retainAtaPreview&&Boolean(documentMainBody(readback)?.text.includes(ATA_CLOSING_WORDING[0].find));
     const tabIds = collectTabIds(readback.tabs);
     const invitationLiteralRequests=(input.literalReplacements||[]).filter(item=>item.find).map(item=>({replaceAllText:{containsText:{text:item.find,matchCase:true},replaceText:item.replace,...(tabIds.length?{tabsCriteria:{tabIds}}:{})}}));
     const literalRequests=[...buildLegacyLocationRequests(input.legacyDefenseLocations,tabIds),...invitationLiteralRequests];
@@ -450,8 +451,17 @@ export async function renderGoogleDriveTemplateToPdf(input: GoogleTemplateRender
     }
     if(input.presentation?.documentType==='ATA')assertAtaSignatureTabs(mergedDocument);
     if(configuredAtaSignatureRows)assertAtaSignatureColumnReadback(mergedDocument,configuredAtaSignatureRows);
-    if(input.presentation?.documentType==='ATA'&&(input.retainAtaPreview||input.documentText!==undefined)){
+    if(input.presentation?.documentType==='ATA'&&(input.retainAtaPreview||input.documentText!==undefined||input.ataClosingPhrase!==undefined)){
       mergedDocument=await readNativeDocument(fetchImpl,input.accessToken,temporaryFileId);
+      const officialBody = documentMainBody(mergedDocument)?.text || '';
+      const closingIndex = ataClosingPhraseIndex(officialBody);
+      closingWordingAvailable = closingIndex >= 0;
+      if (input.ataClosingPhrase !== undefined) {
+        if (!closingWordingAvailable) throw new Error('O modelo atual não oferece esse trecho de encerramento. Volte à prévia atualizada.');
+        const edited = officialBody.slice(0, closingIndex) + input.ataClosingPhrase
+          + officialBody.slice(closingIndex + ATA_CLOSING_PHRASE.length);
+        mergedDocument = await editNativeAta(fetchImpl, input.accessToken, temporaryFileId, mergedDocument, edited);
+      }
       if(input.documentText!==undefined){
         // The document model is already populated with the current signers.
         // An edited narrative may still come from an earlier preview.

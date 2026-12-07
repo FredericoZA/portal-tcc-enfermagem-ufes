@@ -164,24 +164,35 @@ test('HTTP: orientador confere e registra avaliação; aluno é recusado; aparê
     const reviewedData=await request(`/api/processes/${p.id}/data-review`,p.orientador.email,{
       expectedDataRevision:beforeRecord.dataRevision,confirmed:true,titulo:recordCorrections.titulo,
       orientador:{...p.orientador,nome:recordCorrections.orientador},
+      defesa:{date:'2020-11-06',time:'13:15',locationChoice:p.defesa.local},
     });
     assert.equal(reviewedData.status,200,JSON.stringify(reviewedData.body));
+    assert.equal(reviewedData.body.defesa.localStatus,'CONFIRMADO');
+    assert.equal(reviewedData.body.defesa.invitationSentAt,p.defesa.invitationSentAt);
     assert.equal((await request(route,p.orientador.email,{...body,previewToken:preview.body.previewToken})).body.code,'STALE_DATA_REVIEW');
-    const updatedBody={...body,expectedDataRevision:reviewedData.body.dataRevision,parecer:'Parecer revisado após a conferência.',closingWording:'esta-ata'};
+    const updatedBody={...body,expectedDataRevision:reviewedData.body.dataRevision,parecer:'Parecer revisado após a conferência.',
+      ataNarrative:{beforeOpinion:'A banca iniciou a deliberação.',afterOpinion:'As recomendações foram registradas.',closingPhrase:'redigida esta ata'}};
     const corrected=await request(route+'/preview',p.orientador.email,updatedBody);
     assert.equal(corrected.status,200,JSON.stringify(corrected.body));
     assert.match(corrected.body.documentText,/Título corrigido na revisão do cadastro/);
-    assert.match(corrected.body.documentText,/lavrada esta ata/);
-    assert.equal((await request(route,p.orientador.email,{...updatedBody,closingWording:'redigida',previewToken:corrected.body.previewToken})).body.code,'ATA_PREVIEW_REQUIRED');
+    assert.match(corrected.body.documentText,/13:15/);
+    assert.match(corrected.body.documentText,/A banca iniciou a deliberação\.\nParecer revisado após a conferência\.\nAs recomendações foram registradas\./);
+    assert.match(corrected.body.documentText,/redigida esta ata/);
+    const previewWithText=(ataNarrative:unknown)=>request(route+'/preview',p.orientador.email,{...updatedBody,ataNarrative});
+    assert.equal((await previewWithText({defesa:{local:'Sala não cadastrada'}})).body.code,'INVALID_ATA_WORDING');
+    assert.equal((await previewWithText({afterOpinion:'O resultado foi reprovado. Conceito: Reprovado.'})).body.code,'INVALID_ATA_WORDING');
+    assert.equal((await previewWithText({beforeOpinion:'{{DEFESA_HORA}}'})).body.code,'INVALID_ATA_WORDING');
+    assert.equal((await request(route,p.orientador.email,{...updatedBody,ataNarrative:{afterOpinion:'Trecho alterado depois da conferência.'},previewToken:corrected.body.previewToken})).body.code,'ATA_PREVIEW_REQUIRED');
     const submission={...updatedBody,previewToken:corrected.body.previewToken};
     const saved = await request(route,p.orientador.email,submission);
     assert.equal(saved.status,200);
     assert.equal(saved.body.avaliacao.parecer,updatedBody.parecer);
+    assert.deepEqual(saved.body.avaliacao.ataNarrative,updatedBody.ataNarrative);
     assert.equal(saved.body.titulo,recordCorrections.titulo);
     assert.equal(saved.body.orientador.nome,recordCorrections.orientador);
     assert.ok(saved.body.banca.every((person:any)=>person.funcao!=='ORIENTADOR'));
     assert.equal((await request(route,p.orientador.email,submission)).body.dataRevision,saved.body.dataRevision);
-    assert.equal(saved.body.defesa.startAt,p.defesa.startAt);
+    assert.equal(saved.body.defesa.startAt,'2020-11-06T16:15:00.000Z');
     assert.ok(Date.parse(saved.body.avaliacao.submittedAt)>Date.parse(p.defesa.startAt));
     assert.equal(saved.body.avaliacao.notaFinal, undefined);
     assert.equal(saved.body.avaliacao.resultadoLabel,'Aprovado');

@@ -1,6 +1,6 @@
 import type { GlobalSettings, ProcessData } from '../../src/types';
-import { acceptEvaluationAnswers, evaluationReviewRows, EVALUATION_OUTCOMES } from '../../src/utils/evaluationForm';
-import {ataClosingReplacement} from '../../src/utils/ataEditorialWording';
+import { acceptEvaluationAnswers, evaluationReviewRows, EVALUATION_OUTCOMES, validateAtaOutcome } from '../../src/utils/evaluationForm';
+import {acceptAtaNarrative, ataClosingReplacement, type AtaNarrative} from '../../src/utils/ataEditorialWording';
 
 export const ATA_PROTECTED_FIELDS_MESSAGE = 'A ata usa os nomes, o título, a data, o horário, o local e os signatários cadastrados. Corrija esses dados em “Verificar dados do processo”. Para mudar o resultado, volte a “Conceito da defesa”.';
 
@@ -28,10 +28,18 @@ export function acceptEvaluation(process: ProcessData, input: any, settings: Glo
   if (!process.coorientador) delete values.answers.COORIENTADOR_PRESENTE;
   const closingWording=ataClosingReplacement(input.closingWording)?.id;
   if(input.closingWording!==undefined&&!closingWording)throw new EvaluationError('Selecione uma redação válida para o encerramento da ata.',400,'INVALID_ATA_WORDING');
+  let ataNarrative: AtaNarrative | undefined;
+  try {
+    ataNarrative = acceptAtaNarrative(input.ataNarrative);
+    validateAtaOutcome(Object.values(ataNarrative || {}).join('\n'), {code:values.resultadoCode, label:values.resultadoLabel}, 'A redação da ata');
+  } catch (error) {
+    throw new EvaluationError(error instanceof Error ? error.message : 'Confira a redação da ata.', 400, 'INVALID_ATA_WORDING');
+  }
   return {
     ...values,
     coadvisorPresent:Boolean(process.coorientador && attendance==='Sim'),
     closingWording,
+    ataNarrative,
     dataReview: {
       sourceDataRevision: process.dataRevision,
       formRevision: settings.integrationStudio?.revision || 0,
