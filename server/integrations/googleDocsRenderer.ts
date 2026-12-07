@@ -1,7 +1,7 @@
 import {institutionalClosingRequests,institutionalClosingStyleRequests,assertInvitationIdentification} from './institutionalClosing';
 import {institutionalLogoRequests,institutionalHeadingRequests} from './institutionalLogo';
 import {ataPageLayoutRequests,numberAtaLines} from '../documents/ataLayout';
-import {ataSignatureColumnRequests,assertAtaSignatureColumnReadback,assertAtaSignatureTabs} from './ataSignatureColumns';
+import {ataSignatureColumnRequests,assertAtaSignatureColumnReadback,assertAtaSignatureTabs,ataSignatureTextBlock} from './ataSignatureColumns';
 import {prepareAtaDocxTabs} from './ataDocxTabs';
 import {documentMainBody,bodyEditRequests} from './googleDocsBody';
 import {ataClosingContinuationRequests,presentationEditRequests,individualAuthorSignatureRequests,individualAuthorSignatureStyleRequests,optionalAuthorBlockRequests,authorizationSignatureLayoutRequests,declarationDateLayoutRequests,ataStudentSignatureLayoutRequests,authorizationOptionsLayoutRequests,ataCoadvisorBlockRequests,coadvisorIdentificationRequests} from './documentPresentation';
@@ -446,7 +446,16 @@ export async function renderGoogleDriveTemplateToPdf(input: GoogleTemplateRender
     }
     if(input.presentation?.documentType==='ATA'&&(input.retainAtaPreview||input.documentText!==undefined)){
       mergedDocument=await readNativeDocument(fetchImpl,input.accessToken,temporaryFileId);
-      if(input.documentText!==undefined)mergedDocument=await editNativeAta(fetchImpl,input.accessToken,temporaryFileId,mergedDocument,input.documentText);
+      if(input.documentText!==undefined){
+        // The document model is already populated with the current signers.
+        // An edited narrative may still come from an earlier preview.
+        const draft=ataSignatureTextBlock(input.documentText);
+        const rows=assertAtaSignatureTabs(mergedDocument);
+        const text=draft&&rows.length
+          ? [...draft.lines.slice(0,draft.start),...rows,...draft.lines.slice(draft.end)].join('\n')
+          : input.documentText;
+        mergedDocument=await editNativeAta(fetchImpl,input.accessToken,temporaryFileId,mergedDocument,text);
+      }
       documentText=documentMainBody(mergedDocument)?.text;
     }
     if(input.presentation?.documentType==='ATA')assertAtaSignatureTabs(mergedDocument);
@@ -502,6 +511,11 @@ async function readNativeDocument(fetchImpl:FetchLike,accessToken:string,fileId:
 }
 
 async function editNativeAta(fetchImpl:FetchLike,accessToken:string,fileId:string,document:GoogleDocumentReadback,text:string){
+  const rows=assertAtaSignatureTabs(document);
+  const editedRows=ataSignatureTextBlock(text)?.rows||[];
+  if(rows.length!==editedRows.length||rows.some((row,index)=>row!==editedRows[index])){
+    throw new Error('Corrija nomes e título nos campos da ata e atualize a prévia. Os blocos de assinatura são preenchidos pelo Portal.');
+  }
   const requests=bodyEditRequests(document,text);
   if(!requests.length)return document;
   if(!document.revisionId)throw new Error('O Google Docs não confirmou a revisão editável da ata.');
@@ -511,7 +525,7 @@ async function editNativeAta(fetchImpl:FetchLike,accessToken:string,fileId:strin
   },'Falha ao salvar as correções na ata');
   const saved=await readNativeDocument(fetchImpl,accessToken,fileId);
   if(documentMainBody(saved)?.text!==text.trimEnd())throw new Error('O Google Docs não confirmou o texto revisado da ata.');
-  assertAtaSignatureTabs(saved);
+  if(rows.length)assertAtaSignatureColumnReadback(saved,rows);
   return saved;
 }
 

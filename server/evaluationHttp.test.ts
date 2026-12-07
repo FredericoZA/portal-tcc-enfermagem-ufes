@@ -158,8 +158,23 @@ test('HTTP: orientador confere e registra avaliação; aluno é recusado; aparê
     const earlyPreview=await request(`/api/processes/${local.id}/evaluation/preview`,p.orientador.email,body);
     assert.equal(earlyPreview.status,409,JSON.stringify(earlyPreview.body));
     assert.equal(earlyPreview.body.code,'CONCEPT_STAGE_NOT_RELEASED');
-    const saved = await request(route, p.orientador.email, {...body,previewToken:preview.body.previewToken});
+    const recordCorrections={EXAMINER_2:'Alexandre Nome Corrigido',titulo:'Título corrigido na revisão da ata'};
+    const beforeRecord=await request(`/api/processes/${p.id}`);
+    assert.equal((await request(route,p.orientador.email,{...body,recordCorrections,previewToken:preview.body.previewToken})).body.code,'ATA_PREVIEW_REQUIRED');
+    assert.equal((await request(route+'/preview',p.orientador.email,{...body,recordCorrections:{email:'wrong@example.invalid'}})).status,400);
+    const corrected=await request(route+'/preview',p.orientador.email,{...body,recordCorrections});
+    assert.equal(corrected.status,200,JSON.stringify(corrected.body));
+    assert.match(corrected.body.documentText,/Título corrigido na revisão da ata/);
+    assert.equal((await request(`/api/processes/${p.id}`)).body.titulo,beforeRecord.body.titulo);
+    const submission={...body,recordCorrections,previewToken:corrected.body.previewToken};
+    const saved = await request(route, p.orientador.email, submission);
     assert.equal(saved.status, 200); // Registration no longer contacts a signature provider.
+    assert.equal(saved.body.titulo,recordCorrections.titulo);
+    const correctedExaminer=saved.body.banca.find((person:any)=>person.funcao==='EXAMINER_2');
+    assert.equal(correctedExaminer.nome,recordCorrections.EXAMINER_2);
+    assert.equal(correctedExaminer.email,p.banca.find(person=>person.funcao==='EXAMINER_2')!.email);
+    assert.equal(saved.body.registrationAnswers.EXAMINADOR_2_NOME,recordCorrections.EXAMINER_2);
+    assert.equal((await request(route,p.orientador.email,submission)).body.dataRevision,saved.body.dataRevision);
     assert.equal(saved.body.defesa.startAt,p.defesa.startAt);
     assert.ok(Date.parse(saved.body.avaliacao.submittedAt)>Date.parse(p.defesa.startAt));
     assert.equal(saved.body.avaliacao.notaFinal, undefined);
@@ -183,6 +198,8 @@ test('HTTP: orientador confere e registra avaliação; aluno é recusado; aparê
     assert.equal(disk.settings.portalAppearance, undefined);
     assert.equal(disk.processes[0].avaliacao.notaFinal, undefined);
     assert.equal(disk.processes[0].avaliacao.resultadoLabel,'Aprovado');
+    assert.equal(disk.processes[0].titulo,recordCorrections.titulo);
+    assert.ok(disk.auditLogs.some((entry:any)=>entry.processId===p.id&&entry.action==='REVISAO_DADOS_PARA_ATA'));
     assert.equal(pending.body.avaliacao.resultadoLabel,'Aprovado');
     assert.deepEqual(disk.signatureJobs,JSON.parse(JSON.stringify(originalJobs)),'Registering evaluation must preserve the historical jobs and not create an Asten or Gov.br job.');
     assert.equal(disk.processes[0].astenSignatureIntent,undefined,'a opção Gov.br não enfileira Asten');

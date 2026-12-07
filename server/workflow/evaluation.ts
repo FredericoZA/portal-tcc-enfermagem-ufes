@@ -1,8 +1,48 @@
 import type { GlobalSettings, ProcessData } from '../../src/types';
 import { acceptEvaluationAnswers, evaluationReviewRows, EVALUATION_OUTCOMES } from '../../src/utils/evaluationForm';
+import {ataRecordFields, type AtaRecordCorrections} from '../../src/utils/ataRecordFields';
+import {normalizePersonName} from '../../src/utils/personNameCase';
+import {hasUppercaseTitlePassage, normalizeReviewedTccTitle, UPPERCASE_TCC_TITLE_MESSAGE} from '../../src/utils/reviewedTccTitle';
+import {mergeProcessReviewAnswers} from './processDataReview';
 
 export class EvaluationError extends Error {
   constructor(message: string, public status: number, public code: string) { super(message); }
+}
+
+export function reviseAtaRecord(process:ProcessData, input:unknown, settings:GlobalSettings):{process:ProcessData;changes:AtaRecordCorrections}{
+  const changes:AtaRecordCorrections={};
+  if(input===undefined)return {process,changes};
+  const invalid=()=>new EvaluationError('Confira o título e os nomes dos participantes cadastrados.',400,'INVALID_ATA_RECORD_CORRECTIONS');
+  if(!input||typeof input!=='object'||Array.isArray(input))throw invalid();
+  const values=ataRecordFields(process);
+  const patch=input as Record<string,unknown>;
+  if(Object.keys(patch).some(key=>!Object.hasOwn(values,key)))throw invalid();
+  for(const key of Object.keys(values) as Array<keyof AtaRecordCorrections>){
+    if(!Object.hasOwn(patch,key))continue;
+    const value=patch[key];
+    if(values[key]===undefined||typeof value!=='string'||!value.trim()||value.length>(key==='titulo'?10000:300)||/[\u0000-\u001f\u007f]/.test(value))throw invalid();
+    const normalized=key==='titulo'?normalizeReviewedTccTitle(value):normalizePersonName(value);
+    if(!normalized)throw invalid();
+    if(normalized===values[key])continue;
+    if(key==='titulo'&&hasUppercaseTitlePassage(normalized))throw new EvaluationError(UPPERCASE_TCC_TITLE_MESSAGE,400,'TCC_TITLE_UPPERCASE');
+    changes[key]=normalized;
+  }
+  if(!Object.keys(changes).length)return {process,changes};
+  const corrected={...process};
+  if(changes.titulo)corrected.titulo=changes.titulo;
+  for(const key of ['aluno1','aluno2','orientador','coorientador'] as const){
+    const person=process[key];
+    const name=changes[key];
+    if(person&&name)Object.assign(corrected,{[key]:{...person,nome:name}});
+  }
+  if(changes.EXAMINER_2||changes.EXAMINER_3){
+    corrected.banca=process.banca.map(person=>{
+      const name=person.funcao==='EXAMINER_2'||person.funcao==='EXAMINER_3'?changes[person.funcao]:undefined;
+      return name?{...person,nome:name}:person;
+    });
+  }
+  corrected.registrationAnswers=mergeProcessReviewAnswers(corrected,undefined,settings.integrationStudio);
+  return {process:corrected,changes};
 }
 export function acceptEvaluation(process: ProcessData, input: any, settings: GlobalSettings, actorEmail: string, now = new Date()) {
   if (input?.dataConfirmed !== true) throw new EvaluationError('Confira os dados do aluno e marque a confirmação antes de registrar o conceito e o parecer.', 400, 'DATA_REVIEW_REQUIRED');

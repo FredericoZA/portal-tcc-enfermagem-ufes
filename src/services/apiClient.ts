@@ -3,6 +3,7 @@ import {waitForAuditLogRetry} from '../utils/auditLogPageState';
 import { ProcessData, ProcessDocument, GlobalSettings, AuditLog, DocumentCorrectionRequest, GoogleCalendarSyncedEvent, SignatureJob, AstenIntegrationStatus } from '../types';
 import type { IntegrationStudioSettings } from '../types/integrationStudio';
 import type {ProcessDataReviewInput} from '../types/processDataReview';
+import type {AtaRecordCorrections} from '../utils/ataRecordFields';
 import type { WorkflowSimulationResult, WorkflowSimulationScenario, WorkflowTraceEntry } from '../types/automation';
 import type { FeedbackEntry, FeedbackPage } from '../types/feedback';
 import type {AstenDocumentFoldersStatus,AstenDocumentFolderType} from '../types/signatures';
@@ -416,7 +417,7 @@ export const apiClient = {
     resultadoCode:string; parecer:string; answers?:Record<string,string|number|boolean>;
     dataConfirmed:true; expectedDataRevision:number; expectedSchemaRevision:number;
     signatureProvider:'ASTEN'|'GOV_BR'; previewToken:string;
-    documentText?:string; expectedModelFingerprint?:string; correctedDocumentText?:string;
+    documentText?:string; expectedModelFingerprint?:string; correctedDocumentText?:string; recordCorrections?:AtaRecordCorrections;
   }) => fetchApi<WorkflowProcessResponse & {documents?:ProcessDocument[]}>(`/api/processes/${encodeURIComponent(id)}/evaluation`,{
     method:'POST',timeoutMs:LONG_REQUEST_TIMEOUT_MS,body:JSON.stringify(data),
   }),
