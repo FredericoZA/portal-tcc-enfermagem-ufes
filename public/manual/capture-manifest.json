@@ -100,11 +100,12 @@
     {
       "id": "ata-previa",
       "file": "/manual/ata-previa.jpg",
-      "scenario": "Prévia do fluxo do orientador com Corrigir ata, sem registrar conceito nem enviar assinatura.",
-      "sha256": "eee40ba792242e822529ffd61f4a15527abb355e10344bbf036a6001c93d46b2",
+      "scenario": "Ações da prévia da ata com dados fictícios. A captura mostra os atalhos de correção e a ação de registro.",
+      "sha256": "2a46bbb06e7da1b59f9c8ca2f822f9ae8d70453f81f7f7175563021d7a086edf",
       "width": 1024,
-      "height": 104,
-      "capturedAt": "2026-11-07T02:40:12.015951+00:00"
+      "height": 63,
+      "capturedAt": "2026-12-07T22:55:46.048352+00:00",
+      "source": "Interface local compilada, com dados e integrações de teste."
     },
     {
       "id": "documentos",
