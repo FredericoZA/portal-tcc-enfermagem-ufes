@@ -5609,7 +5609,9 @@ export async function createPortalApp() {
   });
 
   const evaluationSaveInFlight=new Set<string>();
-  app.post('/api/processes/:id/evaluation/preview',requireAuthenticated,async(req,res)=>{
+  app.post('/api/processes/:id/evaluation/preview',requireAuthenticated,rateLimit({
+    windowMs:60_000,limit:60,keyGenerator:req=>getPortalIdentity(req)!.email,standardHeaders:'draft-8',legacyHeaders:false,
+  }),async(req,res)=>{
     const actor=getPortalIdentity(req)!.email;
     const p=processesStore.find(item=>item.id===req.params.id);
     if(!p||!canAccessProcess(actor,p.id))return res.status(404).json({error:'Processo não encontrado.'});
@@ -5646,7 +5648,9 @@ export async function createPortalApp() {
   });
 
   // POST /api/processes/:id/evaluation (Orientador submits evaluation)
-  app.post('/api/processes/:id/evaluation', requireAuthenticated, async (req, res) => {
+  app.post('/api/processes/:id/evaluation', requireAuthenticated, rateLimit({
+    windowMs:60_000,limit:60,keyGenerator:req=>getPortalIdentity(req)!.email,standardHeaders:'draft-8',legacyHeaders:false,
+  }), async (req, res) => {
     const actorEmail=getPortalIdentity(req)!.email;
     const procIndex = processesStore.findIndex((p) => p.id === req.params.id);
 
@@ -5686,7 +5690,9 @@ export async function createPortalApp() {
     let binding:ReturnType<typeof evaluationPreviewBinding>;
     try{binding=evaluationPreviewBinding(proc,actorEmail,evaluation,signatureProvider,operator.email);}catch(error){return res.status(409).json({error:error instanceof Error?error.message:'Confira os signatários da ata.',code:'SIGNATURE_POLICY_INVALID'});}
     const reviewed=readEvaluationPreview(input.previewToken,evaluationPreviewSecret(),binding);
-    if(!reviewed||(!reviewed.source?.nativeRevision&&!localDocumentModelsEnabled()))return res.status(409).json({error:'Os dados ou a redação da ata mudaram. Gere a prévia atualizada antes de registrar.',code:'ATA_PREVIEW_REQUIRED'});
+    const localPreview = localDocumentModelsEnabled();
+    const reviewedSource = reviewed?.source;
+    if(!reviewed)return res.status(409).json({error:'Os dados ou a redação da ata mudaram. Gere a prévia atualizada antes de registrar.',code:'ATA_PREVIEW_REQUIRED'});
     const missing=missingDocumentModels(['ATA']);if(missing.length)return res.status(409).json({error:'O Master precisa cadastrar o modelo da ata antes do registro.',code:'DOCUMENT_MODEL_REQUIRED',missingModels:missing});
     if(evaluationSaveInFlight.has(proc.id))return res.status(409).json({error:'A ata já está sendo salva. Aguarde a confirmação.'});
     evaluationSaveInFlight.add(proc.id);
@@ -5712,7 +5718,8 @@ export async function createPortalApp() {
         updatedAt: nowISO
       };
 
-      if(reviewed.source?.nativeRevision){
+      if(!localPreview){
+        if(!reviewedSource?.nativeRevision)return res.status(409).json({error:'Gere uma prévia atualizada antes de registrar a ata.',code:'ATA_PREVIEW_REQUIRED'});
         let accessToken:string|undefined;
         let savedFileId:string|undefined;
         try{
@@ -5723,18 +5730,18 @@ export async function createPortalApp() {
           await verifyPrivateDriveFolder(accessToken,folder.folderId);
           const fileName=buildPortalDriveFileName({
             protocol:updated.protocolo,title:updated.titulo,studentNames:orderedAuthors(updated).map(author=>author.nome),
-            documentType:'ATA',version:reviewed.source.version,lifecycle:'GERADO',
+            documentType:'ATA',version:reviewedSource.version,lifecycle:'GERADO',
           });
           savedFileId=await saveReviewedAta({
-            accessToken,previewFileId:reviewed.source.fileId,folderId:folder.folderId,processId:proc.id,fileName,
-            nativeRevision:reviewed.source.nativeRevision,
+            accessToken,previewFileId:reviewedSource.fileId,folderId:folder.folderId,processId:proc.id,fileName,
+            nativeRevision:reviewedSource.nativeRevision,
           });
           const live=processesStore[procIndex];
           if(live!==proc||JSON.stringify(binding)!==JSON.stringify(evaluationPreviewBinding(proc,actorEmail,acceptEvaluation(proc,input,currentSettings,operator.email),signatureProvider,operator.email))||!getActiveProcessRoles(actorEmail,proc.id).includes('ADVISOR')){
             await discardAtaCopy(accessToken,savedFileId);
             return res.status(409).json({error:'Os dados ou o acesso mudaram durante a correção. Confira a ata atualizada.'});
           }
-          updated.avaliacao.reviewedAta={fileId:savedFileId,version:reviewed.source.version,verificationCode:reviewed.source.verificationCode,signaturePolicySnapshot:captureSignaturePolicySnapshot(updated,'ATA',currentSettings)};
+          updated.avaliacao.reviewedAta={fileId:savedFileId,version:reviewedSource.version,verificationCode:reviewedSource.verificationCode,signaturePolicySnapshot:captureSignaturePolicySnapshot(updated,'ATA',currentSettings)};
           updated.driveDataSync={
             fileId:updated.driveDataSync?.fileId,status:'PENDING',revision:updated.dataRevision,updatedAt:nowISO,
           };
@@ -5778,10 +5785,9 @@ export async function createPortalApp() {
         }
         throw error;
       }
-      if(reviewed.source){
-        const previewFileId=reviewed.source.fileId;
+      if(!localPreview){
         const settle=beginRuntimeRequestTask(req);
-        const cleanup=getGoogleWorkspaceAccessToken().then(token=>discardAtaCopy(token,previewFileId))
+        const cleanup=getGoogleWorkspaceAccessToken().then(token=>discardAtaCopy(token,reviewedSource!.fileId))
           .catch(()=>{console.warn('[Ata] A cópia de revisão será removida pela limpeza periódica.');}).finally(settle);
         if(process.env.VERCEL)waitUntil(cleanup);
       }

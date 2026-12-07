@@ -102,14 +102,18 @@ test('HTTP: arquiva apenas a versão da ata gerada pelo Portal na pasta privada'
     const body={answers:{COORIENTADOR_PRESENTE:'Não'},signatureProvider:'GOV_BR',dataConfirmed:true,expectedDataRevision:fixture.dataRevision,
       expectedSchemaRevision:studio.revision,resultadoCode:'APROVADO',parecer:'Avaliação fictícia registrada após a defesa.'};
     const evaluation=acceptEvaluation(fixture,body,settings,actor);
-    const previewToken=evaluationPreviewToken(secret,{
+    const binding={
       processId:fixture.id,dataRevision:fixture.dataRevision,schemaRevision:studio.revision,modelFingerprint:ataModelFingerprint(model),
       actor,provider:body.signatureProvider,ataSignerPolicy:'BOARD_AUTHORS_PROTECTED_V2',
       signaturePolicyDigest:captureSignaturePolicySnapshot({...fixture,avaliacao:{...fixture.avaliacao,...evaluation}},'ATA',settings).digest,
       coadvisorPresent:evaluation.coadvisorPresent,result:evaluation.resultadoCode,answers:evaluation.answers,parecer:evaluation.parecer,
       closingWording:evaluation.closingWording,
-    },Date.now()+60_000,{fileId:ids.preview,version:1,verificationCode:'fixture-ata',nativeRevision:'draft'});
+    };
+    const previewToken=evaluationPreviewToken(secret,binding,Date.now()+60_000,{fileId:ids.preview,version:1,verificationCode:'fixture-ata',nativeRevision:'draft'});
     const post=(suffix:string,payload:unknown,as=headers)=>fetch(route+suffix,{method:'POST',headers:as,body:JSON.stringify(payload)});
+    const withoutCopy=await post('',{...body,previewToken:evaluationPreviewToken(secret,binding,Date.now()+60_000)});
+    assert.equal(withoutCopy.status,409);
+    assert.equal((await withoutCopy.json()).code,'ATA_PREVIEW_REQUIRED');
     const forbidden=await post('/preview',{...body,previewToken,docsAction:'open'});
     assert.equal(forbidden.status,409);
     assert.equal((await forbidden.json()).code,'ATA_PROTECTED_FIELDS');
