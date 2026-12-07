@@ -344,3 +344,31 @@ test('an additive migration rollout uses existing readers and backs off only for
   await loadPortalRuntimeLeanState();
   assert.equal(paths.at(-1), '/rest/v1/rpc/portal_read_runtime_lean_v1');
 });
+
+test('a statement timeout recovers with the current projection and throttles the digest RPC',async t=>{
+  configure(t,'https://conditional-timeout.invalid');
+  const paths:string[]=[];
+  let revision=200;
+  let fallbackStatus=200;
+  let now=Date.now();
+  t.mock.method(Date,'now',()=>now);
+  t.mock.method(globalThis,'fetch',async(url:unknown)=>{
+    const path=new URL(String(url)).pathname;
+    paths.push(path);
+    if(path===rpc)return Response.json({code:'57014',message:'canceling statement due to statement timeout'},{status:500});
+    assert.equal(path,'/rest/v1/rpc/portal_read_runtime_lean_v1');
+    if(fallbackStatus!==200)return Response.json({code:'42501'},{status:fallbackStatus});
+    return Response.json([{revision,payload:{revokedSessionIds:[`session-${revision}`]}}]);
+  });
+  assert.deepEqual(await loadPortalRuntimeLeanState(),{revokedSessionIds:['session-200']});
+  revision++;
+  assert.deepEqual(await loadPortalRuntimeLeanState(),{revokedSessionIds:['session-201']});
+  fallbackStatus=403;
+  await assert.rejects(loadPortalRuntimeLeanState(),{code:'SUPABASE_42501'});
+  assert.equal(paths.filter(path=>path===rpc).length,1);
+  now+=60_001;
+  fallbackStatus=200;
+  revision++;
+  assert.deepEqual(await loadPortalRuntimeLeanState(),{revokedSessionIds:['session-202']});
+  assert.equal(paths.filter(path=>path===rpc).length,2);
+});

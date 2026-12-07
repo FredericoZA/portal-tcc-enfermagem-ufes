@@ -121,6 +121,12 @@ test('HTTP: orientador confere e registra avaliação; aluno é recusado; aparê
     const schema = await request(route + '/schema');
     assert.equal(schema.status, 200);
     assert.equal(schema.body.studio.docTemplates, undefined);
+    assert.equal(Object.hasOwn(schema.body,'draft'),false);
+    const entryRoute=route+'/schema?includeDraft=true';
+    assert.deepEqual((await request(entryRoute)).body,{...schema.body,draft:null});
+    assert.equal((await request(entryRoute,p.aluno1.email)).status,403);
+    assert.equal((await request(entryRoute,'')).status,401);
+    assert.equal((await request(`/api/processes/${local.id}/evaluation/schema?includeDraft=true`)).body.code,'CONCEPT_STAGE_NOT_RELEASED');
     const body = { answers:{COORIENTADOR_PRESENTE:'Não'}, signatureProvider:'GOV_BR',dataConfirmed: true, expectedDataRevision: p.dataRevision, expectedSchemaRevision: schema.body.studio.revision, resultadoCode: 'APROVADO', parecer: 'Avaliação realizada e dados conferidos.' };
     assert.equal((await request(route, p.aluno1.email, body)).status, 403);
     assert.equal((await request(route, master, body)).status, 403);
@@ -144,6 +150,8 @@ test('HTTP: orientador confere e registra avaliação; aluno é recusado; aparê
     assert.equal(savedDraft.status,200);assert.doesNotMatch(JSON.stringify(savedDraft.body),/NOVO-DESCARTAR/);
     const draft=await request(route+'/draft');assert.equal(draft.body.documentText,documentText);
     assert.equal((await request(route+'/draft',p.aluno1.email)).status,403);
+    assert.deepEqual((await request(entryRoute)).body.draft,draft.body);
+    assert.equal((await request(entryRoute,p.aluno1.email)).status,403);
 
 
     assert.equal((await request(route,p.orientador.email,{...body,parecer:'Parecer alterado após a prévia.',previewToken:preview.body.previewToken})).body.code,'ATA_PREVIEW_REQUIRED');

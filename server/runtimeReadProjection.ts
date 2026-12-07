@@ -76,6 +76,7 @@ const LEAN_PATHS = new Set([
 const CURRENT_PROCESS_READS = [
   /^\/processes\/[^/?#]+$/,
   /^\/processes\/[^/?#]+\/data-review\/schema$/,
+  /^\/processes\/[^/?#]+\/evaluation\/(?:schema|draft)$/,
   /^\/table-preferences\/[^/?#]+$/,
   /^\/public\/processes\/[^/?#]+\/reservation-receipts$/,
   /^\/public\/processes\/[^/?#]+\/reservation-receipt$/,

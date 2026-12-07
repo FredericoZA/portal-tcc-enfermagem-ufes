@@ -112,7 +112,7 @@ export function AdvisorEvaluationPanel({ publicReadOnly = false, process, canEva
 }) {
   const [reviewingData,setReviewingData]=useState(false);
   const closeDataReview=()=>{setReviewingData(false);onEditingChange?.(false);};
-  const [schema, setSchema] = useState<Awaited<ReturnType<typeof apiClient.getEvaluationSchema>> | null>(null);
+  const [schema, setSchema] = useState<Awaited<ReturnType<typeof apiClient.getEvaluationForm>> | null>(null);
   const initialDraft = useMemo(() => readDraft(process), [process.id, process.dataRevision]);
   const [answers, setAnswers] = useState<RegistrationAnswers>(initialDraft?.answers || {});
   const [confirmed, setConfirmed] = useState(Boolean(initialDraft?.confirmed));
@@ -149,6 +149,7 @@ export function AdvisorEvaluationPanel({ publicReadOnly = false, process, canEva
 
   useEffect(() => {
     let active=true;
+    const controller=new AbortController();
     const restored=readDraft(process);
     setDraftLoaded(false);
     savedServerFingerprint.current='';
@@ -162,17 +163,20 @@ export function AdvisorEvaluationPanel({ publicReadOnly = false, process, canEva
     setError('');
     if(restored)setNotice('Rascunho local recuperado; verificando versão do servidor.');
     if(!canFillConcept){setDraftLoaded(true);return()=>{active=false;};}
-    void Promise.all([apiClient.getEvaluationSchema(process.id),apiClient.getEvaluationDraft(process.id)]).then(([value,draft])=>{
+    void apiClient.getEvaluationForm(process.id,controller.signal).then(value=>{
       if(!active)return;
+      const {draft}=value;
       const modelFingerprint=value.ataModelFingerprint||'';
       const serverDraft=draft?.dataRevision===process.dataRevision?draft:null;
       const localIsNewer=restored&&(!serverDraft||Date.parse(restored.savedAt)>Date.parse(serverDraft.savedAt));
       const recovered=recoverEvaluationDocument(localIsNewer?restored:serverDraft||restored,modelFingerprint);
       if(recovered){setAnswers(recovered.answers);setDocumentText(recovered.documentText||'');setDocumentEdited(Boolean(recovered.documentText));setDraftSavedAt(recovered.savedAt);if(recovered.documentTextReset)setNotice('Modelo padrão da ata restaurado. O resultado e o parecer foram preservados.');}
-      if(serverDraft){const clean=recoverEvaluationDocument(serverDraft,modelFingerprint)!;savedServerFingerprint.current=JSON.stringify({answers:clean.answers,documentText:clean.documentText,modelFingerprint});setServerSavedAt(serverDraft.savedAt);}
+      const saved=serverDraft?recoverEvaluationDocument(serverDraft,modelFingerprint):null;
+      savedServerFingerprint.current=JSON.stringify({answers:saved?.answers||{},documentText:saved?.documentText,modelFingerprint:value.ataModelFingerprint});
+      if(serverDraft)setServerSavedAt(serverDraft.savedAt);
       setSchema(value);
     }).catch(error=>{if(active)setError(error instanceof Error?error.message:'Não foi possível carregar o formulário de conceito e ata.');}).finally(()=>{if(active)setDraftLoaded(true);});
-    return()=>{active=false;};
+    return()=>{active=false;controller.abort();};
   },[process.id,process.dataRevision,canFillConcept,schemaRetry]);
 
   useEffect(() => {
@@ -269,7 +273,7 @@ export function AdvisorEvaluationPanel({ publicReadOnly = false, process, canEva
         </div>
         <button type="button" className="portal-action justify-self-end" disabled={busy} onClick={()=>{setReviewingData(true);onEditingChange?.(true);}}><ClipboardCheck className="mr-2 h-4 w-4 shrink-0" aria-hidden="true"/>Verificar dados do processo</button>
       </aside>}
-      {error && <p role="alert" className="portal-error">{error}<button type="button" onClick={()=>{attemptedFinalization.current='';setAutosaveRetry(n=>n+1);}} className="ml-2 rounded-full border border-slate-300 bg-white px-2 py-1 text-xs text-slate-900">Tentar novamente</button></p>}
+      {error && <p role="alert" className="portal-error">{error}<button type="button" onClick={()=>{if(!schema)setSchemaRetry(n=>n+1);else{attemptedFinalization.current='';setAutosaveRetry(n=>n+1);}}} className="ml-2 rounded-full border border-slate-300 bg-white px-2 py-1 text-xs text-slate-900">Tentar novamente</button></p>}
       {publicReadOnly && !process.legacyRecord && process.avaliacao?.status === 'CONCLUIDO' && !process.avaliacao.resultadoCode
         ? <p role="status" className="text-center text-sm">Conceito e ata ainda não disponíveis.</p>
         : process.avaliacao?.status === 'CONCLUIDO' || process.legacyRecord ? <>
@@ -279,7 +283,7 @@ export function AdvisorEvaluationPanel({ publicReadOnly = false, process, canEva
       </> : !canFillConcept ? !released && canEvaluate
         ? <p role="status" className="mx-auto w-fit max-w-full text-center text-sm">{releaseBlocker}</p>
         : <p role="status" className="text-center text-sm">{released ? 'Conceito e ata ainda não registrados.' : 'Conceito e ata ainda não disponíveis.'}</p>
-        : !schema ? error ? <button type="button" className="portal-action" onClick={() => setSchemaRetry(n => n + 1)}>Tentar carregar o formulário novamente</button> : <p role="status">Carregando o formulário do orientador…</p> : <div className="space-y-5">
+        : !schema ? !error && <p role="status">Carregando o formulário do orientador…</p> : <div className="space-y-5">
 
 
 

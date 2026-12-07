@@ -14,7 +14,7 @@ test('bootstrap retries only one pre-handler busy GET, with a bounded cancellabl
   t.mock.timers.tick(1);assert.equal((await pending).hasExistingProcess,false);assert.equal(calls,2);
 });
 test('bootstrap does not retry other statuses/codes, unbounded delay or a second busy response',async t=>{
-  for(const [status,code,retryAfter] of [[401,'AUTHENTICATION_REQUIRED','5'],[403,'STUDENT_REGISTRATION_REQUIRED','5'],[503,'RUNTIME_STATE_UNAVAILABLE','5'],[503,'RUNTIME_BUSY','31'],[503,'RUNTIME_BUSY','']] as const){
+  for(const [status,code,retryAfter] of [[401,'AUTHENTICATION_REQUIRED','5'],[403,'STUDENT_REGISTRATION_REQUIRED','5'],[503,'PERSISTENCE_FAILED','5'],[503,'RUNTIME_BUSY','31'],[503,'RUNTIME_BUSY','']] as const){
     let calls=0;const mock=t.mock.method(globalThis,'fetch',async()=>{calls++;return Response.json({code},{status,headers:{'Retry-After':retryAfter}});});
     await assert.rejects(apiClient.getRegistrationBootstrap());assert.equal(calls,1);mock.mock.restore();
   }
@@ -64,4 +64,25 @@ test('process detail never retries an access denial',async t=>{
   });
   await assert.rejects(apiClient.getProcessDetail('fixture'),{status:404});
   assert.equal(calls,1);
+});
+
+test('the evaluation form recovers its combined read without replaying a write',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  t.mock.method(Math,'random',()=>0);
+  const requests:Array<[unknown,string|undefined]>=[];
+  t.mock.method(globalThis,'fetch',async(url:unknown,options:RequestInit)=>{
+    requests.push([url,options.method]);
+    if(requests.length===2)return Response.json({studio:{},outcomes:[],draft:{answers:{RESULTADO:'APROVADO'}}});
+    return Response.json({code:'RUNTIME_STATE_UNAVAILABLE'},{status:503,headers:{'Retry-After':'0'}});
+  });
+  const pending=apiClient.getEvaluationForm('fixture');
+  for(let i=0;i<30;i++)await Promise.resolve();
+  t.mock.timers.tick(100);
+  assert.equal((await pending).draft?.answers.RESULTADO,'APROVADO');
+  await assert.rejects(apiClient.saveEvaluationDraft('fixture',{},1),{code:'RUNTIME_STATE_UNAVAILABLE'});
+  assert.deepEqual(requests,[
+    ['/api/processes/fixture/evaluation/schema?includeDraft=true',undefined],
+    ['/api/processes/fixture/evaluation/schema?includeDraft=true',undefined],
+    ['/api/processes/fixture/evaluation/draft','PUT'],
+  ]);
 });

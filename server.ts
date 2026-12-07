@@ -5499,8 +5499,13 @@ export async function createPortalApp() {
     if (!getActiveProcessRoles(actorEmail, process.id).includes('ADVISOR')) return res.status(403).json({ error: 'O formulário de conceito e ata pertence ao orientador responsável.' });
     if (!isConceptRegistrationReleased(process)) return res.status(409).json({error:'O registro de conceito e ata ainda não está disponível.',code:'CONCEPT_STAGE_NOT_RELEASED'});
     const studio = currentSettings.integrationStudio;
+    const modelFingerprint=ataModelFingerprint(currentSettings.documentModels?.ATA);
+    const savedDraft=req.query.includeDraft==='true'?evaluationDraftsStore.get(process.id):undefined;
+    const draft=req.query.includeDraft==='true'
+      ? {draft:savedDraft?.dataRevision===process.dataRevision?recoverEvaluationDocument(savedDraft,modelFingerprint):null}
+      : {};
     res.setHeader('Cache-Control', 'private, no-store');
-    res.json({ ataModelFingerprint:ataModelFingerprint(currentSettings.documentModels?.ATA), outcomes: EVALUATION_OUTCOMES, studio: {
+    res.json({ ...draft, ataModelFingerprint:modelFingerprint, outcomes: EVALUATION_OUTCOMES, studio: {
       revision: studio?.revision || 0,
       formTemplates: (studio?.formTemplates || []).filter(f => f.id === 'form-reserva-aluno').map(form=>({...form,questions:registrationQuestions(studio)})),
       processFieldSchemas: {evaluation:evaluationQuestions(studio)},

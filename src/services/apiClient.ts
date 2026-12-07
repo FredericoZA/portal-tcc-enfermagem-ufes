@@ -39,21 +39,31 @@ export interface RegistrationBootstrap {
 }
 
 // RUNTIME_BUSY with Retry-After is returned before the server runs the route.
-async function requestAfterRuntimeBusy<T>(path:string,options:ApiRequestOptions={},retries=1):Promise<T>{
+// Hydration failures are retried only for reads.
+async function recoverRuntimeRequest<T>(request:()=>Promise<T>,options:ApiRequestOptions,retries:number,read:boolean):Promise<T>{
   const signal=options.signal||new AbortController().signal;
   const identityRevision=activeIdentityRevision;
   for(let attempt=0;;attempt++){
     if(signal.aborted||identityRevision!==activeIdentityRevision)throw new ApiRequestError('Consulta cancelada.',0,'REQUEST_CANCELED');
     try{
-      const result=await fetchApi<T>(path,options);
-      if(identityRevision!==activeIdentityRevision)throw new ApiRequestError('Consulta cancelada.',0,'REQUEST_CANCELED');
+      const result=await request();
+      // The first response still belongs to its original callers. Only a
+      // retry may have crossed an identity change during recovery.
+      if((attempt>0||!read)&&identityRevision!==activeIdentityRevision)throw new ApiRequestError('Consulta cancelada.',0,'REQUEST_CANCELED');
       return result;
     }catch(error){
       const seconds=error instanceof ApiRequestError?error.retryAfterSeconds:undefined;
-      if(attempt>=retries||!(error instanceof ApiRequestError)||error.status!==503||error.code!=='RUNTIME_BUSY'||typeof seconds!=='number'||!Number.isFinite(seconds)||seconds<0||seconds>30)throw error;
-      await waitForAuditLogRetry(signal,seconds*1000+100);
+      if(attempt>=retries||!(error instanceof ApiRequestError)||error.status!==503
+        ||(error.code!=='RUNTIME_BUSY'&&!(read&&error.code==='RUNTIME_STATE_UNAVAILABLE'))
+        ||typeof seconds!=='number'||!Number.isFinite(seconds)||seconds<0||seconds>30)throw error;
+      const stagger=error.code==='RUNTIME_STATE_UNAVAILABLE'?Math.floor(Math.random()*350):0;
+      await waitForAuditLogRetry(signal,seconds*1000+100+stagger);
     }
   }
+}
+
+function requestAfterRuntimeBusy<T>(path:string,options:ApiRequestOptions):Promise<T>{
+  return recoverRuntimeRequest(()=>fetchApi<T>(path,options),options,1,false);
 }
 
 async function syncProcessDriveReaders(afterProcessId?:string){
@@ -71,8 +81,11 @@ async function syncProcessDriveReaders(afterProcessId?:string){
 }
 
 function getRegistrationBootstrap(options:Pick<ApiRequestOptions,'signal'>={}):Promise<RegistrationBootstrap>{
-  return requestAfterRuntimeBusy<RegistrationBootstrap>('/api/registration/bootstrap',{signal:options.signal||new AbortController().signal});
+  return fetchApi<RegistrationBootstrap>('/api/registration/bootstrap',options);
 }
+
+type EvaluationDraftData={processId:string;dataRevision:number;answers:Record<string,string|number|boolean>;documentText?:string;savedAt:string;modelFingerprint?:string;documentTextReset?:boolean};
+type EvaluationSchema={studio:Partial<IntegrationStudioSettings>;outcomes:GlobalSettings['evaluationOutcomeOptions'];ataModelFingerprint?:string};
 
 export interface AtaReviewParagraph { alignment?:'START'|'CENTER'|'END'|'JUSTIFIED'; tabStops?:Array<{offset:number;alignment?:'START'|'CENTER'|'END'}>; runs:Array<{text:string;bold?:boolean;italic?:boolean;underline?:boolean;size?:number;font?:string}> }
 
@@ -177,15 +190,18 @@ export async function fetchApiRequest<T>(endpoint: string, options: ApiRequestOp
   finally{if(mutation)invalidatePendingReads();}
 }
 
-async function fetchApi<T>(endpoint:string,options:ApiRequestOptions={}):Promise<T>{
+async function fetchApi<T>(endpoint:string,options:ApiRequestOptions={},readRetries=1):Promise<T>{
  const method=(options.method||'GET').toUpperCase();
+ const read=()=>method==='GET'&&readRetries>0
+   ? recoverRuntimeRequest(()=>fetchApiRequest<T>(endpoint,options),options,readRetries,true)
+   : fetchApiRequest<T>(endpoint,options);
  // A caller-owned AbortSignal, custom headers or cache policy must keep its
  // own transport and cancellation semantics. HEAD is not a JSON read.
  if(method==='GET'&&Object.keys(options).every(key=>key==='credentials')){
   const key=JSON.stringify([activeIdentityRevision,endpoint,options.credentials||'include']);
   let pending=pendingReads.get(key);
   if(!pending){
-   const request=fetchApiRequest<T>(endpoint,options);
+   const request=read();
    pending=request.finally(()=>{if(pendingReads.get(key)===pending)pendingReads.delete(key);});
    pendingReads.set(key,pending);
   }
@@ -193,7 +209,7 @@ async function fetchApi<T>(endpoint:string,options:ApiRequestOptions={}):Promise
   // subscriber's response object.
   return structuredClone(await pending) as T;
  }
- if(['GET','HEAD'].includes(method))return fetchApiRequest<T>(endpoint,options);
+ if(['GET','HEAD'].includes(method))return read();
  return withPortalOperation(requestOperationLabel(endpoint),()=>fetchApiRequest<T>(endpoint,options));
 }
 
@@ -263,7 +279,7 @@ async function withDevelopmentFallback<T>(file:File, operation:()=>Promise<T>, f
 }
 
 export const apiClient = {
-  getRepositoryDocumentAvailability:()=>requestAfterRuntimeBusy<import('../utils/repositoryDocuments').RepositoryDocumentIndex>('/api/repository/document-availability'),
+  getRepositoryDocumentAvailability:()=>fetchApi<import('../utils/repositoryDocuments').RepositoryDocumentIndex>('/api/repository/document-availability'),
   getRepositoryDocumentDriveLinks:(path:string)=>{
     const url=new URL(path,window.location.origin);
     const current=/^\/api\/(?:public\/)?processes\/[^/]+\/(?:location-proof\/download|reservation-receipt|documents\/doc-(?:convite|ata|termo|declaracao)\/download|files\/(?:trabalho-completo|resumo-expandido)\/download)$/;
@@ -314,7 +330,7 @@ export const apiClient = {
   setAccountView: (email: string | null) => fetchApi<{viewingAccount: string | null}>('/api/account-view', {
     method: 'POST', body: JSON.stringify({ email }),
   }),
-  getMe: () => fetchApi<{ userEmail: string; globalRoles: any[]; memberships: any[]; isAuthenticated: boolean; canRegisterProcess: boolean; viewingAccount?: string | null; accountView?: { masterEmail: string; targetName: string } | null }>('/api/me'),
+  getMe: () => fetchApi<{ userEmail: string; globalRoles: any[]; memberships: any[]; isAuthenticated: boolean; canRegisterProcess: boolean; viewingAccount?: string | null; accountView?: { masterEmail: string; targetName: string } | null }>('/api/me',{},0),
   getAuthStatus:()=>fetchApi<{otp:{configured:boolean};google:{oauthConfigured:boolean;connected:boolean};bootstrapMasterConfigured:boolean}>('/api/setup/status'),
   requestLoginCode:(email:string)=>requestAfterRuntimeBusy<{sent:boolean;expiresInMinutes:number;message:string}>('/api/auth/request-code',{method:'POST',body:JSON.stringify({email})}),
   verifyLoginCode:async(email:string,code:string)=>{
@@ -326,7 +342,7 @@ export const apiClient = {
   },
   logout:()=>fetchApi<{signedOut:boolean}>('/api/auth/logout',{method:'POST'}),
   getPublicProcess:(id:string)=>fetchApi<any>(`/api/public/processes/${encodeURIComponent(id)}`),
-  getSettings: () => requestAfterRuntimeBusy<GlobalSettings & { automaticAstenEnabled?: boolean }>('/api/settings'),
+  getSettings: () => fetchApi<GlobalSettings & { automaticAstenEnabled?: boolean }>('/api/settings'),
   saveStudioImage:(input:{kind:'email'|'form';templateId:string;field:'logoUrl'|'heroImageUrl';value:string;expectedRevision:number;expectedImageValue?:string})=>fetchApi<{revision:number;savedAt:string;imageUrl:string;studio:IntegrationStudioSettings}>('/api/admin/studio/image',{method:'PATCH',body:JSON.stringify(input)}),
   updateSettings: (settings: Partial<GlobalSettings>&{studioExpectedRevision?:number;studioSaveMode?:'autosave'|'publish'}) => (settings.studioSaveMode==='autosave'?fetchApiRequest<GlobalSettings>:fetchApi<GlobalSettings>)('/api/admin/settings', {
     method: 'PATCH',
@@ -343,7 +359,7 @@ export const apiClient = {
   getPortalSyncVersion:()=>fetchApi<{revision:number}>('/api/sync/version'),
   getPublicSyncVersion:()=>fetchApi<{token:string}>('/api/public/sync/version',{credentials:'omit'}),
   getProcesses: (options: Pick<ApiRequestOptions, 'signal'> = {}) => fetchApi<ProcessData[]>('/api/processes', options),
-  getProcessDetail: (id: string, includeAudit = true) => requestAfterRuntimeBusy<{
+  getProcessDetail: (id: string, includeAudit = true) => fetchApi<{
     process: ProcessData;
     documents: ProcessDocument[];
     signatures: SignatureJob[];
@@ -391,8 +407,9 @@ export const apiClient = {
   getProcessDeletionStatus:(processId:string,taskId?:string,signal?:AbortSignal)=>{const query=new URLSearchParams({processId,...(taskId?{taskId}:{})});return fetchApi<import('../../server/workflow/processDeletionStatus').ProcessDeletionStatusResult>('/api/admin/process-deletions/status?'+query,{signal,timeoutMs:15_000});},
   getProcessDeletions:()=>fetchApi<import('../../server/workflow/processDeletion').ProcessDeletionSummary[]>('/api/admin/process-deletions'),
   retryProcessDeletion:(id:string)=>fetchApi<import('../../server/workflow/processDeletion').ProcessDeletionSummary>('/api/admin/process-deletions/'+encodeURIComponent(id)+'/retry',{method:'POST',timeoutMs:LONG_REQUEST_TIMEOUT_MS,body:JSON.stringify({})}),
-  getEvaluationSchema: (id: string) => fetchApi<{ studio: Partial<IntegrationStudioSettings>; outcomes: GlobalSettings['evaluationOutcomeOptions'];ataModelFingerprint?:string }>(`/api/processes/${id}/evaluation/schema`),
-  getEvaluationDraft:(id:string)=>fetchApi<{processId:string;dataRevision:number;answers:Record<string,string|number|boolean>;documentText?:string;savedAt:string;modelFingerprint?:string;documentTextReset?:boolean}|null>(`/api/processes/${encodeURIComponent(id)}/evaluation/draft`),
+  getEvaluationForm:(id:string,signal?:AbortSignal)=>fetchApi<EvaluationSchema & {draft:EvaluationDraftData|null}>(
+    `/api/processes/${encodeURIComponent(id)}/evaluation/schema?includeDraft=true`,{signal},
+  ),
   saveEvaluationDraft:(id:string,answers:Record<string,string|number|boolean>,expectedDataRevision:number,documentText?:string,expectedModelFingerprint?:string)=>fetchApiRequest<{savedAt:string;answers:Record<string,string|number|boolean>;documentText?:string}>(`/api/processes/${encodeURIComponent(id)}/evaluation/draft`,{method:'PUT',body:JSON.stringify({answers,expectedDataRevision,documentText,expectedModelFingerprint})}),
   previewEvaluation: (id:string,data:unknown)=>fetchApi<{previewToken:string;documentText?:string;documentLayout?:AtaReviewParagraph[];downloadUrl?:string;contentBase64?:string}>(`/api/processes/${encodeURIComponent(id)}/evaluation/preview`,{method:'POST',timeoutMs:LONG_REQUEST_TIMEOUT_MS,body:JSON.stringify(data)}),
   submitEvaluation: (id: string, data: {
@@ -532,14 +549,14 @@ export const apiClient = {
     return fetchApi<{id:string;fileName:string;downloadUrl:string;sha256:string}>(`/api/processes/${id}/files/${kind}`,{method:'POST',timeoutMs:LONG_REQUEST_TIMEOUT_MS,body:JSON.stringify({fileName:file.name,stagedUploadId:staged.uploadId,sha256:staged.sha256,size:file.size,mimeType:file.type,expectedPublicationRevision})});
   },async()=>fetchApi<{id:string;fileName:string;downloadUrl:string;sha256:string}>(`/api/processes/${id}/files/${kind}`,{method:'POST',timeoutMs:LONG_REQUEST_TIMEOUT_MS,body:JSON.stringify({fileName:file.name,contentBase64:await fileToLegacyBase64(file),expectedPublicationRevision})})),
   getProcessAuditLogs:(id:string, options:Pick<ApiRequestOptions,'signal'>={})=>
-    requestAfterRuntimeBusy<AuditLog[]>(`/api/processes/${encodeURIComponent(id)}/audit-logs`,options,2),
+    fetchApi<AuditLog[]>(`/api/processes/${encodeURIComponent(id)}/audit-logs`,options,2),
   downloadProcessAuditLogs:(id:string)=>downloadApiFile(`/api/processes/${encodeURIComponent(id)}/audit-logs/pdf`),
   getAuditLogs: () => fetchApi<AuditLog[]>('/api/admin/audit-logs'),
   getAuditLogPage: (filters: {q: string; kind: string; start: string; end: string; before?: string; focusId?: string;processId?:string}, signal?: AbortSignal) => {
     const query = new URLSearchParams({paginated:'true'});
     for (const [key, value] of Object.entries(filters)) if (value) query.set(key, value);
     return fetchApi<{items: AuditLog[]; nextCursor: string | null; total: number; focused: AuditLog | null}>(
-      `/api/admin/audit-logs?${query}`, {signal},
+      `/api/admin/audit-logs?${query}`, {signal}, 0,
     );
   },
   sendStudioEmailTest: (id: string, expectedRevision: number) => fetchApi<{status:'ACCEPTED_BY_GMAIL';deliveryId:string}>(`/api/admin/email-models/${encodeURIComponent(id)}/test`, {method:'POST', body:JSON.stringify({expectedRevision})}),

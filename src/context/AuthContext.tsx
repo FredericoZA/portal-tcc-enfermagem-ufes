@@ -92,8 +92,8 @@ export async function getPublicSettingsWithRetry(isCurrent:()=>boolean=()=>true)
     if(!isCurrent()||!(error instanceof ApiRequestError)||error.code==='REQUEST_CANCELED')throw error;
     const requestedWait=error.retryAfterSeconds;
     if(requestedWait!==undefined&&(!Number.isFinite(requestedWait)||requestedWait<0||requestedWait>30))throw error;
-    // getSettings already retries this exact admission failure once internally.
-    if(error.status===503&&error.code==='RUNTIME_BUSY'&&requestedWait!==undefined)throw error;
+    // getSettings already gives these temporary failures one bounded recovery.
+    if(error.status===503&&['RUNTIME_BUSY','RUNTIME_STATE_UNAVAILABLE'].includes(error.code||'')&&requestedWait!==undefined)throw error;
     if(![0,429,502,503,504].includes(error.status)&&error.code!=='ACCOUNT_VIEW_EXPIRED')throw error;
     await new Promise(resolve=>setTimeout(resolve,requestedWait===undefined?500:requestedWait*1000));
     if(!isCurrent())throw error;
