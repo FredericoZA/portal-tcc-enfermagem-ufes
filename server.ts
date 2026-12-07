@@ -1072,9 +1072,6 @@ function escapeHtml(v:string){return v.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'
 function documentPreviewSummary(type:'CONVITE'|'ATA'|'TERMO'|'DECLARACAO',p:ProcessData):string{return `${type} • ${p.protocolo} • ${formatStudentsString(p.aluno1,p.aluno2)} • ${p.titulo}. A aparência final é preservada a partir do modelo ativo no Google Drive do Master.`;}
 function publicPortalBaseUrl():string{const explicit=String(process.env.PORTAL_PUBLIC_URL||process.env.APP_URL||'').trim();if(explicit)return explicit.replace(/\/$/,'');const vercel=String(process.env.VERCEL_PROJECT_PRODUCTION_URL||'').trim();return vercel?`https://${vercel.replace(/^https?:\/\//,'').replace(/\/$/,'')}`:'';}
 function buildDocumentVerificationCode(p:ProcessData,type:'ATA'|'TERMO'|'DECLARACAO',documentVersion=1):string{const secret=String(process.env.PORTAL_VERIFICATION_SECRET||process.env.PORTAL_SESSION_SECRET||(productionRuntime?'':'portal-tcc-development-verification-secret')).trim();return documentVerificationCode({secret,installationId:resolveInstallationProfile(currentSettings).installationId,processId:p.id,documentType:type,dataRevision:p.dataRevision,documentVersion});}
-function nextSignatureDocumentVersion(processId:string,documentType:SignatureJob['documentType']):number{
-  return 1+Math.max(0,...signatureJobsStore.filter(job=>job.processId===processId&&job.documentType===documentType).map(job=>job.documentVersion));
-}
 function evaluationPreviewBinding(p:ProcessData,actor:string,evaluation:ReturnType<typeof acceptEvaluation>,provider:string,operator=actor){return {processId:p.id,dataRevision:p.dataRevision,schemaRevision:currentSettings.integrationStudio?.revision||0,modelFingerprint:ataModelFingerprint(currentSettings.documentModels?.ATA),actor:normalizeEmail(actor),provider,ataSignerPolicy:'BOARD_AUTHORS_PROTECTED_V2',signaturePolicyDigest:captureSignaturePolicySnapshot({...p,avaliacao:{...p.avaliacao,...evaluation}},'ATA',currentSettings).digest,coadvisorPresent:evaluation.coadvisorPresent,result: evaluation.resultadoCode,answers:evaluation.answers,parecer:evaluation.parecer,closingWording:evaluation.closingWording,ataNarrative:evaluation.ataNarrative,...(operator!==actor?{operator:normalizeEmail(operator)}:{})};}
 function evaluationPreviewSecret(){return String(process.env.PORTAL_SESSION_SECRET||(productionRuntime?'':'local-evaluation-preview-secret'));}
 async function recordSignatureOperationInAccountView(res:express.Response,email:string,job:SignatureJob,action:string){
@@ -2095,7 +2092,6 @@ const evaluationReopenLocks=new Set<string>();
 const signatureJobCreationLocks=new Map<string,Promise<SignatureJob>>();
 const signatureDocumentCreationLocks=new Map<string,Promise<SignatureJob>>();
 async function createSignatureJobUnlocked(p:ProcessData,type:'ATA'|'TERMO'|'DECLARACAO',actor:string,renderVariables:Record<string,string>={},provider:'ASTEN'|'GOV_BR'='ASTEN'):Promise<SignatureJob>{
-  if(type==='ATA'&&evaluationReopenLocks.has(p.id))throw new Error('A ata está sendo reaberta. Aguarde.');
   assertDocumentSignatureOpen(p,type,signatureJobsStore);
   assertSignatureEligibility(p,type);
   const revision=signatureDocumentRevision(p,type);
@@ -2128,8 +2124,8 @@ async function createSignatureJobUnlocked(p:ProcessData,type:'ATA'|'TERMO'|'DECL
   const destination=provider==='ASTEN'?await getPersistentAstenConnection():null;
   const providerFolderId=provider==='ASTEN'?await resolveAstenDocumentFolder(type):undefined;
   const providerRepositoryId=destination?.repositoryId;
+  const documentVersion=1+Math.max(0,...signatureJobsStore.filter(j=>j.processId===p.id&&j.documentType===type).map(j=>j.documentVersion));
   const reviewedAta=type==='ATA'?p.avaliacao.reviewedAta:undefined;
-  const documentVersion=nextSignatureDocumentVersion(p.id,type);
   const verificationCode=reviewedAta?.verificationCode||buildDocumentVerificationCode(p,type,documentVersion);
   const documentTitle=type==='ATA'?'Ata oficial da defesa':type==='TERMO'?'Termo de autorização e publicação':'Declaração de participação';
   const pdf=await renderOfficialTemplatePdf(p,type,verificationCode,renderVariables,signatureStudio,undefined,undefined,undefined,explicitSignatureSelection?signers:undefined);
@@ -2163,6 +2159,7 @@ async function createSignatureJobUnlocked(p:ProcessData,type:'ATA'|'TERMO'|'DECL
   return job;
 }
 async function createSignatureJob(p:ProcessData,type:'ATA'|'TERMO'|'DECLARACAO',actor:string,renderVariables:Record<string,string>={},provider:'ASTEN'|'GOV_BR'='ASTEN'):Promise<SignatureJob>{
+  if(type==='ATA'&&evaluationReopenLocks.has(p.id))throw new Error('A ata está sendo reaberta. Aguarde.');
   const revision=signatureDocumentRevision(p,type);
   const lockKey=`${p.id}|${type}|${provider}|${revision}`;
   const inFlight=signatureJobCreationLocks.get(lockKey);
@@ -5631,7 +5628,7 @@ export async function createPortalApp() {
       const variables=buildProcessVariables({process:candidate,eventCode:'EVALUATION_PREVIEW',actorEmail:operator.email,actorRoles:getActiveProcessRoles(actor,p.id)});variables.DEFESA_DATA_HORA=p.defesa.startAt;
       let documentText='';
       let rendered:Awaited<ReturnType<typeof renderGoogleDriveTemplateToPdf>>|undefined;
-      const version=nextSignatureDocumentVersion(p.id,'ATA');
+      const version=1+Math.max(0,...signatureJobsStore.filter(job=>job.processId===p.id&&job.documentType==='ATA').map(job=>job.documentVersion));
       const verificationCode=buildDocumentVerificationCode({...p,dataRevision:p.dataRevision+1},'ATA',version);
       const pdf=await markPreview(await renderOfficialTemplatePdf(candidate,'ATA',verificationCode,variables,currentSettings.integrationStudio,text=>{documentText=text;},undefined,result=>{rendered=result;}));
       const download=getSupabaseRuntimeStatus().durablePersistenceReady&&pdf.length>2*1024*1024
