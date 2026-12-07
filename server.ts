@@ -75,7 +75,7 @@ import {operationalEmailRecipients,invitationEmailCopies} from './server/workflo
 import {configuredEmailAudience,validateEmailRecipientSelection} from './src/utils/emailRecipientRoles';
 import {operationalEmailRetryBlocker,type EmailRetryBlocker} from './server/workflow/emailRetryEligibility';
 import {workflowRetryBlocker,nativeFormRetryEvent} from './server/workflow/retryEligibility';
-import {confirmedInvitationDelivery} from './server/workflow/invitationDelivery';
+import {confirmedInvitationDelivery,recoverableInvitationEmailAction} from './server/workflow/invitationDelivery';
 import {currentReservationArchive,hasStableInvitationRecoveryIdentity,selectConfirmedInvitationRecovery} from './server/workflow/confirmedInvitationRecovery';
 import {processEmailMessage} from './src/utils/processEmailMessage';
 import { reservationToken, readReservationToken, reservationAlreadyAnsweredPage, readSavedReservationDecision, reservationRuntimeUnavailablePage, reservationPage, reservationEscape } from './server/workflow/reservationConfirmation';
@@ -1245,6 +1245,7 @@ async function resumeWorkflowAfterNativeFormArchive(process:ProcessData,formType
     if(recorded&&!hasStableInvitationRecoveryIdentity(process,recorded))throw new Error('A tentativa anterior do convite não possui uma identidade de arquivo confirmada. Confira o registro antes de retomar.');
     const sameContext=recorded?.sourceDataRevision===process.dataRevision&&recorded?.studioRevision===currentSettings.integrationStudio?.revision;
     const eventActor=sameContext&&recorded?.actorEmail?recorded.actorEmail:(process.defesa.departmentResponse?.respondedBy||actorEmail);
+    if(recorded&&await finalizeConfirmedInvitation(process,recorded,eventActor))return;
     const run=await executeConfiguredWorkflowEvent(process,'LOCATION_CONFIRMED',eventActor,sameContext?recorded?.eventVariables:undefined,recorded);
     if(run)await finalizeConfirmedInvitation(process,run,eventActor);
     return;
@@ -1520,11 +1521,32 @@ async function finalizeConfirmedInvitation(process:ProcessData,run:WorkflowRun,a
  if(reservationReceiptStatus(process)!=='CONFIRMADO'||!process.defesa.invitationDriveFileId||currentReservationArchive(process,formArchiveJobsStore)?.status!=='ARCHIVED')return false;
  const delivered=confirmedInvitationDelivery(process,run,emailDeliveriesStore,selectedEmailAudience(process,'email-convite'));
  if(!delivered)return false;
+ const before={defesa:process.defesa,etapaAtual:process.etapaAtual,status:process.status,updatedAt:process.updatedAt};
+ const previousActions=run.actions,previousStatus=run.status;
+ const recovered=recoverableInvitationEmailAction(run,delivered);
+ if(recovered){
+   const {error:_error,...action}=recovered;
+   run.actions=run.actions.map(item=>item===recovered?{...action,status:'COMPLETED',externalId:delivered.id,completedAt:delivered.acceptedAt||delivered.attempts.at(-1)?.completedAt}:item);
+   if(!run.actions.some(action=>action.status==='FAILED'))run.status='COMPLETED';
+ }
  process.etapaAtual='CONVITE';process.status='AGUARDANDO_DEFESA';
- process.defesa.invitationSentAt=delivered.acceptedAt||delivered.attempts.at(-1)?.completedAt||new Date().toISOString();
- process.defesa.invitationRecipients=Array.from(new Set([delivered.recipient,...(delivered.additionalRecipients||[]),...(delivered.cc||[])]));process.updatedAt=new Date().toISOString();
+ process.defesa={...process.defesa,invitationSentAt:delivered.acceptedAt||delivered.attempts.at(-1)?.completedAt||new Date().toISOString(),
+   invitationRecipients:[...new Set([delivered.recipient,...(delivered.additionalRecipients||[]),...(delivered.cc||[])])]};
+ process.updatedAt=new Date().toISOString();
+ const auditLength=auditLogsStore.length;
  auditLogsStore.push({id:`log-${randomBytes(12).toString('hex')}-invite`,processId:process.id,actorEmail:actor,actorRoles:getUserRolesForEmail(actor).globalRoles,action:'FLUXO_CONVITE_CONCLUIDO',entityType:'processo',entityId:process.id,after:{driveFileId:process.defesa.invitationDriveFileId,deliveryId:delivered.id,recipients:process.defesa.invitationRecipients},timestamp:process.updatedAt});
- await persistPortalStateDurably();await executeConfiguredWorkflowEvent(process,'INVITATION_SENT',actor);return true;
+ try{await persistPortalStateDurably();}
+ catch(error){
+   if(processesStore.includes(process)){
+     Object.assign(process,before);
+     run.actions=previousActions;
+     run.status=previousStatus;
+     auditLogsStore.splice(auditLength);
+   }
+   throw error;
+ }
+ await executeConfiguredWorkflowEvent(process,'INVITATION_SENT',actor);
+ return true;
 }
 async function finishConfirmedReservation(portalProcess:ProcessData,actor:string){
  if(currentReservationArchive(portalProcess,formArchiveJobsStore)?.status!=='ARCHIVED')return;
@@ -1878,6 +1900,7 @@ async function executeConfiguredWorkflowEvent(process:ProcessData,eventCode:Work
     executeSystemAction:async({action})=>{throw new Error(`A ação interna “${action.title}” não possui executor publicado. Use uma ação de formulário, documento ou e-mail.`);}
   });
   recordRun(run);
+  if(normalizedEvent==='LOCATION_CONFIRMED'&&!process.defesa.invitationSentAt&&await finalizeConfirmedInvitation(process,run,actorEmail))return run;
   if(run.status!=='COMPLETED')auditLogsStore.push({id:`log-${Date.now()}-workflow`,processId:process.id,actorEmail,actorRoles:getUserRolesForEmail(actorEmail).globalRoles,action:'FLUXO_CONFIGURADO_COM_PENDENCIA',entityType:'workflow_run',entityId:run.id,after:{eventCode,status:run.status,issues:run.issues,actions:run.actions},timestamp:new Date().toISOString()});
   if(normalizedEvent==='LOCATION_CONFIRMED')await persistPortalStateDurably();else persistPortalState();
   return run;

@@ -42,12 +42,15 @@ export function selectConfirmedInvitationRecovery<A extends ReservationRecoveryA
   let acknowledged=false;
   if(run){
     if(run.studioRevision!==input.studioRevision||!run.actorEmail?.trim())return [];
-    if(run.status==='COMPLETED'){
+    if(run.status==='COMPLETED'||run.status==='PARTIAL_FAILURE'){
       let audience:ReturnType<typeof configuredEmailAudience>;
-      try{audience=configuredEmailAudience(input.studio?.emailTemplates?.find(item=>['email-convite','CARTA_CONVITE'].includes(String(item.id))),process,isManagedDefenseLocation(process.defesa.local,operationalConfig(input.studio).reservation.locations)?input.departmentEmail||'':process.orientador.email,input.presidentEmail);}catch{return [];}
-      acknowledged=Boolean(confirmedInvitationDelivery(process,run,input.emails,audience));
-      if(!acknowledged)return [];
-    }else{
+      const template=input.studio?.emailTemplates?.find(item=>['email-convite','CARTA_CONVITE'].includes(String(item.id)));
+      try{
+        if(template)audience=configuredEmailAudience(template,process,isManagedDefenseLocation(process.defesa.local,operationalConfig(input.studio).reservation.locations)?input.departmentEmail||'':process.orientador.email,input.presidentEmail);
+        acknowledged=Boolean(confirmedInvitationDelivery(process,run,input.emails,audience));
+      }catch{return [];}
+    }
+    if(!acknowledged){
       if(run.status!=='PARTIAL_FAILURE')return [];
       const failed=run.actions.find(action=>action.status==='FAILED');
       if(failed?.kind==='DOCUMENT'){
@@ -73,7 +76,7 @@ export function selectConfirmedInvitationRecovery<A extends ReservationRecoveryA
     &&(record.dispatchState==='SENDING'||record.dispatchState==='UNCERTAIN'
       ||record.status==='ACCEPTED_BY_GMAIL'&&!acknowledged&&record!==safeMail)))return [];
   const archive=currentReservationArchive(process,input.archives);
-  if(safeMail&&archive?.status!=='ARCHIVED')return [];
+  if((safeMail||acknowledged)&&archive?.status!=='ARCHIVED')return [];
   if(!archive)return [];
   // A function can stop after committing the queue item and before calling Drive.
   // Wait beyond the function's execution budget before reclaiming an orphan.
