@@ -136,7 +136,7 @@ export const guideActivities: GuideActivity[] = [
     help: [
       'Registro indisponível: confira a data e o horário da defesa, a confirmação do local e se está na conta do orientador. O registro do convite à banca pode ser concluído separadamente.',
       'Dados cadastrais incorretos: volte a Verificar dados do processo antes do registro. Use Corrigir redação para ajustar o parecer e o encerramento. Nomes, agendamento e demais dados do trabalho são corrigidos em Verificar dados do processo. Para mudar o resultado, volte a Conceito da defesa.',
-      'Reabrir conceito e ata só aparece enquanto o registro puder ser corrigido. A primeira entrega final bloqueia a reabertura, mesmo se a entrega for reaberta depois.',
+      'Antes da primeira entrega final, use Reabrir conceito e ata para corrigir o registro. O Portal encerra o pedido de assinatura pendente da versão anterior e recupera o parecer no formulário.',
     ],
   },
   {

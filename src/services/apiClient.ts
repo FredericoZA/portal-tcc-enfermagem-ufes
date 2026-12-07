@@ -434,7 +434,7 @@ export const apiClient = {
   getPublicationChoice:(id:string)=>fetchApi<import('../types/publicationChoice').PublicationChoiceView>(`/api/processes/${encodeURIComponent(id)}/publication-choice`),
   changePublicationChoice:(id:string,input:import('../types/publicationChoice').PublicationChoice&{expectedRevision:number;confirmed:true;requestId?:string})=>fetchApi<import('../types/publicationChoice').PublicationChoiceView>(`/api/processes/${encodeURIComponent(id)}/publication-choice`,{method:'POST',body:JSON.stringify(input),timeoutMs:LONG_REQUEST_TIMEOUT_MS}),
   reopenEvaluation: (id: string, reason: string) => fetchApi<ProcessData>(`/api/processes/${id}/reopen`, {
-    method: 'POST', body: JSON.stringify({ reason })
+    method: 'POST', timeoutMs: LONG_REQUEST_TIMEOUT_MS, body: JSON.stringify({ reason })
   }),
   getProcessDocuments: (id: string) => fetchApi<any[]>(`/api/processes/${id}/documents`),
   downloadProcessDocument: (id: string, documentId: string) =>

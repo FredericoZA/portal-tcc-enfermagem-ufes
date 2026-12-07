@@ -65,7 +65,7 @@ import {deleteProcessCalendarEvents} from './server/integrations/googleWorkspace
 import {deleteProcessSupabaseObjects} from './server/integrations/supabaseStorageStaging';
 import {unlinkSync} from 'node:fs';
 import {collectProcessDriveFileIds,isProcessDeletionInProgress,processDeletionLeaseMs,processDeletionNextRetryAt,processDeletionSummary,processDeletionTask,restoresDeletedProcess,selectDueProcessDeletions,type ProcessDeletionTask} from './server/workflow/processDeletion';
-import {resolvePrivateDriveBrowserLinks,listSupersededProcessAcademicFiles,deleteProcessDriveArtifacts} from './server/integrations/googleDriveArchive';
+import {resolvePrivateDriveBrowserLinks,listSupersededProcessAcademicFiles,deleteProcessDriveArtifacts,trashReopenedAtaPdf} from './server/integrations/googleDriveArchive';
 import {loadRetainedProcessProtocols,purgeSupabaseProcessHistory} from './server/integrations/supabase';
 import {notificationReadStore} from './server/integrations/notificationReadStore';
 import type {PortalNotificationDetail} from './src/types/courseOperations';
@@ -210,7 +210,8 @@ import { extractAstenSignedPdf } from './server/integrations/asten';
 import { buildProcessArchiveFileName, renamePortalProcessFolder, readExistingGeneratedInvitation, downloadDrivePdf, ensurePortalProcessDriveFolder, syncProcessDataMarkdown, inspectPortalDriveArtifact, preparePublicationSource, withdrawDriveFilePublicAccess, withdrawManyPublicDriveFiles, deleteAuthorizationPdfs, uploadGeneratedPdfToDrive, uploadProcessFormPdf, uploadSignedPdfToDrive, reserveProcessFormPdfId, readProcessFormPdfById, type ProcessFormArchiveType } from './server/integrations/googleDriveArchive';
 import {buildDriveProcessDataMarkdown,buildDriveProcessFileName} from './src/utils/driveProcessLayout';
 import {ATA_CLOSING_PHRASE, acceptAtaNarrative, ataClosingReplacement, ataOpinionText,type AtaNarrative} from './src/utils/ataEditorialWording';
-import { renderGoogleDriveTemplateToPdf,saveReviewedAta,exportReviewedAta,discardAtaCopy,cleanupExpiredAtaPreviews,AtaDocsChangedError } from './server/integrations/googleDocsRenderer';
+import { renderGoogleDriveTemplateToPdf,saveReviewedAta,exportReviewedAta,discardAtaCopy,trashReopenedAta,cleanupExpiredAtaPreviews,AtaDocsChangedError } from './server/integrations/googleDocsRenderer';
+import { assertAtaSignatureReadyToReopen, ataSignatureCompleted, settleAstenAtaForReopen } from './server/workflow/reopenAta';
 import { dispatchTrackedEmail, workflowEmailCopies } from './server/integrations/trackedGmail';
 import { createCriticalAuditJournal, visibleCriticalAudit } from './server/criticalAuditPolicy';
 import { buildAuditFeed,buildPagedAuditFeed, decodeAuditCursor, emailDeliveryPreview, emailDeliveryAuditSummary } from './server/auditFeed';
@@ -1071,6 +1072,9 @@ function escapeHtml(v:string){return v.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'
 function documentPreviewSummary(type:'CONVITE'|'ATA'|'TERMO'|'DECLARACAO',p:ProcessData):string{return `${type} • ${p.protocolo} • ${formatStudentsString(p.aluno1,p.aluno2)} • ${p.titulo}. A aparência final é preservada a partir do modelo ativo no Google Drive do Master.`;}
 function publicPortalBaseUrl():string{const explicit=String(process.env.PORTAL_PUBLIC_URL||process.env.APP_URL||'').trim();if(explicit)return explicit.replace(/\/$/,'');const vercel=String(process.env.VERCEL_PROJECT_PRODUCTION_URL||'').trim();return vercel?`https://${vercel.replace(/^https?:\/\//,'').replace(/\/$/,'')}`:'';}
 function buildDocumentVerificationCode(p:ProcessData,type:'ATA'|'TERMO'|'DECLARACAO',documentVersion=1):string{const secret=String(process.env.PORTAL_VERIFICATION_SECRET||process.env.PORTAL_SESSION_SECRET||(productionRuntime?'':'portal-tcc-development-verification-secret')).trim();return documentVerificationCode({secret,installationId:resolveInstallationProfile(currentSettings).installationId,processId:p.id,documentType:type,dataRevision:p.dataRevision,documentVersion});}
+function nextSignatureDocumentVersion(processId:string,documentType:SignatureJob['documentType']):number{
+  return 1+Math.max(0,...signatureJobsStore.filter(job=>job.processId===processId&&job.documentType===documentType).map(job=>job.documentVersion));
+}
 function evaluationPreviewBinding(p:ProcessData,actor:string,evaluation:ReturnType<typeof acceptEvaluation>,provider:string,operator=actor){return {processId:p.id,dataRevision:p.dataRevision,schemaRevision:currentSettings.integrationStudio?.revision||0,modelFingerprint:ataModelFingerprint(currentSettings.documentModels?.ATA),actor:normalizeEmail(actor),provider,ataSignerPolicy:'BOARD_AUTHORS_PROTECTED_V2',signaturePolicyDigest:captureSignaturePolicySnapshot({...p,avaliacao:{...p.avaliacao,...evaluation}},'ATA',currentSettings).digest,coadvisorPresent:evaluation.coadvisorPresent,result: evaluation.resultadoCode,answers:evaluation.answers,parecer:evaluation.parecer,closingWording:evaluation.closingWording,ataNarrative:evaluation.ataNarrative,...(operator!==actor?{operator:normalizeEmail(operator)}:{})};}
 function evaluationPreviewSecret(){return String(process.env.PORTAL_SESSION_SECRET||(productionRuntime?'':'local-evaluation-preview-secret'));}
 async function recordSignatureOperationInAccountView(res:express.Response,email:string,job:SignatureJob,action:string){
@@ -2087,9 +2091,11 @@ function deriveSignatureSigners(p:ProcessData,type:'ATA'|'TERMO'|'DECLARACAO'){
 function assertSignatureEligibility(p:ProcessData,type:'ATA'|'TERMO'|'DECLARACAO'):void{
   assertRegisteredSignatureEligibility(p,type,signatureJobsStore);
 }
+const evaluationReopenLocks=new Set<string>();
 const signatureJobCreationLocks=new Map<string,Promise<SignatureJob>>();
 const signatureDocumentCreationLocks=new Map<string,Promise<SignatureJob>>();
 async function createSignatureJobUnlocked(p:ProcessData,type:'ATA'|'TERMO'|'DECLARACAO',actor:string,renderVariables:Record<string,string>={},provider:'ASTEN'|'GOV_BR'='ASTEN'):Promise<SignatureJob>{
+  if(type==='ATA'&&evaluationReopenLocks.has(p.id))throw new Error('A ata está sendo reaberta. Aguarde.');
   assertDocumentSignatureOpen(p,type,signatureJobsStore);
   assertSignatureEligibility(p,type);
   const revision=signatureDocumentRevision(p,type);
@@ -2122,8 +2128,8 @@ async function createSignatureJobUnlocked(p:ProcessData,type:'ATA'|'TERMO'|'DECL
   const destination=provider==='ASTEN'?await getPersistentAstenConnection():null;
   const providerFolderId=provider==='ASTEN'?await resolveAstenDocumentFolder(type):undefined;
   const providerRepositoryId=destination?.repositoryId;
-  const documentVersion=1+Math.max(0,...signatureJobsStore.filter(j=>j.processId===p.id&&j.documentType===type).map(j=>j.documentVersion));
   const reviewedAta=type==='ATA'?p.avaliacao.reviewedAta:undefined;
+  const documentVersion=nextSignatureDocumentVersion(p.id,type);
   const verificationCode=reviewedAta?.verificationCode||buildDocumentVerificationCode(p,type,documentVersion);
   const documentTitle=type==='ATA'?'Ata oficial da defesa':type==='TERMO'?'Termo de autorização e publicação':'Declaração de participação';
   const pdf=await renderOfficialTemplatePdf(p,type,verificationCode,renderVariables,signatureStudio,undefined,undefined,undefined,explicitSignatureSelection?signers:undefined);
@@ -2173,7 +2179,7 @@ async function createSignatureJob(p:ProcessData,type:'ATA'|'TERMO'|'DECLARACAO',
 }
 const signatureDispatchLocks=new Set<string>();
 async function dispatchSignatureJobAutomatically(job:SignatureJob):Promise<SignatureJob>{
-  if(signatureDispatchLocks.has(job.id))return job;
+  if(signatureDispatchLocks.has(job.id)||(job.documentType==='ATA'&&(evaluationReopenLocks.has(job.processId)||job.ataReopenCancellationRequestedAt)))return job;
   signatureDispatchLocks.add(job.id);
   try{return await dispatchSignatureJobUnlocked(job);}
   finally{signatureDispatchLocks.delete(job.id);}
@@ -5625,7 +5631,7 @@ export async function createPortalApp() {
       const variables=buildProcessVariables({process:candidate,eventCode:'EVALUATION_PREVIEW',actorEmail:operator.email,actorRoles:getActiveProcessRoles(actor,p.id)});variables.DEFESA_DATA_HORA=p.defesa.startAt;
       let documentText='';
       let rendered:Awaited<ReturnType<typeof renderGoogleDriveTemplateToPdf>>|undefined;
-      const version=1+Math.max(0,...signatureJobsStore.filter(job=>job.processId===p.id&&job.documentType==='ATA').map(job=>job.documentVersion));
+      const version=nextSignatureDocumentVersion(p.id,'ATA');
       const verificationCode=buildDocumentVerificationCode({...p,dataRevision:p.dataRevision+1},'ATA',version);
       const pdf=await markPreview(await renderOfficialTemplatePdf(candidate,'ATA',verificationCode,variables,currentSettings.integrationStudio,text=>{documentText=text;},undefined,result=>{rendered=result;}));
       const download=getSupabaseRuntimeStatus().durablePersistenceReady&&pdf.length>2*1024*1024
@@ -5690,7 +5696,7 @@ export async function createPortalApp() {
     const reviewedSource = reviewed?.source;
     if(!reviewed)return res.status(409).json({error:'Os dados ou a redação da ata mudaram. Gere a prévia atualizada antes de registrar.',code:'ATA_PREVIEW_REQUIRED'});
     const missing=missingDocumentModels(['ATA']);if(missing.length)return res.status(409).json({error:'O Master precisa cadastrar o modelo da ata antes do registro.',code:'DOCUMENT_MODEL_REQUIRED',missingModels:missing});
-    if(evaluationSaveInFlight.has(proc.id))return res.status(409).json({error:'A ata já está sendo salva. Aguarde a confirmação.'});
+    if(evaluationSaveInFlight.has(proc.id)||evaluationReopenLocks.has(proc.id))return res.status(409).json({error:'A ata está sendo atualizada. Aguarde a confirmação.'});
     evaluationSaveInFlight.add(proc.id);
     try{
       const nowISO = new Date().toISOString();
@@ -6114,65 +6120,138 @@ export async function createPortalApp() {
     res.json({processId:process.id,withdrawnAt:now,public:false});
   });
 
-  // POST /api/processes/:id/reopen (registered advisor or Master reopens evaluation)
-  app.post('/api/processes/:id/reopen', requireAuthenticated, (req, res) => {
-    const identity=getPortalIdentity(req)!;const actorEmail=identity.email;
-    // Historical membership is retained for auditing, but never overrides revoked access.
-    if(!canAccessProcess(actorEmail,String(req.params.id)))return res.status(404).json({error:'Processo não encontrado.'});
-    const { globalRoles } = getUserRolesForEmail(actorEmail);
-
-    const advisor=getActiveProcessRoles(actorEmail,String(req.params.id)).includes('ADVISOR');
-    if(!globalRoles.includes('MASTER_ADMIN')&&!advisor)return res.status(403).json({error:'Somente o orientador responsável ou o Master pode reabrir o registro de conceito e ata.'});
-
-    const procIndex = processesStore.findIndex((p) => p.id === req.params.id);
-    if (procIndex === -1) {
-      return res.status(404).json({ error: 'Processo não encontrado.' });
-    }
-
-    const proc = processesStore[procIndex];
-    const operator=processOperator(res,actorEmail,[...globalRoles,...getActiveProcessRoles(actorEmail,proc.id)]);
+  // Reopen the evaluation before the first final delivery. Retire only its ata.
+  app.post('/api/processes/:id/reopen', requireAuthenticated, rateLimit({
+    windowMs:60_000,limit:60,keyGenerator:req=>getPortalIdentity(req)!.email,standardHeaders:'draft-8',legacyHeaders:false,
+  }), async (req, res) => {
+    const actorEmail=getPortalIdentity(req)!.email;
+    const processId=String(req.params.id);
+    const proc=processesStore.find(item=>item.id===processId);
+    if(!proc||!canAccessProcess(actorEmail,processId))return res.status(404).json({error:'Processo não encontrado.'});
+    const {globalRoles}=getUserRolesForEmail(actorEmail);
+    const activeRoles=getActiveProcessRoles(actorEmail,processId);
+    if(!globalRoles.includes('MASTER_ADMIN')&&!activeRoles.includes('ADVISOR'))return res.status(403).json({error:'Somente o orientador responsável ou o Master pode reabrir o registro de conceito e ata.'});
     if(proc.acervo?.submittedAt||proc.acervo?.firstSubmittedAt||proc.status==='CONCLUIDO')return res.status(409).json({error:'A entrega final já foi registrada. O registro de conceito e ata permanece encerrado.',code:'EVALUATION_LOCKED_BY_REPOSITORY'});
-    const reason=String(req.body?.reason||'').trim();
-    if(reason.length<10)return res.status(400).json({error:'Informe o motivo da reabertura com pelo menos 10 caracteres.'});
-    const jobs=signatureJobsStore.filter(job=>job.processId===proc.id&&job.status!=='CANCELED');
-    if(jobs.some(job=>!['SIGNED','ARCHIVED','DRIVE_SYNC_PENDING'].includes(job.status)&&(job.providerEnvelopeId||['SENDING','SENT','PARTIALLY_SIGNED'].includes(job.status))))return res.status(409).json({error:'Há documento já encaminhado à Asten. A reabertura foi bloqueada para não invalidar um registro externo; reconcilie ou cancele formalmente o envelope antes.',code:'ACTIVE_EXTERNAL_SIGNATURE'});
-    const before = JSON.parse(JSON.stringify(proc));
-    const now=new Date().toISOString();
-    for(const job of jobs.filter(item=>!['SIGNED','ARCHIVED','DRIVE_SYNC_PENDING'].includes(item.status))){job.status='CANCELED';job.lastError=`Invalidado pela reabertura administrativa: ${reason}`;job.updatedAt=now;}
-
-    const updated: ProcessData = {
-      ...proc,
-      etapaAtual: 'AVALIACAO',
-      status: 'EM_AVALIACAO',
-      avaliacao: {
-        ...proc.avaliacao,
-        reviewedAta: undefined,
-        submissionSha256: undefined,
-        status: 'PENDENTE',
-        documentRevision: proc.dataRevision + 1,
-        updatedAt: now
-      },
-      acervo:{...proc.acervo,publishFullWork:false,publishExpandedAbstract:false,isPublic:false,authorizationConfirmedAt:undefined,publicationRequestedAt:undefined,submittedAt:undefined,submittedBy:undefined},
-      dataRevision:proc.dataRevision+1,
-      updatedAt: now
-    };
-
-    processesStore[procIndex] = updated;
-
-    auditLogsStore.push({
-      id: `log-${Date.now()}`,
-      processId: proc.id,
-      actorEmail:operator.email,
-      actorRoles:operator.roles,
-      action: 'REABERTURA_AVALIACAO',
-      entityType: 'processo',
-      entityId: proc.id,
-      before,
-      after: {...updated,reopenReason:reason,...operator.context},
-      timestamp: now
-    });
-
-    persistPortalState();res.json(updated);
+    if(proc.avaliacao.status!=='CONCLUIDO')return res.json(proc);
+    const reason=typeof req.body?.reason==='string'?req.body.reason.trim():'';
+    if(reason.length<10||reason.length>1000)return res.status(400).json({error:'Informe o motivo da reabertura com 10 a 1.000 caracteres.'});
+    const operator=processOperator(res,actorEmail,[...globalRoles,...activeRoles]);
+    const currentRevision=proc.avaliacao.documentRevision;
+    const jobs=signatureJobsStore.filter(job=>job.processId===processId&&job.documentType==='ATA'&&job.status!=='CANCELED'
+      &&(currentRevision===undefined||job.sourceDataRevision===currentRevision));
+    if(evaluationReopenLocks.has(processId)||evaluationSaveInFlight.has(processId)
+      ||signatureDocumentCreationLocks.has(`${processId}|ATA|${signatureDocumentRevision(proc,'ATA')}`)
+      ||jobs.some(job=>signatureDispatchLocks.has(job.id))) {
+      return res.status(409).json({error:'A ata está sendo atualizada. Aguarde alguns instantes e tente novamente.',code:'EVALUATION_REOPEN_BUSY'});
+    }
+    evaluationReopenLocks.add(processId);
+    try {
+      jobs.forEach(assertAtaSignatureReadyToReopen);
+      const remoteJobs=jobs.filter(job=>job.provider==='ASTEN'&&job.providerEnvelopeId&&!ataSignatureCompleted(job));
+      const remoteStates=new Map<string,Awaited<ReturnType<typeof settleAstenAtaForReopen>>>();
+      if(remoteJobs.length){
+        const connection=await getPersistentAstenConnection();
+        if(!connection)throw new Error('A conexão com a Asten está indisponível. A ata poderá ser reaberta assim que a conexão voltar.');
+        for(const job of remoteJobs){
+          if(job.providerRepositoryId&&job.providerRepositoryId!==connection.repositoryId)throw new Error('O repositório conectado à Asten não corresponde ao envelope da ata.');
+          const status=await settleAstenAtaForReopen(job,{
+            read:id=>callAsten('getDadosEnvelope',{idEnvelope:id,getLobs:'N'},connection.token,10_000),
+            cancel:id=>callAsten('cancelarEnvelope',{idEnvelope:id,motivo:reason,anularAssinaturas:'N'},connection.token,10_000),
+            recordAttempt:async()=>{
+              if(!(await getPersistentAstenStatus()).enabled)throw new Error('O cancelamento aguarda a liberação da conexão com a Asten.');
+              const previous=job.ataReopenCancellationRequestedAt;
+              job.ataReopenCancellationRequestedAt=new Date().toISOString();
+              try{await persistPortalStateDurably();}
+              catch(error){job.ataReopenCancellationRequestedAt=previous;throw error;}
+            },
+            clearRejectedAttempt:async()=>{
+              const previous=job.ataReopenCancellationRequestedAt;
+              job.ataReopenCancellationRequestedAt=undefined;
+              try{await persistPortalStateDurably();}
+              catch(error){job.ataReopenCancellationRequestedAt=previous;throw error;}
+            },
+          });
+          remoteStates.set(job.id,status);
+        }
+      }
+      const index=processesStore.indexOf(proc);
+      if(index<0)throw new Error('O processo mudou durante a reabertura. Atualize a tela e tente novamente.');
+      const now=new Date().toISOString();
+      const previousDraft=evaluationDraftsStore.get(processId);
+      const previousJobs=jobs.map(job=>({...job}));
+      const retiredAtaVersion=Math.max(1,proc.avaliacao.reviewedAta?.version||0,...jobs.map(job=>job.documentVersion));
+      for(const job of jobs){
+        if(ataSignatureCompleted(job))continue;
+        const remote=remoteStates.get(job.id);
+        job.status=remote==='SIGNED'?'SIGNED':'CANCELED';
+        job.lastError=remote==='SIGNED'?undefined:'Versão substituída na reabertura de conceito e ata.';
+        if(remote)job.providerStatusCheckedAt=now;
+        job.updatedAt=now;
+      }
+      const updated:ProcessData={
+        ...proc,etapaAtual:'AVALIACAO',status:'EM_AVALIACAO',astenSignatureIntent:undefined,
+        avaliacao:{...proc.avaliacao,reviewedAta:undefined,submissionSha256:undefined,documentText:undefined,
+          dataReview:undefined,submittedAt:undefined,submittedBy:undefined,
+          status:'PENDENTE',documentRevision:proc.dataRevision+1,updatedAt:now},
+        acervo:{...proc.acervo,publishFullWork:false,publishExpandedAbstract:false,isPublic:false,authorizationConfirmedAt:undefined,publicationRequestedAt:undefined,submittedAt:undefined,submittedBy:undefined},
+        dataRevision:proc.dataRevision+1,updatedAt:now,
+      };
+      const answers={...proc.avaliacao.answers,RESULTADO:proc.avaliacao.resultadoCode||'',PARECER:proc.avaliacao.parecer||''};
+      if(proc.coorientador&&typeof proc.avaliacao.coadvisorPresent==='boolean'){
+        Object.assign(answers,{COORIENTADOR_PRESENTE:proc.avaliacao.coadvisorPresent?'Sim':'Não'});
+      }
+      evaluationDraftsStore.set(processId,{
+        processId,dataRevision:updated.dataRevision,answers,ataNarrative:proc.avaliacao.ataNarrative,
+        modelFingerprint:ataModelFingerprint(currentSettings.documentModels?.ATA),savedAt:now,savedBy:operator.email,
+      });
+      processesStore[index]=updated;
+      const auditId=`log-${randomBytes(12).toString('hex')}-ata-reopen`;
+      auditLogsStore.push({
+        id:auditId,processId,actorEmail:operator.email,actorRoles:operator.roles,action:'REABERTURA_AVALIACAO',entityType:'processo',entityId:processId,
+        before:proc,after:{...updated,reopenReason:reason,retiredAtaVersion,retiredSignatureJobs:jobs.map(job=>({id:job.id,status:job.status})),...operator.context},timestamp:now,
+      });
+      let reopened=updated;
+      try{await persistPortalStateDurably();}
+      catch{
+        if(getSupabaseRuntimeStatus().durablePersistenceReady){
+          try{
+            const remote=await loadPortalRuntimeState<PersistedPortalState>();
+            if(!remote)throw new Error('Estado não confirmado.');
+            applyPersistedState(remote);
+            remotePersistenceQueue=settlePreviousRuntimeWrites(remotePersistenceQueue);
+            const current=processesStore.find(item=>item.id===processId);
+            if(!current||current.dataRevision!==updated.dataRevision||current.avaliacao.status!=='PENDENTE'
+              ||!canAccessProcess(actorEmail,processId)
+              ||!remote.auditLogs?.some(log=>log.id===auditId&&log.action==='REABERTURA_AVALIACAO'))throw new Error('Reabertura não confirmada.');
+            reopened=current;
+          }catch{return res.status(503).json({error:'A reabertura ainda não foi confirmada. Atualize o TCC antes de tentar novamente.',code:'EVALUATION_REOPEN_NOT_CONFIRMED'});}
+        }else{
+          processesStore[index]=proc;
+          for(const [i,job] of jobs.entries())Object.assign(job,previousJobs[i]);
+          if(previousDraft)evaluationDraftsStore.set(processId,previousDraft);else evaluationDraftsStore.delete(processId);
+          auditLogsStore=auditLogsStore.filter(log=>log.id!==auditId);
+          return res.status(503).json({error:'Não foi possível salvar a reabertura. Tente novamente.',code:'EVALUATION_REOPEN_NOT_CONFIRMED'});
+        }
+      }
+      const reviewedAtaId=jobs.some(ataSignatureCompleted)?undefined:proc.avaliacao.reviewedAta?.fileId;
+      const retiredPdfs=jobs.filter(job=>job.status==='CANCELED'&&job.driveUnsignedFileId&&!job.driveUnsignedFileId.startsWith('local_govbr_'));
+      if(reviewedAtaId||retiredPdfs.length){
+        const settle=beginRuntimeRequestTask(req);
+        const cleanup=getGoogleWorkspaceAccessToken().then(token=>Promise.allSettled([
+          ...(reviewedAtaId?[trashReopenedAta(token,reviewedAtaId,processId)]:[]),
+          ...retiredPdfs.map(job=>trashReopenedAtaPdf(token,job.driveUnsignedFileId!,processId,job.id)),
+        ])).then(results=>{
+          if(results.some(result=>result.status==='rejected'))throw new Error('Limpeza incompleta.');
+        })
+          .catch(()=>console.warn('[Ata] Cópia anterior retirada do fluxo. A lixeira do Drive não foi confirmada.')).finally(settle);
+        if(process.env.VERCEL)waitUntil(cleanup);
+      }
+      return res.json(reopened);
+    }catch(error){
+      return res.status(409).json({error:error instanceof Error?error.message:'Não foi possível confirmar a reabertura da ata.',code:'EVALUATION_REOPEN_PENDING'});
+    }finally{
+      evaluationReopenLocks.delete(processId);
+    }
   });
 
   const processDocumentsFor = (process:ProcessData,email:string) => {

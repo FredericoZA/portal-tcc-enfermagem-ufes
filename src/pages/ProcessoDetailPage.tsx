@@ -133,6 +133,7 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
   const [signatureJobs,setSignatureJobs]=useState<SignatureJob[]>([]);
   const ataIsArchived=Boolean(process&&currentAtaArchived(process,signatureJobs));
   const [signatureWorking,setSignatureWorking]=useState('');
+  const [reopeningEvaluation,setReopeningEvaluation]=useState(false);
   const [signatureNotice,setSignatureNotice]=useState<{ok:boolean;text:string;documentType?:string}|null>(null);
   const [verifications,setVerifications]=useState<Array<{documentType:string;version:number;code:string;url:string;sha256?:string;signedAt?:string}>>([]);
   const [isDownloadingDossier,setIsDownloadingDossier]=useState(false);
@@ -927,16 +928,18 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
   };
 
   const handleReopenEvaluation = async () => {
-    const reason=(await portalPrompt('Informe o motivo formal da reabertura de conceito e ata (mínimo de 10 caracteres).',''));
+    if(reopeningEvaluation)return;
+    const reason=await portalPrompt('A ata anterior sairá do fluxo de assinatura. Informe o motivo da reabertura com pelo menos 10 caracteres.','');
     if (reason!==null) {
+      if(reason.trim().length<10||reason.trim().length>1000){portalNotice('Informe o motivo com 10 a 1.000 caracteres.');return;}
+      setReopeningEvaluation(true);
       try {
-        if(reason.trim().length<10){portalNotice('O motivo precisa ter pelo menos 10 caracteres.');return;}
         await apiClient.reopenEvaluation(process.id,reason.trim());
-        portalNotice('Registro de conceito e ata reaberto.');
         await loadData();
+        portalNotice('Conceito e ata reabertos. Confira os dados e gere a nova versão.');
       } catch (err: any) {
         portalNotice(err.message || 'Não foi possível reabrir conceito e ata.');
-      }
+      } finally {setReopeningEvaluation(false);}
     }
   };
 
@@ -1104,7 +1107,7 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
             lastProcessRevision.current={revision:saved.dataRevision,updatedAt:saved.updatedAt};
             setRemoteUpdatePending(false);setProcess(saved);
           }}
-          canReopen={!process.legacyRecord && (isMasterAdmin || isAdvisor) && !readOnly && !isAcervoSubmitted && !process.acervo?.firstSubmittedAt && process.status!=='CONCLUIDO'} onReopen={handleReopenEvaluation} onUpdated={(recorded,updatedDocuments,recovered)=>{
+          canReopen={!process.legacyRecord && (isMasterAdmin || isAdvisor) && !readOnly && !isAcervoSubmitted && !process.acervo?.firstSubmittedAt && process.status!=='CONCLUIDO'} reopening={reopeningEvaluation} onReopen={handleReopenEvaluation} onUpdated={(recorded,updatedDocuments,recovered)=>{
             setProcess(recorded);
             if(updatedDocuments)setDocuments(updatedDocuments);
             if(recovered)setSignatureNotice({ok:true,documentType:'ATA',text:'A ata já consta como registrada. Confira a versão salva abaixo.'});
