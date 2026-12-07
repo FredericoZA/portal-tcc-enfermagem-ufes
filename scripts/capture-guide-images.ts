@@ -97,7 +97,7 @@ try{
  await save('avaliacao',dialog,'Conceito escolhido e rascunho completo gerado no navegador; sem registro ou assinatura');
  await dialog.getByRole('button',{name:'Visualizar ata',exact:true}).click();
  const ataPreview=page.getByRole('dialog',{name:'Conferir Ata da defesa',exact:true});
- try{await ataPreview.waitFor({timeout:10000});await page.waitForTimeout(1500);await save('ata-previa',ataPreview.locator('div.border-t').last(),'Ações da prévia da ata com dados fictícios');await ataPreview.getByRole('button',{name:'Corrigir conceito ou ata',exact:true}).click();}catch{console.log('SKIP ata-previa: modelo não disponível neste servidor isolado');}
+ try{await ataPreview.waitFor({timeout:10000});await page.waitForTimeout(1500);await save('ata-previa',ataPreview.locator('div.border-t').last(),'Ações da prévia da ata com dados fictícios');await ataPreview.getByRole('button',{name:'Corrigir conceito e/ou ata',exact:true}).click();}catch{console.log('SKIP ata-previa: modelo não disponível neste servidor isolado');}
 
  const completed={...structuredClone(fixture),avaliacao:{status:'CONCLUIDO',resultadoCode:'APROVADO',resultadoLabel:'Aprovado',parecer:'O trabalho demonstra coerência entre objetivos, método e resultados. A banca recomenda a aprovação.',submittedAt:'2026-11-03T14:00:00.000Z',submittedBy:advisor},etapaAtual:'ASSINATURA',status:'AGUARDANDO_ASSINATURA'};
  await page.route(base+`/api/processes/${fixture.id}`,r=>r.fulfill({json:completed}));

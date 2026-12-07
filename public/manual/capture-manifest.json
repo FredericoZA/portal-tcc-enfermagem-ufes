@@ -101,10 +101,10 @@
       "id": "ata-previa",
       "file": "/manual/ata-previa.jpg",
       "scenario": "Ações da prévia da ata com dados fictícios. A captura mostra os atalhos de correção e a ação de registro.",
-      "sha256": "2a46bbb06e7da1b59f9c8ca2f822f9ae8d70453f81f7f7175563021d7a086edf",
+      "sha256": "6d7d6e5e2178e835b998cdae50cc9c7cf3adbfeff85d5cd2700d9f4a18ff0055",
       "width": 1024,
       "height": 63,
-      "capturedAt": "2026-12-07T22:55:46.048352+00:00",
+      "capturedAt": "2026-12-07T23:16:26.844368+00:00",
       "source": "Interface local compilada, com dados e integrações de teste."
     },
     {
