@@ -48,7 +48,9 @@ test('parecer continua sob revisão humana e não invoca API generativa', () => 
   assert.match(component, /Gerar rascunho de parecer/);
   assert.match(component, /standardOpinion\(\)/);
   assert.match(form, /function standardEvaluationOpinion/);
-  assert.match(component, /Confirme que o resultado|Confirmo que o resultado|Confirmo que o resultado, o parecer/);
+  assert.match(component, /key === 'PARECER'[\s\S]*?<textarea/);
+  assert.match(component, /onClick=\{\(\)=>void submit\(\)\}/);
+  assert.match(component, /apiClient\.submitEvaluation[^\n]+dataConfirmed: true/);
 });
 
 test('inventário crítico da produção corresponde ao tutorial atual', () => {
