@@ -12,9 +12,6 @@ export function conceptRegistrationBlocker(process: Pick<ProcessData, 'defesa'>)
   if (effectiveDefenseReservationStatus(process) !== 'CONFIRMADO') {
     return 'O registro de conceito e ata aguarda a confirmação do local da defesa.';
   }
-  if (!process.defesa.invitationSentAt) {
-    return 'O local está confirmado. O registro de conceito e ata aguarda o envio do convite à banca para este agendamento.';
-  }
   const defenseAt = Date.parse(process.defesa.startAt);
   if (!Number.isFinite(defenseAt)) return 'Confira a data e o horário da defesa com a secretaria.';
 }

@@ -412,7 +412,8 @@ export const apiClient = {
     `/api/processes/${encodeURIComponent(id)}/evaluation/schema?includeDraft=true`,{signal},
   ),
   saveEvaluationDraft:(id:string,answers:Record<string,string|number|boolean>,expectedDataRevision:number,documentText?:string,expectedModelFingerprint?:string)=>fetchApiRequest<{savedAt:string;answers:Record<string,string|number|boolean>;documentText?:string}>(`/api/processes/${encodeURIComponent(id)}/evaluation/draft`,{method:'PUT',body:JSON.stringify({answers,expectedDataRevision,documentText,expectedModelFingerprint})}),
-  previewEvaluation: (id:string,data:unknown)=>fetchApi<{previewToken:string;documentText?:string;documentLayout?:AtaReviewParagraph[];downloadUrl?:string;contentBase64?:string}>(`/api/processes/${encodeURIComponent(id)}/evaluation/preview`,{method:'POST',timeoutMs:LONG_REQUEST_TIMEOUT_MS,body:JSON.stringify(data)}),
+  openEvaluationDocs: (id:string,data:unknown)=>fetchApi<{docsUrl:string}>(`/api/processes/${encodeURIComponent(id)}/evaluation/preview`,{method:'POST',timeoutMs:LONG_REQUEST_TIMEOUT_MS,body:JSON.stringify(data)}),
+  previewEvaluation: (id:string,data:unknown)=>fetchApi<{previewToken:string;canEditInDocs?:boolean;documentText?:string;documentLayout?:AtaReviewParagraph[];downloadUrl?:string;contentBase64?:string}>(`/api/processes/${encodeURIComponent(id)}/evaluation/preview`,{method:'POST',timeoutMs:LONG_REQUEST_TIMEOUT_MS,body:JSON.stringify(data)}),
   submitEvaluation: (id: string, data: {
     resultadoCode:string; parecer:string; answers?:Record<string,string|number|boolean>;
     dataConfirmed:true; expectedDataRevision:number; expectedSchemaRevision:number;

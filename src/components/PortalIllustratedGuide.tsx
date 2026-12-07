@@ -134,8 +134,8 @@ export const guideActivities: GuideActivity[] = [
     ],
     done: 'O conceito e o parecer foram registrados. Acompanhe a assinatura da ata em Documentos administrativos.',
     help: [
-      'Registro indisponível: confira o horário da defesa, a confirmação do local, o envio do convite e se está na conta do orientador.',
-      'Dados cadastrais incorretos: volte a Verificar dados do processo antes do registro. Para ajustar o texto da prévia formatada, use Corrigir ata, marque a confirmação e clique em Salvar e continuar. A prévia por si só não registra o conceito.',
+      'Registro indisponível: confira a data e o horário da defesa, a confirmação do local e se está na conta do orientador.',
+      'Dados cadastrais incorretos: volte a Verificar dados do processo antes do registro. Em Corrigir ata, use os campos para atualizar nomes e título também no cadastro. Para editar o documento, use Editar no Google Docs. Depois de editar, atualize a prévia, confira o PDF e registre a ata.',
       'Reabrir conceito e ata só aparece enquanto o registro puder ser corrigido. A primeira entrega final bloqueia a reabertura, mesmo se a entrega for reaberta depois.',
     ],
   },

@@ -117,7 +117,7 @@ test('HTTP: orientador confere e registra avaliação; aluno é recusado; aparê
     assert.equal((await request('/api/does-not-exist')).status, 404);
     assert.equal((await request(route + '/schema', p.aluno1.email)).status, 403);
     assert.equal((await request(route + '/schema', master)).status, 403);
-    assert.equal((await request(`/api/processes/${local.id}/evaluation/schema`)).body.code, 'CONCEPT_STAGE_NOT_RELEASED');
+    assert.equal((await request(`/api/processes/${local.id}/evaluation/schema`)).status,200);
     const schema = await request(route + '/schema');
     assert.equal(schema.status, 200);
     assert.equal(schema.body.studio.docTemplates, undefined);
@@ -126,7 +126,7 @@ test('HTTP: orientador confere e registra avaliação; aluno é recusado; aparê
     assert.deepEqual((await request(entryRoute)).body,{...schema.body,draft:null});
     assert.equal((await request(entryRoute,p.aluno1.email)).status,403);
     assert.equal((await request(entryRoute,'')).status,401);
-    assert.equal((await request(`/api/processes/${local.id}/evaluation/schema?includeDraft=true`)).body.code,'CONCEPT_STAGE_NOT_RELEASED');
+    assert.equal((await request(`/api/processes/${local.id}/evaluation/schema?includeDraft=true`)).body.draft,null);
     const body = { answers:{COORIENTADOR_PRESENTE:'Não'}, signatureProvider:'GOV_BR',dataConfirmed: true, expectedDataRevision: p.dataRevision, expectedSchemaRevision: schema.body.studio.revision, resultadoCode: 'APROVADO', parecer: 'Avaliação realizada e dados conferidos.' };
     assert.equal((await request(route, p.aluno1.email, body)).status, 403);
     assert.equal((await request(route, master, body)).status, 403);
@@ -156,8 +156,7 @@ test('HTTP: orientador confere e registra avaliação; aluno é recusado; aparê
 
     assert.equal((await request(route,p.orientador.email,{...body,parecer:'Parecer alterado após a prévia.',previewToken:preview.body.previewToken})).body.code,'ATA_PREVIEW_REQUIRED');
     const earlyPreview=await request(`/api/processes/${local.id}/evaluation/preview`,p.orientador.email,body);
-    assert.equal(earlyPreview.status,409,JSON.stringify(earlyPreview.body));
-    assert.equal(earlyPreview.body.code,'CONCEPT_STAGE_NOT_RELEASED');
+    assert.equal(earlyPreview.status,200,JSON.stringify(earlyPreview.body));
     const recordCorrections={EXAMINER_2:'Alexandre Nome Corrigido',titulo:'Título corrigido na revisão da ata'};
     const beforeRecord=await request(`/api/processes/${p.id}`);
     assert.equal((await request(route,p.orientador.email,{...body,recordCorrections,previewToken:preview.body.previewToken})).body.code,'ATA_PREVIEW_REQUIRED');

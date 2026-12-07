@@ -209,7 +209,7 @@ import { createProfessionalPdf } from './server/documents/simplePdf';
 import { extractAstenSignedPdf } from './server/integrations/asten';
 import { buildProcessArchiveFileName, renamePortalProcessFolder, readExistingGeneratedInvitation, downloadDrivePdf, ensurePortalProcessDriveFolder, syncProcessDataMarkdown, inspectPortalDriveArtifact, preparePublicationSource, withdrawDriveFilePublicAccess, withdrawManyPublicDriveFiles, deleteAuthorizationPdfs, uploadGeneratedPdfToDrive, uploadProcessFormPdf, uploadSignedPdfToDrive, reserveProcessFormPdfId, readProcessFormPdfById, type ProcessFormArchiveType } from './server/integrations/googleDriveArchive';
 import {buildDriveProcessDataMarkdown,buildDriveProcessFileName} from './src/utils/driveProcessLayout';
-import { renderGoogleDriveTemplateToPdf,saveReviewedAta,exportReviewedAta,discardAtaCopy,cleanupExpiredAtaPreviews } from './server/integrations/googleDocsRenderer';
+import { renderGoogleDriveTemplateToPdf,saveReviewedAta,exportReviewedAta,discardAtaCopy,cleanupExpiredAtaPreviews,openAtaInGoogleDocs,refreshAtaDocsPreview,AtaDocsChangedError } from './server/integrations/googleDocsRenderer';
 import { dispatchTrackedEmail, workflowEmailCopies } from './server/integrations/trackedGmail';
 import { createCriticalAuditJournal, visibleCriticalAudit } from './server/criticalAuditPolicy';
 import { buildAuditFeed,buildPagedAuditFeed, decodeAuditCursor, emailDeliveryPreview, emailDeliveryAuditSummary } from './server/auditFeed';
@@ -1529,7 +1529,9 @@ async function finalizeConfirmedInvitation(process:ProcessData,run:WorkflowRun,a
    run.actions=run.actions.map(item=>item===recovered?{...action,status:'COMPLETED',externalId:delivered.id,completedAt:delivered.acceptedAt||delivered.attempts.at(-1)?.completedAt}:item);
    if(!run.actions.some(action=>action.status==='FAILED'))run.status='COMPLETED';
  }
- process.etapaAtual='CONVITE';process.status='AGUARDANDO_DEFESA';
+ if(process.avaliacao.status!=='CONCLUIDO'&&!['AVALIACAO','ASSINATURA','DOCUMENTOS','REPOSITORIO','CONCLUIDO'].includes(process.etapaAtual)){
+   process.etapaAtual='CONVITE';process.status='AGUARDANDO_DEFESA';
+ }
  process.defesa={...process.defesa,invitationSentAt:delivered.acceptedAt||delivered.attempts.at(-1)?.completedAt||new Date().toISOString(),
    invitationRecipients:[...new Set([delivered.recipient,...(delivered.additionalRecipients||[]),...(delivered.cc||[])])]};
  process.updatedAt=new Date().toISOString();
@@ -5595,22 +5597,46 @@ export async function createPortalApp() {
       const revised=reviseAtaRecord(p,req.body?.recordCorrections,currentSettings);
       const evaluation=acceptEvaluation(revised.process,{...req.body,dataConfirmed:true},currentSettings,operator.email);
       const binding=evaluationPreviewBinding(revised.process,actor,evaluation,provider,operator.email,revised.changes);
+      const docsAction=req.body?.docsAction;
+      if(docsAction!==undefined&&docsAction!=='open'&&docsAction!=='refresh'){
+        return res.status(400).json({error:'Ação de revisão inválida.'});
+      }
+      const secret=evaluationPreviewSecret();
+      const prior=docsAction?readEvaluationPreview(req.body?.previewToken,secret,binding)?.source:undefined;
+      if(docsAction&&!prior?.nativeRevision){
+        return res.status(409).json({error:'Visualize a ata atualizada para continuar a revisão.',code:'ATA_PREVIEW_REQUIRED'});
+      }
+      res.setHeader('Cache-Control','private, no-store');
+      if(docsAction==='open'&&prior){
+        const accessToken=await getGoogleWorkspaceAccessToken();
+        const docsUrl=await openAtaInGoogleDocs(accessToken,prior.fileId,p.id,operator.email);
+        return res.json({docsUrl});
+      }
       const candidate={...revised.process,avaliacao:{...p.avaliacao,...evaluation}};
       const variables=buildProcessVariables({process:candidate,eventCode:'EVALUATION_PREVIEW',actorEmail:operator.email,actorRoles:getActiveProcessRoles(actor,p.id)});variables.DEFESA_DATA_HORA=p.defesa.startAt;
       let documentText='';
       let rendered:Awaited<ReturnType<typeof renderGoogleDriveTemplateToPdf>>|undefined;
       const version=1+Math.max(0,...signatureJobsStore.filter(job=>job.processId===p.id&&job.documentType==='ATA').map(job=>job.documentVersion));
       const verificationCode=buildDocumentVerificationCode({...p,dataRevision:p.dataRevision+1},'ATA',version);
-      const pdf=await markPreview(await renderOfficialTemplatePdf(candidate,'ATA',verificationCode,variables,currentSettings.integrationStudio,text=>{documentText=text;},undefined,result=>{rendered=result;}));
+      const refreshed=docsAction==='refresh'&&prior
+        ?await refreshAtaDocsPreview(await getGoogleWorkspaceAccessToken(),prior.fileId,p.id)
+        :undefined;
+      const nativePreview=refreshed?.pdf??await renderOfficialTemplatePdf(candidate,'ATA',verificationCode,variables,currentSettings.integrationStudio,text=>{documentText=text;},undefined,result=>{rendered=result;});
+      const pdf=await markPreview(nativePreview);
       const download=getSupabaseRuntimeStatus().durablePersistenceReady&&pdf.length>2*1024*1024
         ?await createDrivePreviewTransfer({rootFolderId:currentSettings.driveRootFolderId||'',bytes:pdf,fileName:'PREVIA_ATA.pdf',mimeType:'application/pdf',processId:p.id,requesterBinding:sessionUploadBinding(getPortalIdentity(req)!),expiresInSeconds:600}):null;
       if(!download&&pdf.length>2*1024*1024)throw new Error('O transporte privado é necessário para esta prévia.');
       const live=processesStore.find(item=>item.id===p.id);
       if(live!==p||JSON.stringify(binding)!==JSON.stringify(evaluationPreviewBinding(revised.process,actor,evaluation,provider,operator.email,revised.changes)))return res.status(409).json({error:'Os dados ou o modelo mudaram durante a prévia. Visualize a Ata novamente.'});
-      const source=rendered?.previewFileId?{fileId:rendered.previewFileId,version,verificationCode}:undefined;
-      const token=evaluationPreviewToken(evaluationPreviewSecret(),binding,Date.now()+30*60_000,source);
-      res.setHeader('Cache-Control','private, no-store');return res.json({previewToken:token,documentText:documentText||evaluation.documentText,documentLayout:rendered?.documentLayout,downloadUrl:download?.url,contentBase64:download?undefined:pdf.toString('base64')});
-    }catch(error){return res.status(error instanceof EvaluationError?error.status:422).json({error:error instanceof Error?error.message:'Não foi possível gerar a prévia da Ata.'});}
+      const source=refreshed&&prior
+        ?{...prior,nativeRevision:refreshed.nativeRevision,nativeEdited:true}
+        :rendered?.previewFileId?{fileId:rendered.previewFileId,version,verificationCode,nativeRevision:rendered.previewRevision}:undefined;
+      const token=evaluationPreviewToken(secret,binding,Date.now()+(source?.nativeRevision?4*60:30)*60_000,source);
+      return res.json({previewToken:token,canEditInDocs:Boolean(source?.nativeRevision),documentText:documentText||evaluation.documentText,documentLayout:rendered?.documentLayout,downloadUrl:download?.url,contentBase64:download?undefined:pdf.toString('base64')});
+    }catch(error){
+      if(error instanceof AtaDocsChangedError)return res.status(409).json({error:error.message,code:'ATA_DOCS_CHANGED'});
+      return res.status(error instanceof EvaluationError?error.status:422).json({error:error instanceof Error?error.message:'Não foi possível gerar a prévia da Ata.'});
+    }
   });
 
   // POST /api/processes/:id/evaluation (Orientador submits evaluation)
@@ -5663,7 +5689,7 @@ export async function createPortalApp() {
     if(!reviewed||(!reviewed.source&&!localDocumentModelsEnabled()))return res.status(409).json({error:'Visualize a ata atualizada antes de confirmar o registro.',code:'ATA_PREVIEW_REQUIRED'});
     const missing=missingDocumentModels(['ATA']);if(missing.length)return res.status(409).json({error:'O Master precisa cadastrar o modelo da ata antes do registro.',code:'DOCUMENT_MODEL_REQUIRED',missingModels:missing});
     const correction=req.body?.correctedDocumentText;
-    if(correction!==undefined){
+    if(correction!==undefined&&!reviewed.source?.nativeEdited){
       try{evaluation=acceptEvaluation(revised.process,{...req.body,documentText:correction},currentSettings,operator.email);}
       catch(error){if(error instanceof EvaluationError)return res.status(error.status).json({error:error.message,code:error.code});throw error;}
     }
@@ -5707,19 +5733,21 @@ export async function createPortalApp() {
           savedFileId=await saveReviewedAta({
             accessToken,previewFileId:reviewed.source.fileId,folderId:folder.folderId,processId:proc.id,fileName,
             verificationCode:reviewed.source.verificationCode,text:correction===undefined?undefined:evaluation.documentText,
+            nativeRevision:reviewed.source.nativeRevision,nativeEdited:reviewed.source.nativeEdited,
           });
           const live=processesStore[procIndex];
           if(live!==proc||JSON.stringify(binding)!==JSON.stringify(evaluationPreviewBinding(revised.process,actorEmail,acceptEvaluation(revised.process,input,currentSettings,operator.email),signatureProvider,operator.email,revised.changes))||!getActiveProcessRoles(actorEmail,proc.id).includes('ADVISOR')){
             await discardAtaCopy(accessToken,savedFileId);
             return res.status(409).json({error:'Os dados ou o acesso mudaram durante a correção. Confira a ata atualizada.'});
           }
-          updated.avaliacao.reviewedAta={...reviewed.source,fileId:savedFileId,signaturePolicySnapshot:captureSignaturePolicySnapshot(updated,'ATA',currentSettings)};
+          updated.avaliacao.reviewedAta={fileId:savedFileId,version:reviewed.source.version,verificationCode:reviewed.source.verificationCode,signaturePolicySnapshot:captureSignaturePolicySnapshot(updated,'ATA',currentSettings)};
           updated.driveDataSync={
             fileId:updated.driveDataSync?.fileId,status:'PENDING',revision:updated.dataRevision,updatedAt:nowISO,
           };
           delete updated.avaliacao.documentText;
         }catch(error){
           if(savedFileId&&accessToken)await discardAtaCopy(accessToken,savedFileId).catch(()=>undefined);
+          if(error instanceof AtaDocsChangedError)return res.status(409).json({error:error.message,code:'ATA_DOCS_CHANGED'});
           return res.status(422).json({error:error instanceof Error?error.message:'Não foi possível salvar a ata formatada no Drive.'});
         }
       }
@@ -5771,6 +5799,13 @@ export async function createPortalApp() {
           return res.status(409).json({error:'Os dados mudaram durante o salvamento. Atualize e confira a ata.'});
         }
         throw error;
+      }
+      if(reviewed.source){
+        const previewFileId=reviewed.source.fileId;
+        const settle=beginRuntimeRequestTask(req);
+        const cleanup=getGoogleWorkspaceAccessToken().then(token=>discardAtaCopy(token,previewFileId))
+          .catch(()=>{console.warn('[Ata] A cópia de revisão será removida pela limpeza periódica.');}).finally(settle);
+        if(process.env.VERCEL)waitUntil(cleanup);
       }
       if(updated.astenSignatureIntent?.documentType==='ATA'){
         const settle=beginRuntimeRequestTask(req);

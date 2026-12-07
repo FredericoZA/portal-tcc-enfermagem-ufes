@@ -11,8 +11,8 @@ const DRIVE_V2_UPLOAD_API = 'https://www.googleapis.com/upload/drive/v2';
 const escapeQuery = (value: string) => value.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
 export type ProcessFormArchiveType='CADASTRO_INICIAL'|'CONFIRMACAO_LOCAL'|'AVALIACAO'|'DADOS_FINAIS'|(string & {});
 
-async function driveRequest(url: string, accessToken: string, init: RequestInit = {}) {
-  const response = await fetch(url, { ...init, signal:init.signal??AbortSignal.timeout(30_000), headers: { Authorization: `Bearer ${accessToken}`, ...(init.headers || {}) } });
+async function driveRequest(url: string, accessToken: string, init: RequestInit = {}, fetchImpl:typeof fetch=fetch) {
+  const response = await fetchImpl(url, { ...init, signal:init.signal??AbortSignal.timeout(30_000), headers: { Authorization: `Bearer ${accessToken}`, ...(init.headers || {}) } });
   if (!response.ok) {
     const payload = await response.json().catch(() => ({}));
     throw Object.assign(new Error(String(payload?.error?.message || `Google Drive respondeu ${response.status}.`)),{status:response.status});
@@ -27,12 +27,12 @@ export function isUnsafePrivateContainerPermission(permission:any):boolean{
   return !['owner','organizer','fileorganizer','writer','commenter','reader'].includes(role);
 }
 
-export async function listDriveFilePermissions(accessToken:string,fileId:string):Promise<any[]>{
+export async function listDriveFilePermissions(accessToken:string,fileId:string,fetchImpl:typeof fetch=fetch):Promise<any[]>{
   const permissions:any[]=[],seen=new Set<string>();
   let pageToken='';
   do{
     const params=new URLSearchParams({fields:'permissions(id,type,role,domain,emailAddress,view),nextPageToken',pageSize:'100',supportsAllDrives:'true',...(pageToken?{pageToken}:{})});
-    const response=await driveRequest(`${DRIVE_API}/files/${encodeURIComponent(fileId)}/permissions?${params}`,accessToken);
+    const response=await driveRequest(`${DRIVE_API}/files/${encodeURIComponent(fileId)}/permissions?${params}`,accessToken,{},fetchImpl);
     const result=await response.json();
     if(result.permissions!==undefined&&!Array.isArray(result.permissions))throw new Error('Não foi possível conferir as permissões do Google Drive.');
     permissions.push(...(result.permissions||[]));
