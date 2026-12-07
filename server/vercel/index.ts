@@ -144,19 +144,6 @@ function unavailable(res: Response, diagnostic: StartupFailure) {
   });
 }
 
-// Keep these fast, read-only routes on a separate function instance. The
-// application still executes the same session, access and revision checks.
-export async function handlePortalRead(req: Request, res: Response) {
-  const requestPath = String(req.url || '').split('?')[0];
-  const allowed = /^\/api\/(?:me|capabilities|academic-cycles)$/.test(requestPath)
-    || /^\/api\/processes\/[^/]+\/(?:detail|documents|verifications|evaluation\/schema|data-review\/schema)$/.test(requestPath);
-  if (!allowed || !['GET','HEAD'].includes(req.method)) {
-    res.setHeader('Cache-Control','no-store');
-    return res.status(404).json({error:'Recurso não encontrado.'});
-  }
-  return handler(req,res,true);
-}
-
 export default async function handler(req: Request, res: Response, isolatedReads = false) {
   if (!admitPortalRequest(req, res)) return;
   const preflight = productionPreflight();
@@ -189,4 +176,17 @@ export default async function handler(req: Request, res: Response, isolatedReads
     return res.json({ status: 'ok', timestamp: new Date().toISOString(), commit: deployedCommit() });
   }
   return state.app(req, res);
+}
+
+// Keep these fast, read-only routes on a separate function instance. The
+// application still executes the same session, access and revision checks.
+export async function handlePortalRead(req: Request, res: Response) {
+  const requestPath = String(req.url || '').split('?')[0];
+  const allowed = /^\/api\/(?:me|capabilities|academic-cycles)$/.test(requestPath)
+    || /^\/api\/processes\/[^/]+\/(?:detail|documents|verifications|evaluation\/schema|data-review\/schema)$/.test(requestPath);
+  if (!allowed || !['GET','HEAD'].includes(req.method)) {
+    res.setHeader('Cache-Control','no-store');
+    return res.status(404).json({error:'Recurso não encontrado.'});
+  }
+  return handler(req,res,true);
 }
