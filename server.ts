@@ -6122,9 +6122,9 @@ export async function createPortalApp() {
     windowMs:60_000,limit:60,keyGenerator:req=>getPortalIdentity(req)!.email,standardHeaders:'draft-8',legacyHeaders:false,
   }), async (req, res) => {
     const actorEmail=getPortalIdentity(req)!.email;
-    const processId=String(req.params.id);
-    const proc=processesStore.find(item=>item.id===processId);
-    if(!proc||!canAccessProcess(actorEmail,processId))return res.status(404).json({error:'Processo não encontrado.'});
+    const proc=processesStore.find(item=>item.id===req.params.id);
+    if(!proc||!canAccessProcess(actorEmail,proc.id))return res.status(404).json({error:'Processo não encontrado.'});
+    const processId=proc.id;
     const {globalRoles}=getUserRolesForEmail(actorEmail);
     const activeRoles=getActiveProcessRoles(actorEmail,processId);
     if(!globalRoles.includes('MASTER_ADMIN')&&!activeRoles.includes('ADVISOR'))return res.status(403).json({error:'Somente o orientador responsável ou o Master pode reabrir o registro de conceito e ata.'});
