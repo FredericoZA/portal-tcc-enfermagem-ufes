@@ -4,12 +4,18 @@ import { readFile, readdir } from 'node:fs/promises';
 
 test('every deployed API function uses an explicit compiled artifact and packaged resources', async () => {
   const adapters = (await readdir('api')).filter((file) => file.endsWith('.ts') && !file.endsWith('.d.ts')).sort();
-  const expected = ['index.ts', 'public-indicators.ts', 'replication-model.ts', 'runtime-asset.ts'];
-  assert.deepEqual(adapters, expected);
+  const bundles: Record<string, string> = {
+    'index.ts': 'index',
+    'portal-read.ts': 'index',
+    'public-indicators.ts': 'public-indicators',
+    'replication-model.ts': 'replication-model',
+    'runtime-asset.ts': 'runtime-asset',
+  };
+  assert.deepEqual(adapters, Object.keys(bundles));
   const config = JSON.parse(await readFile('vercel.json', 'utf8'));
   for (const adapter of adapters) {
     const source = await readFile('api/' + adapter, 'utf8');
-    const name = adapter.slice(0, -3);
+    const name = bundles[adapter];
     assert.ok(source.includes("loadBundle('../dist/server/vercel/" + name + ".cjs')"));
     assert.doesNotMatch(source, /from ['"]\.\.\/server\//);
     assert.match(config.functions['api/' + adapter].includeFiles, /dist\/server\/\*\*/);

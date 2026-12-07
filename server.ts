@@ -159,7 +159,7 @@ import {inspectGovbrReturnedPdf,assertGovbrManualApproval,type GovbrReviewConfir
 import {enqueueAstenWebhook,pendingAstenWebhooks,confirmAstenWebhookProcessed,astenWebhookInboxReady} from './server/integrations/astenWebhookInbox';
 import {astenInfrastructureCheck,infrastructureReadyForProduction} from './server/integrations/infrastructureReadiness';
 import {getAstenDocumentFolders,saveAstenDocumentFolders,resolveAstenDocumentFolder,validateAstenDocumentFolder} from './server/integrations/astenFolders';
-import {attachRuntimeRequestLifecycle,beginRuntimeRequestTask,createRuntimeRequestQueue,settlePreviousRuntimeWrites} from './server/runtimeRequestQueue';
+import {attachRuntimeRequestLifecycle,beginRuntimeRequestTask,createRuntimeRequestQueue,RuntimeRequestAdmissionError,settlePreviousRuntimeWrites} from './server/runtimeRequestQueue';
 import {beginRegistrationRequestTiming,registrationRequestTiming} from './server/registrationTiming';
 import {saveRegistrationDraftRuntimeState} from './server/integrations/supabase';
 import {selectReservationNoticeRecoveries} from './server/reservationNoticeRecovery';
@@ -201,7 +201,7 @@ import {
   enrichProcessDocumentsWithDrive
 } from './src/services/serverDriveSync';
 import { updateRuntimeDocumentTemplates } from './src/utils/documentTemplateEngine';
-import { assertPortalSessionConfigured, attachPortalIdentity, clearPortalSessionCookie, getPortalIdentity, hasAuthenticatedAccountView, hasRecentAuthentication, requireAuthenticated, setPortalSessionCookie, readAccountViewCookie, writeAccountViewCookie } from './server/security/firebaseAuth';
+import { assertPortalSessionConfigured, attachPortalIdentity, clearPortalSessionCookie, getPortalIdentity, hasAuthenticatedAccountView, hasRecentAuthentication, hasSignedPortalSession, requireAuthenticated, setPortalSessionCookie, readAccountViewCookie, writeAccountViewCookie } from './server/security/firebaseAuth';
 import {astenStatusCheckDue,ASTEN_STATUS_CHECK_INTERVAL_MS} from './server/workflow/astenAtaStatus';
 import { assertAstenEnvelopeAuthentication, assertAstenEnvelopeDestination, assertAstenEnvelopeSigners, buildAstenEnvelopeParams, callAsten, connectPersistentAsten, extractAstenEnvelopeIdentity, getAstenSigningProfile, getPersistentAstenConnection, getAstenSignerPhones, getPersistentAstenStatus, inferAstenJobStatus, readAstenSignatureState, safeCompareWebhookSecret } from './server/integrations/asten';
 import { persistStudioRuntimeImage, appendSupabaseAuditEvent, claimAstenEnvelopeDispatch, startPreparedAstenEnvelopeDispatch, currentPortalRuntimeRevision, portalRuntimeSnapshotRevision, readCachedPortalRuntimeState, readPortalRuntimeRevision, publicPortalRevisionToken, getSupabaseRuntimeStatus, getSupabaseRuntimeConnectionStatus, loadPortalCalendarSnapshot, loadPortalRuntimeState, loadPortalRuntimeLiteState, refreshPortalRuntimeState, refreshPortalRuntimeLiteState, loadPortalRuntimeLeanState, refreshPortalRuntimeLeanState, refreshPortalSignatureState, readArchivedSettingsBefore, savePortalRuntimeState, testSupabaseRuntimeConnection, updateAstenEnvelopeDispatch } from './server/integrations/supabase';
@@ -2541,8 +2541,8 @@ async function archiveSignatureJobAutomatically(job:SignatureJob,archiveOnly=fal
 }
 function findAstenEnvelopeId(b:any):string|null{const f=[b?.idEnvelope,b?.Envelope?.id,b?.envelope?.id,b?.data?.idEnvelope,b?.response?.data?.idEnvelope].find(v=>v!==undefined&&v!==null&&String(v));return f?String(f):null;}
 
-export async function createPortalApp() {
-  const liteRuntimeReadsEnabled=process.env.PORTAL_RUNTIME_LITE_READS==='true';
+export async function createPortalApp({isolatedReads=false}:{isolatedReads?:boolean}={}) {
+  const liteRuntimeReadsEnabled=isolatedReads||process.env.PORTAL_RUNTIME_LITE_READS==='true';
   if(productionRuntime&&!bootstrapMasterEmail&&!persistedPortalState.settings?.masterEmail)throw new Error('Implantação bloqueada: configure PORTAL_BOOTSTRAP_MASTER_EMAIL para definir o primeiro Master sem usar dados de demonstração.');
   if((process.env.NODE_ENV==='production'||Boolean(process.env.VERCEL))&&!getSupabaseRuntimeStatus().durablePersistenceReady)throw new Error('Implantação bloqueada: configure a persistência durável do Supabase antes de iniciar o portal em produção.');
   if(productionRuntime){
@@ -2710,6 +2710,7 @@ export async function createPortalApp() {
   };
 
   const acquireRuntimeRequest=createRuntimeRequestQueue();
+  let lastRuntimeContentionLogAt=0;
   app.use('/api', async (req, res, next) => {
     const registrationTiming=beginRegistrationRequestTiming(req,res);
     const durable = getSupabaseRuntimeStatus().durablePersistenceReady;
@@ -2728,10 +2729,15 @@ export async function createPortalApp() {
     let releaseRuntimeRequest:()=>void;
     const finishQueueTiming=registrationTiming?.measure('queue_wait');
     try{
-      releaseRuntimeRequest=await acquireRuntimeRequest(waitingCancellation.signal);
-    }catch{
+      const priority=/^(POST|PUT|PATCH|DELETE)$/.test(req.method)&&hasSignedPortalSession(req)?'foreground':'normal';
+      releaseRuntimeRequest=await acquireRuntimeRequest(waitingCancellation.signal,priority);
+    }catch(error){
       finishQueueTiming?.();
       if(!res.destroyed&&!req.aborted){
+        if(error instanceof RuntimeRequestAdmissionError&&Date.now()-lastRuntimeContentionLogAt>=60_000){
+          lastRuntimeContentionLogAt=Date.now();
+          console.warn('[Runtime] Limite de espera atingido.',JSON.stringify({method:req.method,code:error.code}));
+        }
         res.setHeader('Retry-After','5');
         const reservationHtml=reservationRuntimeUnavailablePage(req.path,req.originalUrl);
         if(reservationHtml){
@@ -3249,7 +3255,7 @@ export async function createPortalApp() {
   }
   function scheduleAstenCallbackReconciliation(eventId?:string):void {
     const task=(async()=>{
-      const release=await acquireRuntimeRequest();
+      const release=await acquireRuntimeRequest(undefined,'background');
       try{
         remotePersistenceQueue=settlePreviousRuntimeWrites(remotePersistenceQueue);
         await remotePersistenceQueue;
@@ -3269,7 +3275,7 @@ export async function createPortalApp() {
     // A separate lease starts after this GET releases its own lease. Attaching
     // a request task here would deadlock while waiting for that same release.
     const task=(async()=>{
-      const release=await acquireRuntimeRequest();
+      const release=await acquireRuntimeRequest(undefined,'background');
       try{
         remotePersistenceQueue=settlePreviousRuntimeWrites(remotePersistenceQueue);
         await remotePersistenceQueue;
@@ -3348,7 +3354,7 @@ export async function createPortalApp() {
     if(!job||scheduledAstenChecks.has(job.id))return;
     scheduledAstenChecks.add(job.id);
     const task=(async()=>{
-      const release=await acquireRuntimeRequest();
+      const release=await acquireRuntimeRequest(undefined,'background');
       try{
         remotePersistenceQueue=settlePreviousRuntimeWrites(remotePersistenceQueue);
         await remotePersistenceQueue;
@@ -5788,9 +5794,9 @@ export async function createPortalApp() {
         throw error;
       }
       if(!localPreview){
-        const settle=beginRuntimeRequestTask(req);
+        // The temporary file cleanup does not read or modify runtime state.
         const cleanup=getGoogleWorkspaceAccessToken().then(token=>discardAtaCopy(token,reviewedSource!.fileId))
-          .catch(()=>{console.warn('[Ata] A cópia de revisão será removida pela limpeza periódica.');}).finally(settle);
+          .catch(()=>{console.warn('[Ata] A cópia de revisão será removida pela limpeza periódica.');});
         if(process.env.VERCEL)waitUntil(cleanup);
       }
       if(updated.astenSignatureIntent?.documentType==='ATA'){
@@ -6247,14 +6253,13 @@ export async function createPortalApp() {
       const reviewedAtaId=jobs.some(job=>ataSignatureCompleted(job)||remoteStates.get(job.id)==='ARCHIVED')?undefined:proc.avaliacao.reviewedAta?.fileId;
       const retiredPdfs=jobs.filter(job=>job.status==='CANCELED'&&job.driveUnsignedFileId&&!job.driveUnsignedFileId.startsWith('local_govbr_'));
       if(reviewedAtaId||retiredPdfs.length){
-        const settle=beginRuntimeRequestTask(req);
         const cleanup=getGoogleWorkspaceAccessToken().then(token=>Promise.allSettled([
           ...(reviewedAtaId?[trashReopenedAta(token,reviewedAtaId,processId)]:[]),
           ...retiredPdfs.map(job=>trashReopenedAtaPdf(token,job.driveUnsignedFileId!,processId,job.id)),
         ])).then(results=>{
           if(results.some(result=>result.status==='rejected'))throw new Error('Limpeza incompleta.');
         })
-          .catch(()=>console.warn('[Ata] Cópia anterior retirada do fluxo. A lixeira do Drive não foi confirmada.')).finally(settle);
+          .catch(()=>console.warn('[Ata] Cópia anterior retirada do fluxo. A lixeira do Drive não foi confirmada.'));
         if(process.env.VERCEL)waitUntil(cleanup);
       }
       return res.json(reopened);

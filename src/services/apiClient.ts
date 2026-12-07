@@ -64,14 +64,10 @@ async function recoverRuntimeRequest<T>(request:()=>Promise<T>,options:ApiReques
       if(attempt>=retries||!(error instanceof ApiRequestError)||error.status!==503
         ||(error.code!=='RUNTIME_BUSY'&&!(read&&error.code==='RUNTIME_STATE_UNAVAILABLE'))
         ||typeof seconds!=='number'||!Number.isFinite(seconds)||seconds<0||seconds>30)throw error;
-      const stagger=error.code==='RUNTIME_STATE_UNAVAILABLE'?Math.floor(Math.random()*350):0;
+      const stagger=(!read&&seconds>0)||error.code==='RUNTIME_STATE_UNAVAILABLE'?Math.floor(Math.random()*350):0;
       await waitForAuditLogRetry(signal,seconds*1000+100+stagger);
     }
   }
-}
-
-function requestAfterRuntimeBusy<T>(path:string,options:ApiRequestOptions):Promise<T>{
-  return recoverRuntimeRequest(()=>fetchApi<T>(path,options),options,{retries:1,read:false});
 }
 
 async function syncProcessDriveReaders(afterProcessId?:string){
@@ -218,11 +214,13 @@ async function fetchApi<T>(endpoint:string,options:ApiRequestOptions={}, {retrie
   return structuredClone(await pending) as T;
  }
  if(['GET','HEAD'].includes(method))return read();
- return withPortalOperation(requestOperationLabel(endpoint),()=>fetchApiRequest<T>(endpoint,options));
+ return withPortalOperation(requestOperationLabel(endpoint),()=>
+   recoverRuntimeRequest(()=>fetchApiRequest<T>(endpoint,options),options,{retries:1,read:false}));
 }
 
 async function downloadApiFile(endpoint:string):Promise<{blob:Blob;fileName:string}>{
- return withPortalOperation('Preparando o documento para download…',()=>downloadApiFileRequest(endpoint));
+ return withPortalOperation('Preparando o documento para download…',()=>
+   recoverRuntimeRequest(()=>downloadApiFileRequest(endpoint),{},{retries:1,read:true}));
 }
 
 export async function downloadApiFileRequest(endpoint: string, options: Pick<ApiRequestOptions, 'signal' | 'timeoutMs'> = {}): Promise<{ blob: Blob; fileName: string }> {
@@ -237,7 +235,8 @@ export async function downloadApiFileRequest(endpoint: string, options: Pick<Api
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({}));
       reportExpiredSession(response.status,errorData.code,identityRevision);
-      throw new Error(errorData.error || errorData.message || `Erro HTTP ${response.status}`);
+      const retryAfter=response.headers.get('Retry-After');
+      throw new ApiRequestError(errorData.error || errorData.message || `Erro HTTP ${response.status}`,response.status,errorData.code,undefined,retryAfter&&/^\d+$/.test(retryAfter)?Number(retryAfter):undefined);
     }
 
     const disposition = response.headers.get('content-disposition') || '';
@@ -340,7 +339,7 @@ export const apiClient = {
   }),
   getMe: () => fetchApi<{ userEmail: string; globalRoles: any[]; memberships: any[]; isAuthenticated: boolean; canRegisterProcess: boolean; viewingAccount?: string | null; accountView?: { masterEmail: string; targetName: string } | null }>('/api/me',{},{retries:0}),
   getAuthStatus:()=>fetchApi<{otp:{configured:boolean};google:{oauthConfigured:boolean;connected:boolean};bootstrapMasterConfigured:boolean}>('/api/setup/status'),
-  requestLoginCode:(email:string)=>requestAfterRuntimeBusy<{sent:boolean;expiresInMinutes:number;message:string}>('/api/auth/request-code',{method:'POST',body:JSON.stringify({email})}),
+  requestLoginCode:(email:string)=>fetchApi<{sent:boolean;expiresInMinutes:number;message:string}>('/api/auth/request-code',{method:'POST',body:JSON.stringify({email})}),
   verifyLoginCode:async(email:string,code:string)=>{
     const result=await fetchApi<any>('/api/auth/verify-code',{method:'POST',body:JSON.stringify({email,code})});
     // Successful OTP replaces the cookie, including in-place reauthentication.
@@ -418,7 +417,10 @@ export const apiClient = {
   getEvaluationForm:(id:string,signal?:AbortSignal)=>fetchApi<EvaluationSchema & {draft:EvaluationDraftData|null}>(
     `/api/processes/${encodeURIComponent(id)}/evaluation/schema?includeDraft=true`,{signal},
   ),
-  saveEvaluationDraft:(id:string,answers:Record<string,string|number|boolean>,expectedDataRevision:number,ataNarrative?:AtaNarrative,expectedModelFingerprint?:string)=>fetchApiRequest<EvaluationDraftData>(`/api/processes/${encodeURIComponent(id)}/evaluation/draft`,{method:'PUT',body:JSON.stringify({answers,expectedDataRevision,ataNarrative,expectedModelFingerprint})}),
+  saveEvaluationDraft:(id:string,answers:Record<string,string|number|boolean>,expectedDataRevision:number,ataNarrative?:AtaNarrative,expectedModelFingerprint?:string)=>{
+    const options={method:'PUT',body:JSON.stringify({answers,expectedDataRevision,ataNarrative,expectedModelFingerprint})};
+    return recoverRuntimeRequest(()=>fetchApiRequest<EvaluationDraftData>(`/api/processes/${encodeURIComponent(id)}/evaluation/draft`,options),options,{retries:1,read:false});
+  },
   previewEvaluation: (id:string,data:unknown)=>fetchApi<{previewToken:string;closingWordingAvailable?:boolean;documentText?:string;downloadUrl?:string;contentBase64?:string}>(`/api/processes/${encodeURIComponent(id)}/evaluation/preview`,{method:'POST',timeoutMs:LONG_REQUEST_TIMEOUT_MS,body:JSON.stringify(data)}),
   submitEvaluation: (id: string, data: {
     resultadoCode:string; parecer:string; answers?:Record<string,string|number|boolean>;
@@ -513,7 +515,7 @@ export const apiClient = {
   respondCoauthorInvitation:(id:string,decision:'ACCEPT'|'REJECT')=>fetchApi<ProcessData>(`/api/processes/${id}/coauthor-acceptance`,{method:'POST',body:JSON.stringify({decision})}),
   getAdministrationTransfers:()=>fetchApi<any[]>('/api/admin/administration-transfers'),
   getMyPendingAdministrationTransfers:()=>fetchApi<any[]>('/api/administration-transfers/pending'),
-  createAdministrationTransfer:(role:'MASTER_ADMIN'|'COMMISSION_PRESIDENT',targetEmail:string)=>requestAfterRuntimeBusy<any>('/api/admin/administration-transfers',{method:'POST',body:JSON.stringify({role,targetEmail})}),
+  createAdministrationTransfer:(role:'MASTER_ADMIN'|'COMMISSION_PRESIDENT',targetEmail:string)=>fetchApi<any>('/api/admin/administration-transfers',{method:'POST',body:JSON.stringify({role,targetEmail})}),
   acceptAdministrationTransfer:(id:string)=>fetchApi<any>(`/api/admin/administration-transfers/${encodeURIComponent(id)}/accept`,{method:'POST'}),
   cancelAdministrationTransfer:(id:string)=>fetchApi<any>(`/api/admin/administration-transfers/${encodeURIComponent(id)}/cancel`,{method:'POST'}),
   updateRecoveryEmails:(emails:string[])=>fetchApi<GlobalSettings>('/api/admin/recovery-emails',{method:'PATCH',body:JSON.stringify({emails})}),

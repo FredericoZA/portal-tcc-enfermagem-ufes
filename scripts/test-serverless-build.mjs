@@ -20,13 +20,17 @@ try {
   for (const resource of ['fonts', 'assets']) await cp(path.join(root, 'server/documents', resource), path.join(directory, 'server/documents', resource), { recursive: true });
   await symlink(path.join(root, 'node_modules'), path.join(directory, 'node_modules'), 'dir');
   await writeFile(path.join(directory, 'package.json'), '{"type":"module"}\n');
-  const names = ['index', 'runtime-asset', 'replication-model', 'public-indicators'];
+  const names = ['index', 'runtime-asset', 'replication-model', 'public-indicators', 'portal-read'];
   const adapters = (await readdir(path.join(root, 'api'))).filter((name) => name.endsWith('.ts') && !name.endsWith('.d.ts')).sort();
   assert.deepEqual(adapters, names.map((name) => name + '.ts').sort(), 'Every deployable API adapter must participate in the artifact smoke test.');
+  // Vercel loads each function in a separate instance. The separate path
+  // supplies the equivalent module-state isolation in this fixture.
+  await cp(path.join(directory, 'dist/server'), path.join(directory, 'read-worker/server'), {recursive:true});
   for (const name of names) {
     const source = await readFile(path.join(root, 'api', name + '.ts'), 'utf8');
     const { code } = await transform(source, { loader: 'ts', format: 'esm', target: 'node22' });
-    await writeFile(path.join(directory, 'api', name + '.js'), code);
+    const emitted = name === 'portal-read' ? code.replace('../dist/server/', '../read-worker/server/') : code;
+    await writeFile(path.join(directory, 'api', name + '.js'), emitted);
   }
   const emittedFiles = [...await readdir(path.join(directory, 'api'), { recursive: true }), ...await readdir(path.join(directory, 'dist/server'), { recursive: true })];
   assert.ok(emittedFiles.every((name) => !String(name).endsWith('.ts')), 'Smoke staging must contain no TypeScript application source.');
@@ -182,6 +186,37 @@ try {
   const indicatorBundle=await readFile(path.join(directory,'dist/server/vercel/public-indicators.cjs'),'utf8');
   assert.doesNotMatch(indicatorBundle,/loadIntegrationSecret|GOOGLE_OAUTH_CLIENT_SECRET|sendGmailMessage|ASTEN_|createPortalApp/,'Public aggregates must not load the application or provider credential modules.');
 
+  // Ordinary process reads use their own function and keep private admission.
+  const readMatch = productionConfig.rewrites.find(({source}) => source.includes('detail|documents|verifications'));
+  assert.equal(readMatch?.destination, '/api/portal-read');
+  const processDetail = '/api/processes/synthetic-id/detail?includeAudit=false';
+  assert.equal((await get(processDetail)).status, 401);
+  assert.equal((await get('/api/processes/synthetic-id/evaluation/schema')).status, 401);
+  const readOnly = await fetch(base + processDetail, {method:'POST'});
+  assert.equal(readOnly.status, 404);
+  const unknown = await get('/api/portal-read');
+  assert.equal(unknown.status, 404);
+  assert.match(unknown.headers.get('cache-control') || '', /no-store/);
+  await get('/__smoke/hold-runtime');
+  const busyMain = get('/api/settings');
+  try {
+    for(let attempt=0;attempt<100;attempt++){
+      if((await (await get('/__smoke/runtime-held')).json()).held)break;
+      await new Promise(resolve=>setTimeout(resolve,10));
+    }
+    assert.equal((await (await get('/__smoke/runtime-held')).json()).held,true);
+    const beforeRead=(await (await get('/__smoke/calls')).json()).calls.length;
+    const parallel = await fetch(base + '/api/capabilities', { signal:AbortSignal.timeout(2_000) });
+    assert.equal(parallel.status,200);
+    assert.ok(Array.isArray((await parallel.json()).features));
+    const isolatedCalls=(await (await get('/__smoke/calls')).json()).calls.slice(beforeRead);
+    assert.deepEqual(isolatedCalls,[{host:'database.example.invalid',path:'/rest/v1/portal_runtime_state',method:'GET'}],
+      'A warm consultation does not wait for a different function or fetch a full snapshot.');
+  } finally {
+    await get('/__smoke/release-runtime');
+    await busyMain;
+  }
+
   // Exhaust the download admission budget without provider access. A valid
   // provider operation must then stop at 429, before OAuth or Drive is called.
   for (let attempt = 0; attempt < 60; attempt++) await get('/replication?slug=invalid');
@@ -193,7 +228,7 @@ try {
   assert.deepEqual(final.unexpected, [], 'All upstream requests must be expected synthetic reads.');
   assert.ok(final.calls.some((call) => call.host === 'oauth2.googleapis.com'));
   assert.ok(final.calls.some((call) => call.path === '/drive/v3/files/image_fixture_123'));
-  console.log('Serverless artifacts: old ESM failure reproduced; four emitted wrappers, real app startup, SVG/Drive images, OAuth/ZIP, public historical aggregates and admission passed in plain Node. No real provider traffic.');
+  console.log('Serverless artifacts: old ESM failure reproduced; five emitted wrappers, real app startup, SVG/Drive images, OAuth/ZIP, public historical aggregates and admission passed in plain Node. No real provider traffic.');
 } finally {
   if (child && child.exitCode === null) {
     child.kill('SIGTERM');

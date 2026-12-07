@@ -115,11 +115,13 @@ test('missing additive RPCs use the confirmed installed projections; denied/inva
  await assert.rejects(refreshPortalSignatureState(),/dados inválidos/);denied=true;await assert.rejects(refreshPortalSignatureState(),/403/);
 });
 
-test('signature-triggered recovery retains its FIFO and full refresh before workflows/providers',async()=>{
+test('signature-triggered recovery uses the background queue and refreshes full state before workflows/providers',async()=>{
  const source=await readFile('server.ts','utf8');
  for(const[name,end]of [['scheduleRepositorySignatureRecovery','function currentAstenCheckDue'],['scheduleCurrentAstenCheck','async function recoverReservationNotices']]){
   const start=source.indexOf(`function ${name}`),stop=source.indexOf(end,start),body=source.slice(start,stop);
-  assert.ok(start>0&&stop>start);assert.match(body,/await acquireRuntimeRequest\(\)/);assert.match(body,/await refreshPortalRuntimeState<PersistedPortalState>\(\)/);
+  assert.ok(start>0&&stop>start);const acquire=body.indexOf("await acquireRuntimeRequest(undefined,'background')");
+  const refresh=body.indexOf('await refreshPortalRuntimeState<PersistedPortalState>()');
+  assert.ok(acquire>=0&&refresh>acquire);
  }
  assert.match(source,/readProjection==='SIGNATURES'\s*\?await refreshPortalSignatureState/);
  assert.match(source,/if\(state\.registrationDrafts\)registrationDraftsStore=/);

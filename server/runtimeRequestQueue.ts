@@ -8,6 +8,9 @@ export class RuntimeRequestAdmissionError extends Error {
   }
 }
 
+type RuntimeRequestPriority = 'foreground' | 'normal' | 'background';
+const priorities: Record<RuntimeRequestPriority, number> = {foreground:2,normal:1,background:0};
+
 interface RuntimeRequestQueueOptions {
   maxWaiting?:number;
   waitTimeoutMs?:number;
@@ -16,7 +19,7 @@ interface RuntimeRequestQueueOptions {
   cancel?:(timer:unknown)=>void;
 }
 
-/** Keeps one instance's mutable runtime stable, with bounded FIFO admission.
+/** Keeps one instance's mutable runtime stable, with bounded admission and FIFO within each priority.
  * Cancellation removes a waiter only. Once granted, a lease is released solely
  * by its owner after the protected work finishes, never by an abort or timer. */
 export function createRuntimeRequestQueue(options:RuntimeRequestQueueOptions={}) {
@@ -26,7 +29,7 @@ export function createRuntimeRequestQueue(options:RuntimeRequestQueueOptions={})
   const now=options.now||Date.now;
   const schedule=options.schedule||((callback,delay)=>setTimeout(callback,delay));
   const cancel=options.cancel||(timer=>clearTimeout(timer as ReturnType<typeof setTimeout>));
-  type Waiter={state:'WAITING'|'GRANTED'|'CANCELED';expiresAt:number;signal?:AbortSignal;abort?:()=>void;timer?:unknown;resolve:(release:()=>void)=>void;reject:(error:RuntimeRequestAdmissionError)=>void};
+  type Waiter={priority:number;state:'WAITING'|'GRANTED'|'CANCELED';expiresAt:number;signal?:AbortSignal;abort?:()=>void;timer?:unknown;resolve:(release:()=>void)=>void;reject:(error:RuntimeRequestAdmissionError)=>void};
   const waiting:Waiter[]=[];
   let active=false;
 
@@ -62,13 +65,14 @@ export function createRuntimeRequestQueue(options:RuntimeRequestQueueOptions={})
       }
     };
   };
-  return (signal?:AbortSignal):Promise<()=>void>=>{
+  return (signal?:AbortSignal,priority:RuntimeRequestPriority='normal'):Promise<()=>void>=>{
     if(signal?.aborted)return Promise.reject(new RuntimeRequestAdmissionError('RUNTIME_REQUEST_CANCELED'));
     if(!active){active=true;return Promise.resolve(createLease());}
     if(waiting.length>=maxWaiting)return Promise.reject(new RuntimeRequestAdmissionError('RUNTIME_REQUEST_QUEUE_FULL'));
     return new Promise((resolve,reject)=>{
-      const waiter:Waiter={state:'WAITING',expiresAt:now()+waitTimeoutMs,signal,resolve,reject};
-      waiting.push(waiter);
+      const waiter:Waiter={priority:priorities[priority],state:'WAITING',expiresAt:now()+waitTimeoutMs,signal,resolve,reject};
+      const nextLower=waiting.findIndex(queued=>queued.priority<waiter.priority);
+      waiting.splice(nextLower<0?waiting.length:nextLower,0,waiter);
       waiter.timer=schedule(()=>rejectWaiter(waiter,'RUNTIME_REQUEST_QUEUE_TIMEOUT'),waitTimeoutMs);
       if(signal){
         waiter.abort=()=>rejectWaiter(waiter,'RUNTIME_REQUEST_CANCELED');

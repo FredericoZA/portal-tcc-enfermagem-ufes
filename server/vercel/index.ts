@@ -94,7 +94,7 @@ function classifyStartupFailure(error: unknown, stage?: StartupStage): StartupFa
 let startupPromise: Promise<StartupState> | null = null;
 let retryStartupAt = 0;
 
-function startup(): Promise<StartupState> {
+function startup(isolatedReads: boolean): Promise<StartupState> {
   if (!startupPromise || (retryStartupAt && Date.now() >= retryStartupAt)) {
     retryStartupAt = 0;
     // This handler is emitted at dist/server/vercel/index.cjs. Keep the main
@@ -103,7 +103,7 @@ function startup(): Promise<StartupState> {
       .then(async ({ createPortalApp }) => {
         try {
           if (typeof createPortalApp !== 'function') throw Object.assign(new Error('Bundle sem createPortalApp.'), { code: 'PORTAL_SERVER_EXPORT_MISSING' });
-          const app = await createPortalApp();
+          const app = await createPortalApp({ isolatedReads });
           return { app: app as StartupState['app'], error: null };
         } catch (error) {
           safeStartupLog('CREATE_APP', error);
@@ -144,7 +144,7 @@ function unavailable(res: Response, diagnostic: StartupFailure) {
   });
 }
 
-export default async function handler(req: Request, res: Response) {
+export default async function handler(req: Request, res: Response, isolatedReads = false) {
   if (!admitPortalRequest(req, res)) return;
   const preflight = productionPreflight();
   if (preflight) return unavailable(res, preflight);
@@ -168,7 +168,7 @@ export default async function handler(req: Request, res: Response) {
     }
   }
 
-  const state = await startup();
+  const state = await startup(isolatedReads);
   if (!state.app) return unavailable(res, classifyStartupFailure(state.error, state.stage));
 
   if (requestPath === '/api/health' || requestPath === '/health') {
@@ -176,4 +176,17 @@ export default async function handler(req: Request, res: Response) {
     return res.json({ status: 'ok', timestamp: new Date().toISOString(), commit: deployedCommit() });
   }
   return state.app(req, res);
+}
+
+// Keep these fast, read-only routes on a separate function instance. The
+// application still executes the same session, access and revision checks.
+export async function handlePortalRead(req: Request, res: Response) {
+  const requestPath = String(req.url || '').split('?')[0];
+  const allowed = /^\/api\/(?:me|capabilities|academic-cycles)$/.test(requestPath)
+    || /^\/api\/processes\/[^/]+\/(?:detail|documents|verifications|evaluation\/schema|data-review\/schema)$/.test(requestPath);
+  if (!allowed || !['GET','HEAD'].includes(req.method)) {
+    res.setHeader('Cache-Control','no-store');
+    return res.status(404).json({error:'Recurso não encontrado.'});
+  }
+  return handler(req,res,true);
 }
