@@ -301,9 +301,9 @@ export function AdvisorEvaluationPanel({ publicReadOnly = false, process, canEva
         <div className="space-y-3 border-t p-4">
           {preparingSignature&&signatureFeedback}
           <div className="flex flex-wrap items-center gap-2">
-            {canOpenDataReview&&<button type="button" className="portal-action" disabled={busy} onClick={openDataReview}>Corrigir dados da ata</button>}
-            <button type="button" className="portal-action" disabled={busy} onClick={editConcept}>Corrigir conceito ou ata</button>
-            <button type="button" className="portal-action portal-action-primary" aria-busy={preparingSignature} disabled={busy||!previewLoaded} onClick={()=>void submit()}>
+            {canOpenDataReview&&<button type="button" className="portal-action" disabled={busy} onClick={openDataReview}>Corrigir dados do processo</button>}
+            <button type="button" className="portal-action" disabled={busy} onClick={editConcept}>Corrigir conceito e/ou ata</button>
+            <button type="button" className="portal-action" aria-busy={preparingSignature} disabled={busy||!previewLoaded} onClick={()=>void submit()}>
               {preparingSignature?'Registrando conceito e ata…':'Salvar e continuar'}
             </button>
           </div>

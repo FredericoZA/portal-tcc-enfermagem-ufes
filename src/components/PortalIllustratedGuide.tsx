@@ -135,7 +135,7 @@ export const guideActivities: GuideActivity[] = [
     done: 'O conceito e o parecer foram registrados. Acompanhe a assinatura da ata em Documentos administrativos.',
     help: [
       'Registro indisponível: confira a data e o horário da defesa, a confirmação do local e se está na conta do orientador. O registro do convite à banca pode ser concluído separadamente.',
-      'Na prévia, use Corrigir dados da ata para abrir o cadastro do trabalho e dos participantes. Use Corrigir conceito ou ata para voltar ao formulário e ajustar o conceito ou o parecer.',
+      'Na prévia, use Corrigir dados do processo para abrir o cadastro do trabalho e dos participantes. Use Corrigir conceito e/ou ata para voltar ao formulário e ajustar o conceito ou o parecer.',
       'Use Reabrir conceito e ata para corrigir o registro. O Portal encerra o pedido de assinatura pendente da versão anterior e recupera o parecer. A primeira entrega final bloqueia a reabertura.',
     ],
   },
