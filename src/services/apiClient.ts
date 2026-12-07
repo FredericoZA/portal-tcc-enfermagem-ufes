@@ -92,7 +92,7 @@ function getRegistrationBootstrap(options:Pick<ApiRequestOptions,'signal'>={}):P
   return fetchApi<RegistrationBootstrap>('/api/registration/bootstrap',options);
 }
 
-type EvaluationDraftData={processId:string;dataRevision:number;answers:Record<string,string|number|boolean>;documentText?:string;savedAt:string;modelFingerprint?:string;documentTextReset?:boolean};
+type EvaluationDraftData={processId:string;dataRevision:number;answers:Record<string,string|number|boolean>;documentText?:string;ataNarrative?:AtaNarrative;savedAt:string;modelFingerprint?:string;documentTextReset?:boolean};
 type EvaluationSchema={studio:Partial<IntegrationStudioSettings>;outcomes:GlobalSettings['evaluationOutcomeOptions'];ataModelFingerprint?:string};
 
 export interface AtaReviewParagraph { alignment?:'START'|'CENTER'|'END'|'JUSTIFIED'; tabStops?:Array<{offset:number;alignment?:'START'|'CENTER'|'END'}>; runs:Array<{text:string;bold?:boolean;italic?:boolean;underline?:boolean;size?:number;font?:string}> }
@@ -418,7 +418,7 @@ export const apiClient = {
   getEvaluationForm:(id:string,signal?:AbortSignal)=>fetchApi<EvaluationSchema & {draft:EvaluationDraftData|null}>(
     `/api/processes/${encodeURIComponent(id)}/evaluation/schema?includeDraft=true`,{signal},
   ),
-  saveEvaluationDraft:(id:string,answers:Record<string,string|number|boolean>,expectedDataRevision:number,documentText?:string,expectedModelFingerprint?:string)=>fetchApiRequest<{savedAt:string;answers:Record<string,string|number|boolean>;documentText?:string}>(`/api/processes/${encodeURIComponent(id)}/evaluation/draft`,{method:'PUT',body:JSON.stringify({answers,expectedDataRevision})}),
+  saveEvaluationDraft:(id:string,answers:Record<string,string|number|boolean>,expectedDataRevision:number,ataNarrative?:AtaNarrative,expectedModelFingerprint?:string)=>fetchApiRequest<EvaluationDraftData>(`/api/processes/${encodeURIComponent(id)}/evaluation/draft`,{method:'PUT',body:JSON.stringify({answers,expectedDataRevision,ataNarrative,expectedModelFingerprint})}),
   previewEvaluation: (id:string,data:unknown)=>fetchApi<{previewToken:string;closingWordingAvailable?:boolean;documentText?:string;downloadUrl?:string;contentBase64?:string}>(`/api/processes/${encodeURIComponent(id)}/evaluation/preview`,{method:'POST',timeoutMs:LONG_REQUEST_TIMEOUT_MS,body:JSON.stringify(data)}),
   submitEvaluation: (id: string, data: {
     resultadoCode:string; parecer:string; answers?:Record<string,string|number|boolean>;

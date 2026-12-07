@@ -19,6 +19,7 @@ interface EvaluationDraft {
   confirmed: boolean;
   savedAt: string;
   documentText?: string;
+  ataNarrative?: AtaNarrative;
   modelFingerprint?: string;
   documentTextReset?: boolean;
 }
@@ -36,13 +37,14 @@ function readDraft(process: ProcessData): EvaluationDraft | null {
   } catch { return null; }
 }
 
-function writeDraft(process: ProcessData, answers: RegistrationAnswers, confirmed: boolean, modelFingerprint?:string) {
+function writeDraft(process: ProcessData, answers: RegistrationAnswers, confirmed: boolean, modelFingerprint?:string, ataNarrative?:AtaNarrative) {
   if (typeof sessionStorage === 'undefined') return;
   try {
     sessionStorage.setItem(draftKey(process.id), JSON.stringify({
       processId: process.id,
       dataRevision: process.dataRevision,
       answers,
+      ataNarrative,
       confirmed,
       modelFingerprint,
       savedAt: new Date().toISOString(),
@@ -67,9 +69,8 @@ export function AdvisorEvaluationPanel({ publicReadOnly = false, process, canEva
   const signatureProvider='ASTEN' as const;
   const [editingDocument,setEditingDocument]=useState(false);
   const [opinionEdit,setOpinionEdit]=useState('');
-  const [narrativeEdit,setNarrativeEdit]=useState<AtaNarrative>({});
-  const [ataNarrative,setAtaNarrative]=useState<AtaNarrative>();
-  useEffect(()=>{setAtaNarrative(undefined);setNarrativeEdit({});},[process.id]);
+  const [narrativeEdit,setNarrativeEdit]=useState<AtaNarrative>(initialDraft?.ataNarrative||{});
+  const [ataNarrative,setAtaNarrative]=useState<AtaNarrative|undefined>(initialDraft?.ataNarrative);
   const [preview,setPreview]=useState<{url:string;token:string;fingerprint:string;revision:number;closingWordingAvailable?:boolean}|null>(null);
   const [previewLoaded,setPreviewLoaded]=useState(false);
   const closePreview=()=>{
@@ -80,7 +81,9 @@ export function AdvisorEvaluationPanel({ publicReadOnly = false, process, canEva
     if(editingDocument){
       const draft={...answers,PARECER:opinionEdit};
       setAnswers(draft);
-      writeDraft(process,draft,confirmed,schema?.ataModelFingerprint);
+      let savedNarrative=ataNarrative;
+      try{savedNarrative=acceptAtaNarrative(narrativeEdit);setAtaNarrative(savedNarrative);}catch{/* Preserve the last valid text in the draft. */}
+      writeDraft(process,draft,confirmed,schema?.ataModelFingerprint,savedNarrative);
     }
     closePreview();setError('');setReviewingData(true);onEditingChange?.(true);
   };
@@ -104,7 +107,7 @@ export function AdvisorEvaluationPanel({ publicReadOnly = false, process, canEva
   const finalizeInFlight=useRef(false);
   const fingerprint=JSON.stringify(answers);
   const reviewFingerprint=JSON.stringify([answers,ataNarrative]);
-  const draftFingerprint=JSON.stringify(answers);
+  const draftFingerprint=reviewFingerprint;
 
   useEffect(() => {
     let active=true;
@@ -115,6 +118,8 @@ export function AdvisorEvaluationPanel({ publicReadOnly = false, process, canEva
     attemptedFinalization.current='';
     setConfirmed(Boolean(restored?.confirmed));
     setAnswers(restored?.answers||{});
+    setAtaNarrative(restored?.ataNarrative);
+    setNarrativeEdit(restored?.ataNarrative||{});
     setDraftSavedAt(restored?.savedAt||'');
     setServerSavedAt('');
     setSchema(null);
@@ -128,9 +133,13 @@ export function AdvisorEvaluationPanel({ publicReadOnly = false, process, canEva
       const serverDraft=draft?.dataRevision===process.dataRevision?draft:null;
       const localIsNewer=restored&&(!serverDraft||Date.parse(restored.savedAt)>Date.parse(serverDraft.savedAt));
       const recovered=recoverEvaluationDocument(localIsNewer?restored:serverDraft||restored,modelFingerprint);
-      if(recovered){setAnswers(recovered.answers);setDraftSavedAt(recovered.savedAt);if(recovered.documentTextReset)setNotice('A ata será gerada com os dados do processo. O conceito e o parecer do rascunho foram recuperados.');}
+      if(recovered){
+        setAnswers(recovered.answers);setDraftSavedAt(recovered.savedAt);
+        setAtaNarrative(recovered.ataNarrative);setNarrativeEdit(recovered.ataNarrative||{});
+        if(recovered.documentTextReset)setNotice('O conceito e o parecer foram recuperados. Confira o encerramento na nova prévia da ata.');
+      }
       const saved=serverDraft?recoverEvaluationDocument(serverDraft,modelFingerprint):null;
-      savedServerFingerprint.current=JSON.stringify(saved?.answers||{});
+      savedServerFingerprint.current=JSON.stringify([saved?.answers||{},saved?.ataNarrative]);
       if(serverDraft)setServerSavedAt(serverDraft.savedAt);
       setSchema(value);
     }).catch(error=>{if(active)setError(error instanceof Error?error.message:'Não foi possível carregar o formulário de conceito e ata.');}).finally(()=>{if(active)setDraftLoaded(true);});
@@ -139,9 +148,9 @@ export function AdvisorEvaluationPanel({ publicReadOnly = false, process, canEva
 
   useEffect(() => {
     if (!draftLoaded || !schema || !canFillConcept) return;
-    writeDraft(process, answers, confirmed,schema.ataModelFingerprint);
+    writeDraft(process, answers, confirmed,schema.ataModelFingerprint,ataNarrative);
     setDraftSavedAt(new Date().toISOString());
-  }, [answers, confirmed, canFillConcept, process.id, process.dataRevision,draftLoaded,schema]);
+  }, [answers, ataNarrative, confirmed, canFillConcept, process.id, process.dataRevision,draftLoaded,schema]);
 
   useEffect(()=>{
     if(reviewingData||!draftLoaded||!canFillConcept||!schema||draftFingerprint===savedServerFingerprint.current)return;
@@ -149,7 +158,7 @@ export function AdvisorEvaluationPanel({ publicReadOnly = false, process, canEva
       if(saveInFlight.current){savePending.current=true;return;}
       saveInFlight.current=true;
       const sentFingerprint=draftFingerprint;
-      void apiClient.saveEvaluationDraft(process.id,answers,process.dataRevision).then(saved=>{
+      void apiClient.saveEvaluationDraft(process.id,answers,process.dataRevision,ataNarrative,schema.ataModelFingerprint).then(saved=>{
         savedServerFingerprint.current=sentFingerprint;setServerSavedAt(saved.savedAt);setError('');
       }).catch(e=>setError(e instanceof Error?e.message:'Não foi possível salvar o rascunho de conceito e ata.')).finally(()=>{
         saveInFlight.current=false;
@@ -157,7 +166,7 @@ export function AdvisorEvaluationPanel({ publicReadOnly = false, process, canEva
       });
     },30000);
     return()=>window.clearTimeout(timer);
-  },[answers,draftFingerprint,canFillConcept,schema,process.id,process.dataRevision,autosaveRetry,draftLoaded,reviewingData]);
+  },[answers,ataNarrative,draftFingerprint,canFillConcept,schema,process.id,process.dataRevision,autosaveRetry,draftLoaded,reviewingData]);
 
   const studio = schema?.studio;
   const fields = evaluationQuestions(studio);
@@ -293,7 +302,7 @@ export function AdvisorEvaluationPanel({ publicReadOnly = false, process, canEva
     </div>
     {reviewingData&&canOpenDataReview&&<React.Suspense fallback={<p role="status">Abrindo a conferência dos dados…</p>}><ProcessDataReviewModal process={process} canChangeAdvisorEmail={canChangeAdvisorEmail} onClose={closeDataReview} onSaved={saved=>{
       // Preserve the unfinished opinion, but invalidate a preview made from old names or dates.
-      writeDraft(saved,answers,false,schema?.ataModelFingerprint);
+      writeDraft(saved,answers,false,schema?.ataModelFingerprint,ataNarrative);
       closePreview();closeDataReview();onDataReviewed?.(saved);setNotice('Dados salvos. Use “Visualizar ata” para gerar a versão atualizada.');
     }}/></React.Suspense>}
     {preview&&<div className="portal-modal-backdrop fixed inset-0 z-[1000012] flex items-center justify-center p-4" onMouseDown={event=>{if(event.currentTarget===event.target&&!busy&&!editingDocument)closePreview();}}>

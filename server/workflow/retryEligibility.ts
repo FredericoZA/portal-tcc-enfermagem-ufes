@@ -13,7 +13,7 @@ export function nativeFormRetryEvent(formType:string):string|undefined{
 
 /** Retrying a stored operation never stands in for the current academic event. */
 export function workflowRetryBlocker(
-  process:ProcessData,event:string,jobs:SignatureJob[],sourceDataRevision?:number,
+  process:ProcessData,event:string,jobs:SignatureJob[],sourceDataRevision?:number,confirmedInvitationContinuation=false,
 ):string|undefined{
   event=normalizeWorkflowEventCode(event);
   if(sourceDataRevision!==undefined&&sourceDataRevision!==process.dataRevision)return 'Os dados do TCC mudaram desde esta execução. Consulte a etapa atual do processo.';
@@ -22,7 +22,7 @@ export function workflowRetryBlocker(
   if(['TCC_CREATED','RESERVATION_RESCHEDULED'].includes(event)&&(
     reservationStatus!=='PENDENTE'||process.defesa.departmentResponse||process.defesa.invitationSentAt
   ))return 'O pedido de reserva já foi respondido ou a banca já foi convidada.';
-  if(event==='LOCATION_CONFIRMED'&&(reservationStatus!=='CONFIRMADO'||process.defesa.invitationSentAt))return 'A retomada do convite exige a confirmação do local atual e um envio ainda pendente.';
+  if(event==='LOCATION_CONFIRMED'&&(reservationStatus!=='CONFIRMADO'||(process.defesa.invitationSentAt&&!confirmedInvitationContinuation)))return 'A retomada do convite exige a confirmação do local atual e um envio ainda pendente.';
   if(event==='INVITATION_SENT'&&(reservationStatus!=='CONFIRMADO'||!process.defesa.invitationSentAt))return 'O convite da reserva atual ainda não teve o envio confirmado.';
   if(event==='EVALUATION_SUBMITTED'&&(
     process.avaliacao.status!=='CONCLUIDO'||!process.avaliacao.submittedAt||!isConceptRegistrationReleased(process)

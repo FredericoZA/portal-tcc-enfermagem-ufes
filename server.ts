@@ -75,7 +75,7 @@ import {operationalEmailRecipients,invitationEmailCopies} from './server/workflo
 import {configuredEmailAudience,validateEmailRecipientSelection} from './src/utils/emailRecipientRoles';
 import {operationalEmailRetryBlocker,type EmailRetryBlocker} from './server/workflow/emailRetryEligibility';
 import {workflowRetryBlocker,nativeFormRetryEvent} from './server/workflow/retryEligibility';
-import {confirmedInvitationDelivery,recoverableInvitationEmailAction} from './server/workflow/invitationDelivery';
+import {confirmedInvitationDelivery,invitationActionsWithAcknowledgement} from './server/workflow/invitationDelivery';
 import {currentReservationArchive,hasStableInvitationRecoveryIdentity,selectConfirmedInvitationRecovery} from './server/workflow/confirmedInvitationRecovery';
 import {processEmailMessage} from './src/utils/processEmailMessage';
 import { reservationToken, readReservationToken, reservationAlreadyAnsweredPage, readSavedReservationDecision, reservationRuntimeUnavailablePage, reservationPage, reservationEscape } from './server/workflow/reservationConfirmation';
@@ -209,7 +209,7 @@ import { createProfessionalPdf } from './server/documents/simplePdf';
 import { extractAstenSignedPdf } from './server/integrations/asten';
 import { buildProcessArchiveFileName, renamePortalProcessFolder, readExistingGeneratedInvitation, downloadDrivePdf, ensurePortalProcessDriveFolder, syncProcessDataMarkdown, inspectPortalDriveArtifact, preparePublicationSource, withdrawDriveFilePublicAccess, withdrawManyPublicDriveFiles, deleteAuthorizationPdfs, uploadGeneratedPdfToDrive, uploadProcessFormPdf, uploadSignedPdfToDrive, reserveProcessFormPdfId, readProcessFormPdfById, type ProcessFormArchiveType } from './server/integrations/googleDriveArchive';
 import {buildDriveProcessDataMarkdown,buildDriveProcessFileName} from './src/utils/driveProcessLayout';
-import {ATA_CLOSING_PHRASE, ataClosingReplacement, ataOpinionText} from './src/utils/ataEditorialWording';
+import {ATA_CLOSING_PHRASE, acceptAtaNarrative, ataClosingReplacement, ataOpinionText,type AtaNarrative} from './src/utils/ataEditorialWording';
 import { renderGoogleDriveTemplateToPdf,saveReviewedAta,exportReviewedAta,discardAtaCopy,cleanupExpiredAtaPreviews,AtaDocsChangedError } from './server/integrations/googleDocsRenderer';
 import { dispatchTrackedEmail, workflowEmailCopies } from './server/integrations/trackedGmail';
 import { createCriticalAuditJournal, visibleCriticalAudit } from './server/criticalAuditPolicy';
@@ -256,7 +256,7 @@ function runtimeGitCommit(): string {
   ).trim();
 }
 
-interface EvaluationAutosaveDraft {modelFingerprint?:string;documentText?:string;processId:string;dataRevision:number;answers:Record<string,string|number|boolean>;savedAt:string;savedBy:string;}
+interface EvaluationAutosaveDraft {modelFingerprint?:string;documentText?:string;ataNarrative?:AtaNarrative;processId:string;dataRevision:number;answers:Record<string,string|number|boolean>;savedAt:string;savedBy:string;}
 interface PersistedPortalState {
   legacyAcademicRecords?: LegacyAcademicRecord[];
   processDeletionTasks?:ProcessDeletionTask[];
@@ -1250,7 +1250,7 @@ async function privateReservationReceiptPdf(process:ProcessData, selected:Return
 async function resumeWorkflowAfterNativeFormArchive(process:ProcessData,formType:ProcessFormArchiveType,actorEmail:string,resumeRun?:WorkflowRun):Promise<void>{
   if(formType==='CADASTRO_INICIAL'){await executeConfiguredWorkflowEvent(process,'TCC_CREATED',actorEmail,undefined,resumeRun);return;}
   if(formType==='CONFIRMACAO_LOCAL'){
-    if(reservationReceiptStatus(process)!=='CONFIRMADO'||process.defesa.invitationSentAt)return;
+    if(reservationReceiptStatus(process)!=='CONFIRMADO'||(process.defesa.invitationSentAt&&(!resumeRun||resumeRun.status==='COMPLETED')))return;
     if(currentReservationArchive(process,formArchiveJobsStore)?.status!=='ARCHIVED')throw new Error('A confirmação do local deste agendamento ainda não foi arquivada no Drive.');
     const recorded=resumeRun||workflowRunsStore.filter(item=>item.processId===process.id&&item.eventCode==='LOCATION_CONFIRMED'&&item.sourceDataRevision===process.dataRevision)
       .slice().sort((a,b)=>b.startedAt.localeCompare(a.startedAt))[0];
@@ -1260,8 +1260,11 @@ async function resumeWorkflowAfterNativeFormArchive(process:ProcessData,formType
     if(recorded&&!hasStableInvitationRecoveryIdentity(process,recorded))throw new Error('A tentativa anterior do convite não possui uma identidade de arquivo confirmada. Confira o registro antes de retomar.');
     const sameContext=recorded?.sourceDataRevision===process.dataRevision&&recorded?.studioRevision===currentSettings.integrationStudio?.revision;
     const eventActor=sameContext&&recorded?.actorEmail?recorded.actorEmail:(process.defesa.departmentResponse?.respondedBy||actorEmail);
-    if(recorded&&await finalizeConfirmedInvitation(process,recorded,eventActor))return;
-    const run=await executeConfiguredWorkflowEvent(process,'LOCATION_CONFIRMED',eventActor,sameContext?recorded?.eventVariables:undefined,recorded);
+    const acknowledged=recorded&&confirmedInvitationDelivery(process,recorded,emailDeliveriesStore,selectedEmailAudience(process,'email-convite'));
+    if(process.defesa.invitationSentAt&&(!sameContext||!acknowledged))throw new Error('Confira a entrega confirmada e a revisão original antes de retomar as ações pendentes.');
+    if(recorded?.status==='COMPLETED'&&await finalizeConfirmedInvitation(process,recorded,eventActor))return;
+    const prior=recorded&&acknowledged?{...recorded,actions:invitationActionsWithAcknowledgement(recorded,acknowledged)}:recorded;
+    const run=await executeConfiguredWorkflowEvent(process,'LOCATION_CONFIRMED',eventActor,sameContext?recorded?.eventVariables:undefined,prior);
     if(run)await finalizeConfirmedInvitation(process,run,eventActor);
     return;
   }
@@ -1537,13 +1540,8 @@ async function finalizeConfirmedInvitation(process:ProcessData,run:WorkflowRun,a
  const delivered=confirmedInvitationDelivery(process,run,emailDeliveriesStore,selectedEmailAudience(process,'email-convite'));
  if(!delivered)return false;
  const before={defesa:process.defesa,etapaAtual:process.etapaAtual,status:process.status,updatedAt:process.updatedAt};
- const previousActions=run.actions,previousStatus=run.status;
- const recovered=recoverableInvitationEmailAction(run,delivered);
- if(recovered){
-   const {error:_error,...action}=recovered;
-   run.actions=run.actions.map(item=>item===recovered?{...action,status:'COMPLETED',externalId:delivered.id,completedAt:delivered.acceptedAt||delivered.attempts.at(-1)?.completedAt}:item);
-   if(!run.actions.some(action=>action.status==='FAILED'))run.status='COMPLETED';
- }
+ const previousActions=run.actions;
+ run.actions=invitationActionsWithAcknowledgement(run,delivered);
  if(process.avaliacao.status!=='CONCLUIDO'&&!['AVALIACAO','ASSINATURA','DOCUMENTOS','REPOSITORIO','CONCLUIDO'].includes(process.etapaAtual)){
    process.etapaAtual='CONVITE';process.status='AGUARDANDO_DEFESA';
  }
@@ -1557,7 +1555,6 @@ async function finalizeConfirmedInvitation(process:ProcessData,run:WorkflowRun,a
    if(processesStore.includes(process)){
      Object.assign(process,before);
      run.actions=previousActions;
-     run.status=previousStatus;
      auditLogsStore.splice(auditLength);
    }
    throw error;
@@ -1897,11 +1894,6 @@ async function executeConfiguredWorkflowEvent(process:ProcessData,eventCode:Work
           &&record.idempotencyKey===`${idempotencyKey}:${record.recipient}`)
         :undefined;
       if(previousInvitation?.status==='ACCEPTED_BY_GMAIL')return {externalId:previousInvitation.id};
-      if(eventCode==='LOCATION_CONFIRMED'&&process.defesa.invitationSentAt){
-        const accepted=emailDeliveriesStore.find(record=>record.processId===process.id&&record.templateId===templateId
-          &&record.recipient===normalizeEmail(recipient)&&record.status==='ACCEPTED_BY_GMAIL');
-        if(accepted)return {externalId:accepted.id};
-      }
       const attachments=await resolveWorkflowEmailAttachments(process,template);
       const record=await sendTrackedPortalEmail({
         process,requestedBy:actorEmail,recipient:previousInvitation?.recipient||recipient,
@@ -1917,7 +1909,7 @@ async function executeConfiguredWorkflowEvent(process:ProcessData,eventCode:Work
     executeSystemAction:async({action})=>{throw new Error(`A ação interna “${action.title}” não possui executor publicado. Use uma ação de formulário, documento ou e-mail.`);}
   });
   recordRun(run);
-  if(normalizedEvent==='LOCATION_CONFIRMED'&&!process.defesa.invitationSentAt&&await finalizeConfirmedInvitation(process,run,actorEmail))return run;
+  if(normalizedEvent==='LOCATION_CONFIRMED'&&!process.defesa.invitationSentAt)await finalizeConfirmedInvitation(process,run,actorEmail);
   if(run.status!=='COMPLETED')auditLogsStore.push({id:`log-${Date.now()}-workflow`,processId:process.id,actorEmail,actorRoles:getUserRolesForEmail(actorEmail).globalRoles,action:'FLUXO_CONFIGURADO_COM_PENDENCIA',entityType:'workflow_run',entityId:run.id,after:{eventCode,status:run.status,issues:run.issues,actions:run.actions},timestamp:new Date().toISOString()});
   if(normalizedEvent==='LOCATION_CONFIRMED')await persistPortalStateDurably();else persistPortalState();
   return run;
@@ -5598,7 +5590,11 @@ export async function createPortalApp() {
     if(req.body?.documentText!==undefined)return res.status(409).json({error:'Edite o parecer no rascunho. Os dados do TCC são preenchidos automaticamente na ata.',code:'ATA_PROTECTED_FIELDS'});
     const previous=evaluationDraftsStore.get(process.id);
     const modelFingerprint=ataModelFingerprint(currentSettings.documentModels?.ATA);
-    const draft:EvaluationAutosaveDraft={modelFingerprint,processId:process.id,dataRevision:process.dataRevision,answers,savedAt:new Date().toISOString(),savedBy:processOperator(res,email).email};
+    let ataNarrative: AtaNarrative | undefined;
+    try{ataNarrative=acceptAtaNarrative(req.body?.ataNarrative);}
+    catch(error){return res.status(400).json({error:error instanceof Error?error.message:'Confira a redação da ata.',code:'INVALID_ATA_WORDING'});}
+    if(ataNarrative?.closingPhrase&&req.body?.expectedModelFingerprint!==modelFingerprint)return res.status(409).json({error:'O modelo da ata mudou. Gere uma nova prévia antes de editar o encerramento.',code:'STALE_ATA_MODEL'});
+    const draft:EvaluationAutosaveDraft={modelFingerprint,processId:process.id,dataRevision:process.dataRevision,answers,ataNarrative,savedAt:new Date().toISOString(),savedBy:processOperator(res,email).email};
     evaluationDraftsStore.set(process.id,draft);
     try{await persistPortalStateDurably();}catch{
       if(previous)evaluationDraftsStore.set(process.id,previous);else evaluationDraftsStore.delete(process.id);
@@ -6576,7 +6572,9 @@ export async function createPortalApp() {
     const revision=currentSettings.integrationStudio?.revision;
     if(run.studioRevision!==revision&&req.body?.reviewedStudioRevision!==revision)return res.status(409).json({error:'O Estúdio mudou. Confira a nova revisão e confirme a retomada; ações já concluídas serão preservadas.'});
     if(signatureJobsStore.some(job=>job.processId===portalProcess.id&&['CREATING','UNCERTAIN'].includes(job.providerCreationState||'')&&!job.providerEnvelopeId))return res.status(409).json({error:'Confira primeiro o envelope Asten com resultado incerto. A retomada não pode criar outra assinatura.'});
-    const retryBlocker=workflowRetryBlocker(portalProcess,run.eventCode,signatureJobsStore,run.sourceDataRevision);
+    const confirmedInvitationContinuation=run.eventCode==='LOCATION_CONFIRMED'&&run.studioRevision===revision
+      &&Boolean(confirmedInvitationDelivery(portalProcess,run,emailDeliveriesStore,selectedEmailAudience(portalProcess,'email-convite')));
+    const retryBlocker=workflowRetryBlocker(portalProcess,run.eventCode,signatureJobsStore,run.sourceDataRevision,confirmedInvitationContinuation);
     if(retryBlocker)return res.status(409).json({error:retryBlocker,code:'WORKFLOW_RETRY_NOT_ELIGIBLE'});
     const native:Record<string,ProcessFormArchiveType>={TCC_CREATED:'CADASTRO_INICIAL',LOCATION_CONFIRMED:'CONFIRMACAO_LOCAL'};
     try{

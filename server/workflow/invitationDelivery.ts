@@ -12,6 +12,15 @@ export function recoverableInvitationEmailAction(run:WorkflowRun,mail:EmailDeliv
  return matching.length===1?matching[0]:undefined;
 }
 
+export function invitationActionsWithAcknowledgement(run:WorkflowRun,mail:EmailDeliveryRecord):WorkflowRun['actions'] {
+ const recovered=recoverableInvitationEmailAction(run,mail);
+ if(!recovered)return run.actions;
+ const {error:_error,...action}=recovered;
+ return run.actions.map(item=>item===recovered
+   ?{...action,status:'COMPLETED',externalId:mail.id,completedAt:mail.acceptedAt||mail.attempts.at(-1)?.completedAt}
+   :item);
+}
+
 /** A file pointer or an unrelated email is never proof that the board was invited. */
 export function confirmedInvitationDelivery(process:ProcessData,run:WorkflowRun,emails:readonly EmailDeliveryRecord[],audience?:{to?:string[];cc?:string[]}):EmailDeliveryRecord|undefined{
  if(run.eventCode!=='LOCATION_CONFIRMED'||run.status==='FAILED_VALIDATION'||run.processId!==process.id||run.sourceDataRevision!==process.dataRevision)return;

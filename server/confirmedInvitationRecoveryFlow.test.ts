@@ -1,5 +1,5 @@
-import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';import {runInNewContext} from 'node:vm';import ts from 'typescript';import {randomBytes} from 'node:crypto';import {confirmedInvitationDelivery,recoverableInvitationEmailAction} from './workflow/invitationDelivery';import {currentReservationArchive,hasStableInvitationRecoveryIdentity,selectConfirmedInvitationRecovery} from './workflow/confirmedInvitationRecovery';
-function actual(name:string,ports:any){ports={selectedEmailAudience:()=>undefined,confirmedInvitationDelivery,recoverableInvitationEmailAction,randomBytes,emailDeliveriesStore:[],auditLogsStore:[],processesStore:[],getUserRolesForEmail:()=>({globalRoles:[]}),reservationReceiptStatus:()=> 'CONFIRMADO',...ports};if(name!=='finalizeConfirmedInvitation'&&!ports.finalizeConfirmedInvitation)ports.finalizeConfirmedInvitation=actual('finalizeConfirmedInvitation',ports);const server=readFileSync('server.ts','utf8'),start=server.indexOf(`async function ${name}(`);assert.ok(start>=0);const source=server.slice(start,server.indexOf('\n}\n',start)+2);return runInNewContext(ts.transpileModule('('+source+')',{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText,ports);}
+import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';import {runInNewContext} from 'node:vm';import ts from 'typescript';import {randomBytes} from 'node:crypto';import {confirmedInvitationDelivery,invitationActionsWithAcknowledgement} from './workflow/invitationDelivery';import {currentReservationArchive,hasStableInvitationRecoveryIdentity,selectConfirmedInvitationRecovery} from './workflow/confirmedInvitationRecovery';
+function actual(name:string,ports:any){ports={selectedEmailAudience:()=>undefined,confirmedInvitationDelivery,invitationActionsWithAcknowledgement,randomBytes,emailDeliveriesStore:[],auditLogsStore:[],processesStore:[],getUserRolesForEmail:()=>({globalRoles:[]}),reservationReceiptStatus:()=> 'CONFIRMADO',...ports};if(name!=='finalizeConfirmedInvitation'&&!ports.finalizeConfirmedInvitation)ports.finalizeConfirmedInvitation=actual('finalizeConfirmedInvitation',ports);const server=readFileSync('server.ts','utf8'),start=server.indexOf(`async function ${name}(`);assert.ok(start>=0);const source=server.slice(start,server.indexOf('\n}\n',start)+2);return runInNewContext(ts.transpileModule('('+source+')',{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText,ports);}
 function fixture(){
  const p:any={id:'p',protocolo:'TCC - 00003',dataRevision:4,aluno1:{email:'author@example.invalid'},aluno2:null,orientador:{email:'advisor@example.invalid'},banca:[{funcao:'EXAMINADOR',nome:'Exam One',email:'exam1@example.invalid'},{funcao:'EXAMINADOR',nome:'Exam Two',email:'exam2@example.invalid'}],avaliacao:{status:'PENDENTE'},defesa:{reservationRevision:1,invitationDriveFileId:'existing-invitation-id',localStatus:'CONFIRMADO'}};
  const run:any={id:'original',processId:p.id,eventCode:'LOCATION_CONFIRMED',sourceDataRevision:4,studioRevision:8,actorEmail:'original@example.invalid',eventVariables:{RESERVATION_REVISION:'1'},startedAt:'2026-11-07',actions:[{kind:'DOCUMENT',status:'FAILED'}],status:'PARTIAL_FAILURE'};
@@ -109,7 +109,7 @@ function interruptedInvitation(){
  return {p,run,mail,archive,deliveries};
 }
 
-test('Gmail ACK recovers the interrupted current invitation and confirms the stage without repeating dispatch',async()=>{
+test('Gmail ACK recovers the invitation checkpoint and resumes later actions without repeating dispatch',async()=>{
  const {p,run,mail,archive,deliveries}=interruptedInvitation();
  const audit:any[]=[];let writes=0;const events:string[]=[];
  const input={processes:[p],runs:[run],archives:[archive],emails:deliveries,signatures:[],studioRevision:8};
@@ -117,13 +117,26 @@ test('Gmail ACK recovers the interrupted current invitation and confirms the sta
  const resume=actual('resumeWorkflowAfterNativeFormArchive',{
   Date,currentReservationArchive,hasStableInvitationRecoveryIdentity,formArchiveJobsStore:[archive],processesStore:[p],
   workflowRunsStore:[run],currentSettings:{integrationStudio:{revision:8}},emailDeliveriesStore:deliveries,auditLogsStore:audit,
-  executeConfiguredWorkflowEvent:async(_process:unknown,event:string)=>{events.push(event);assert.equal(event,'INVITATION_SENT');assert.equal(writes,1);},
-  persistPortalStateDurably:async()=>{writes++;assert.equal(run.status,'COMPLETED');assert.equal(p.status,'AGUARDANDO_DEFESA');},
+  executeConfiguredWorkflowEvent:async(_process:unknown,event:string,actor:string,variables:unknown,prior:any)=>{
+   events.push(event);
+   if(event==='INVITATION_SENT'){assert.equal(writes,1);return;}
+   assert.equal(actor,run.actorEmail);
+   assert.equal(variables,run.eventVariables);
+   assert.equal(prior.actions[1].status,'COMPLETED');
+   assert.equal(prior.actions[1].externalId,mail.id);
+   const completed=events.filter(item=>item==='LOCATION_CONFIRMED').length===2;
+   run.actions=[...prior.actions.slice(0,2),{kind:'FORM',actionId:'next-form',status:completed?'COMPLETED':'FAILED'}];
+   run.status=completed?'COMPLETED':'PARTIAL_FAILURE';
+   return run;
+  },
+  persistPortalStateDurably:async()=>{writes++;assert.equal(run.status,'PARTIAL_FAILURE');assert.equal(p.status,'AGUARDANDO_DEFESA');},
  });
  await resume(p,'CONFIRMACAO_LOCAL',run.actorEmail,run);
- await resume(p,'CONFIRMACAO_LOCAL',run.actorEmail,run);
- assert.equal(writes,1);assert.deepEqual(events,['INVITATION_SENT']);
+ assert.equal(run.status,'PARTIAL_FAILURE');
  assert.equal(p.defesa.invitationSentAt,mail.attempts[0].completedAt);
+ await resume(p,'CONFIRMACAO_LOCAL',run.actorEmail,run);
+ assert.equal(writes,1);assert.deepEqual(events,['LOCATION_CONFIRMED','INVITATION_SENT','LOCATION_CONFIRMED']);
+ assert.equal(run.status,'COMPLETED');
  assert.equal(run.actions[1].externalId,mail.id);
  assert.equal(audit[0].after.deliveryId,mail.id);
 });
