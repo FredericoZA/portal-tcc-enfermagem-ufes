@@ -139,16 +139,17 @@ test('HTTP: orientador confere e registra avaliação; aluno é recusado; aparê
     assert.ok(preview.body.contentBase64);
     assert.ok(preview.body.documentText);
     const documentText='Ata revisada integralmente, com a conferência dos dados do trabalho, da autoria e da Comissão Examinadora.';
-    const revised=await request(route+'/preview',p.orientador.email,{...body,documentText});
-    assert.equal(revised.status,200,JSON.stringify(revised.body));assert.equal(revised.body.documentText,documentText);
-    assert.equal((await request(route,p.orientador.email,{...body,documentText:documentText+' Alterado.',previewToken:revised.body.previewToken})).body.code,'ATA_PREVIEW_REQUIRED');
+    assert.equal((await request(route+'/preview',p.orientador.email,{...body,documentText})).body.code,'ATA_PROTECTED_FIELDS');
+    assert.equal((await request(route,p.orientador.email,{...body,correctedDocumentText:documentText,previewToken:preview.body.previewToken})).body.code,'ATA_PROTECTED_FIELDS');
+    const mismatch=await request(route+'/preview',p.orientador.email,{...body,parecer:'A banca atribuiu o conceito Aprovado com ressalva.'});
+    assert.equal(mismatch.status,400);assert.match(mismatch.body.error,/Conceito da defesa/);
     const saveDraft=async(email:string,value:unknown)=>{const response=await fetch(base+route+'/draft',{method:'PUT',headers:{'content-type':'application/json','x-demo-user-email':email},body:JSON.stringify(value)});return {status:response.status,body:await response.json()};};
-    const draftInput={answers:{RESULTADO:'APROVADO',PARECER:body.parecer},documentText,expectedDataRevision:p.dataRevision};
+    const draftInput={answers:{RESULTADO:'APROVADO',PARECER:body.parecer},expectedDataRevision:p.dataRevision};
     assert.equal((await saveDraft(p.aluno1.email,draftInput)).status,403);
-    assert.equal((await saveDraft(p.orientador.email,{...draftInput,documentText:'x'.repeat(60001)})).status,400);
+    assert.equal((await saveDraft(p.orientador.email,{...draftInput,documentText:'x'.repeat(60001)})).body.code,'ATA_PROTECTED_FIELDS');
     const savedDraft=await saveDraft(p.orientador.email,{...draftInput,answers:{...draftInput.answers,CPF:'NOVO-DESCARTAR',ORIENTADOR_SIAPE:'NOVO-DESCARTAR',CAMPO_NAO_PUBLICADO:'NOVO-DESCARTAR'}});
     assert.equal(savedDraft.status,200);assert.doesNotMatch(JSON.stringify(savedDraft.body),/NOVO-DESCARTAR/);
-    const draft=await request(route+'/draft');assert.equal(draft.body.documentText,documentText);
+    const draft=await request(route+'/draft');assert.equal(draft.body.documentText,undefined);
     assert.equal((await request(route+'/draft',p.aluno1.email)).status,403);
     assert.deepEqual((await request(entryRoute)).body.draft,draft.body);
     assert.equal((await request(entryRoute,p.aluno1.email)).status,403);
@@ -157,22 +158,28 @@ test('HTTP: orientador confere e registra avaliação; aluno é recusado; aparê
     assert.equal((await request(route,p.orientador.email,{...body,parecer:'Parecer alterado após a prévia.',previewToken:preview.body.previewToken})).body.code,'ATA_PREVIEW_REQUIRED');
     const earlyPreview=await request(`/api/processes/${local.id}/evaluation/preview`,p.orientador.email,body);
     assert.equal(earlyPreview.status,200,JSON.stringify(earlyPreview.body));
-    const recordCorrections={EXAMINER_2:'Alexandre Nome Corrigido',titulo:'Título corrigido na revisão da ata'};
-    const beforeRecord=await request(`/api/processes/${p.id}`);
-    assert.equal((await request(route,p.orientador.email,{...body,recordCorrections,previewToken:preview.body.previewToken})).body.code,'ATA_PREVIEW_REQUIRED');
-    assert.equal((await request(route+'/preview',p.orientador.email,{...body,recordCorrections:{email:'wrong@example.invalid'}})).status,400);
-    const corrected=await request(route+'/preview',p.orientador.email,{...body,recordCorrections});
+    const recordCorrections={orientador:'Ana Beatriz Santos',titulo:'Título corrigido na revisão do cadastro'};
+    assert.equal((await request(route,p.orientador.email,{...body,recordCorrections,previewToken:preview.body.previewToken})).body.code,'ATA_PROTECTED_FIELDS');
+    const beforeRecord=(await request(`/api/processes/${p.id}`)).body;
+    const reviewedData=await request(`/api/processes/${p.id}/data-review`,p.orientador.email,{
+      expectedDataRevision:beforeRecord.dataRevision,confirmed:true,titulo:recordCorrections.titulo,
+      orientador:{...p.orientador,nome:recordCorrections.orientador},
+    });
+    assert.equal(reviewedData.status,200,JSON.stringify(reviewedData.body));
+    assert.equal((await request(route,p.orientador.email,{...body,previewToken:preview.body.previewToken})).body.code,'STALE_DATA_REVIEW');
+    const updatedBody={...body,expectedDataRevision:reviewedData.body.dataRevision,parecer:'Parecer revisado após a conferência.',closingWording:'esta-ata'};
+    const corrected=await request(route+'/preview',p.orientador.email,updatedBody);
     assert.equal(corrected.status,200,JSON.stringify(corrected.body));
-    assert.match(corrected.body.documentText,/Título corrigido na revisão da ata/);
-    assert.equal((await request(`/api/processes/${p.id}`)).body.titulo,beforeRecord.body.titulo);
-    const submission={...body,recordCorrections,previewToken:corrected.body.previewToken};
-    const saved = await request(route, p.orientador.email, submission);
-    assert.equal(saved.status, 200); // Registration no longer contacts a signature provider.
+    assert.match(corrected.body.documentText,/Título corrigido na revisão do cadastro/);
+    assert.match(corrected.body.documentText,/lavrada esta ata/);
+    assert.equal((await request(route,p.orientador.email,{...updatedBody,closingWording:'redigida',previewToken:corrected.body.previewToken})).body.code,'ATA_PREVIEW_REQUIRED');
+    const submission={...updatedBody,previewToken:corrected.body.previewToken};
+    const saved = await request(route,p.orientador.email,submission);
+    assert.equal(saved.status,200);
+    assert.equal(saved.body.avaliacao.parecer,updatedBody.parecer);
     assert.equal(saved.body.titulo,recordCorrections.titulo);
-    const correctedExaminer=saved.body.banca.find((person:any)=>person.funcao==='EXAMINER_2');
-    assert.equal(correctedExaminer.nome,recordCorrections.EXAMINER_2);
-    assert.equal(correctedExaminer.email,p.banca.find(person=>person.funcao==='EXAMINER_2')!.email);
-    assert.equal(saved.body.registrationAnswers.EXAMINADOR_2_NOME,recordCorrections.EXAMINER_2);
+    assert.equal(saved.body.orientador.nome,recordCorrections.orientador);
+    assert.ok(saved.body.banca.every((person:any)=>person.funcao!=='ORIENTADOR'));
     assert.equal((await request(route,p.orientador.email,submission)).body.dataRevision,saved.body.dataRevision);
     assert.equal(saved.body.defesa.startAt,p.defesa.startAt);
     assert.ok(Date.parse(saved.body.avaliacao.submittedAt)>Date.parse(p.defesa.startAt));
@@ -218,7 +225,7 @@ test('HTTP: orientador confere e registra avaliação; aluno é recusado; aparê
     }
     const historicalReopen=await request(`/api/processes/${archived.id}/reopen`,p.orientador.email,reason);
     assert.equal(historicalReopen.status,200,JSON.stringify(historicalReopen.body));
-    const revisedBody={...body,expectedDataRevision:historicalReopen.body.dataRevision,resultadoCode:'REPROVADO',documentText:'Ata revisada '.repeat(3000)};
+    const revisedBody={...body,expectedDataRevision:historicalReopen.body.dataRevision,resultadoCode:'REPROVADO'};
     const historicalPreview=await request(`/api/processes/${archived.id}/evaluation/preview`,p.orientador.email,revisedBody);
     assert.equal(historicalPreview.status,200,JSON.stringify(historicalPreview.body));
     const historicalSaved=await request(`/api/processes/${archived.id}/evaluation`,p.orientador.email,{...revisedBody,previewToken:historicalPreview.body.previewToken});

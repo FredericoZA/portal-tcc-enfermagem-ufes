@@ -171,6 +171,7 @@ export interface EvaluationInfo {
   /** Explicitly confirmed by the advisor; registration alone never implies attendance. */
   coadvisorPresent?: boolean;
   submissionSha256?: string;
+  closingWording?:import('../utils/ataEditorialWording').AtaClosingWording;
   reviewedAta?: {fileId:string;version:number;verificationCode:string;signaturePolicySnapshot?:import('./signatures').SignaturePolicySnapshot};
   documentText?: string;
   documentRevision?: number;

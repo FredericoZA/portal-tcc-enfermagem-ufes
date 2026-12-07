@@ -2,7 +2,7 @@ import {institutionalClosingRequests,institutionalClosingStyleRequests,assertInv
 import {institutionalLogoRequests,institutionalHeadingRequests} from './institutionalLogo';
 import {ataPageLayoutRequests,numberAtaLines} from '../documents/ataLayout';
 import {ataSignatureColumnRequests,assertAtaSignatureColumnReadback,assertAtaSignatureTabs,ataSignatureTextBlock} from './ataSignatureColumns';
-import {isUnsafePrivateContainerPermission,listDriveFilePermissions} from './googleDriveArchive';
+import {ATA_CLOSING_WORDING} from '../../src/utils/ataEditorialWording';
 import {prepareAtaDocxTabs} from './ataDocxTabs';
 import {documentMainBody,bodyEditRequests} from './googleDocsBody';
 import {ataClosingContinuationRequests,presentationEditRequests,individualAuthorSignatureRequests,individualAuthorSignatureStyleRequests,optionalAuthorBlockRequests,authorizationSignatureLayoutRequests,declarationDateLayoutRequests,ataStudentSignatureLayoutRequests,authorizationOptionsLayoutRequests,ataCoadvisorBlockRequests,coadvisorIdentificationRequests} from './documentPresentation';
@@ -72,6 +72,7 @@ export interface GoogleTemplateRenderResult {
   documentLayout?: NonNullable<ReturnType<typeof documentMainBody>>['layout'];
   previewFileId?: string;
   previewRevision?: string;
+  closingWordingAvailable?: boolean;
 }
 
 export function extractGoogleDriveFileId(value: string): string {
@@ -198,14 +199,14 @@ async function readTemplateMetadata(fetchImpl: FetchLike, accessToken: string, f
   return metadata;
 }
 
-async function copyNativeGoogleDoc(fetchImpl: FetchLike, accessToken: string, source: DriveTemplateMetadata, parentId?: string, options?:{lifecycle:string;processId?:string;name?:string;nativeEdited?:boolean}): Promise<string> {
+async function copyNativeGoogleDoc(fetchImpl: FetchLike, accessToken: string, source: DriveTemplateMetadata, parentId?: string, options?:{lifecycle:string;processId?:string;name?:string}): Promise<string> {
   const response = await googleRequest(fetchImpl, accessToken, `${DRIVE_API}/files/${encodeURIComponent(source.id)}/copy?fields=id&supportsAllDrives=true`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       name: (options?.name||`__PORTAL_TEMP__${Date.now()}__${source.name}`).slice(0, 180),
       ...(parentId ? { parents: [parentId] } : {}),
-      appProperties: { portal: 'portal-tcc', lifecycle:options?.lifecycle||'temporary-render-copy', sourceModelId: source.id, ...(options?.processId?{portalProcessId:options.processId}:{}), ...(options?.nativeEdited?{nativeEdited:'true'}:{}) }
+      appProperties: { portal: 'portal-tcc', lifecycle:options?.lifecycle||'temporary-render-copy', sourceModelId: source.id, ...(options?.processId?{portalProcessId:options.processId}:{}) }
     })
   }, 'Falha ao copiar o modelo Google Docs');
   return String((await response.json() as { id?: string }).id || '');
@@ -350,6 +351,7 @@ export async function renderGoogleDriveTemplateToPdf(input: GoogleTemplateRender
     // The logo batch advances the revision; read it back before writing text.
     if(logoRequests.length){const fresh=await googleRequest(fetchImpl,input.accessToken,`${DOCS_API}/documents/${encodeURIComponent(temporaryFileId)}?includeTabsContent=true`,{},'Falha ao conferir o brasão institucional');Object.assign(readback,await fresh.json());}
     if (String(readback.documentId || '') !== temporaryFileId) throw new Error('O Google Docs devolveu um documento diferente da cópia temporária.');
+    const closingWordingAvailable=input.retainAtaPreview&&Boolean(documentMainBody(readback)?.text.includes(ATA_CLOSING_WORDING[0].find));
     const tabIds = collectTabIds(readback.tabs);
     const invitationLiteralRequests=(input.literalReplacements||[]).filter(item=>item.find).map(item=>({replaceAllText:{containsText:{text:item.find,matchCase:true},replaceText:item.replace,...(tabIds.length?{tabsCriteria:{tabIds}}:{})}}));
     const literalRequests=[...buildLegacyLocationRequests(input.legacyDefenseLocations,tabIds),...invitationLiteralRequests];
@@ -492,6 +494,7 @@ export async function renderGoogleDriveTemplateToPdf(input: GoogleTemplateRender
         documentLayout:documentMainBody(mergedDocument)?.layout,
         previewFileId:temporaryFileId,
         previewRevision:mergedDocument.revisionId,
+        closingWordingAvailable,
       }:{}),
     };
   } catch (error) {
@@ -528,7 +531,7 @@ async function editNativeAta(fetchImpl:FetchLike,accessToken:string,fileId:strin
 
 export class AtaDocsChangedError extends Error {
   constructor() {
-    super('O Google Docs ainda está salvando alterações na ata. Aguarde a sincronização e tente novamente.');
+    super('A cópia da ata mudou e já não corresponde à prévia gerada com os dados do TCC. Volte a “Verificar dados do processo” se precisar corrigir o cadastro e gere uma nova prévia.');
   }
 }
 
@@ -539,82 +542,36 @@ async function readAtaRevision(fetchImpl:FetchLike,accessToken:string,fileId:str
   return revisionId;
 }
 
-async function readAtaPreviewFile(fetchImpl:FetchLike,accessToken:string,fileId:string,processId:string,requireProcessBinding=false){
+async function readAtaPreviewFile(fetchImpl:FetchLike,accessToken:string,fileId:string,processId:string){
   const file=await readTemplateMetadata(fetchImpl,accessToken,extractGoogleDriveFileId(fileId));
   const properties=file.appProperties;
   if(file.id!==fileId||file.mimeType!==GOOGLE_DOC_MIME||properties?.portal!=='portal-tcc'||properties.lifecycle!=='ata-preview'
-    ||((requireProcessBinding||properties.portalProcessId)&&properties.portalProcessId!==processId)){
+    ||properties.portalProcessId!==processId){
     throw new Error('O Drive não confirmou a cópia de revisão desta ata.');
   }
   return file;
 }
 
-export async function openAtaInGoogleDocs(accessToken:string,fileId:string,processId:string,email:string,fetchImpl:FetchLike=fetch){
-  await readAtaPreviewFile(fetchImpl,accessToken,fileId,processId,true);
-  const permissions=await listDriveFilePermissions(accessToken,fileId,fetchImpl);
-  if(!permissions.length||permissions.some(isUnsafePrivateContainerPermission)){
-    throw new Error('O Drive não confirmou o acesso restrito à cópia de revisão.');
-  }
-  const path=`${DRIVE_API}/files/${encodeURIComponent(fileId)}`;
-  const permission=permissions.find(entry=>entry.emailAddress?.toLowerCase()===email.toLowerCase());
-  if(permission?.role!=='owner'){
-    const {writersCanShare}=await(await googleRequest(fetchImpl,accessToken,`${path}?fields=writersCanShare&supportsAllDrives=true`,{
-      method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({writersCanShare:false}),
-    },'Falha ao restringir o compartilhamento da cópia da ata')).json();
-    if(writersCanShare!==false)throw new Error('O Drive não confirmou a restrição de compartilhamento da cópia.');
-    if(permission?.role!=='writer'){
-      const url=permission
-        ? `${path}/permissions/${encodeURIComponent(permission.id)}?supportsAllDrives=true`
-        : `${path}/permissions?supportsAllDrives=true&sendNotificationEmail=false`;
-      await googleRequest(fetchImpl,accessToken,url,{
-        method:permission?'PATCH':'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify(permission?{role:'writer'}:{type:'user',role:'writer',emailAddress:email}),
-      },'Falha ao liberar a edição da cópia para sua conta Google');
-    }
-  }
-  return `https://docs.google.com/document/d/${encodeURIComponent(fileId)}/edit`;
-}
-
-export async function refreshAtaDocsPreview(accessToken:string,fileId:string,processId:string,fetchImpl:FetchLike=fetch){
-  await readAtaPreviewFile(fetchImpl,accessToken,fileId,processId,true);
-  const nativeRevision=await readAtaRevision(fetchImpl,accessToken,fileId);
-  const pdf=await exportNativePdf(fetchImpl,accessToken,fileId,false);
-  if(await readAtaRevision(fetchImpl,accessToken,fileId)!==nativeRevision)throw new AtaDocsChangedError();
-  return {pdf,nativeRevision};
-}
-
-/** Copy the already formatted preview as an isolated save attempt. No template is merged again. */
-export async function saveReviewedAta(input:{accessToken:string;previewFileId:string;folderId:string;processId:string;fileName:string;verificationCode?:string;text?:string;nativeRevision?:string;nativeEdited?:boolean;fetchImpl?:FetchLike}){
-  const {accessToken,folderId,processId}=input;
+export async function saveReviewedAta(input:{
+  accessToken:string;previewFileId:string;folderId:string;processId:string;fileName:string;
+  nativeRevision:string;fetchImpl?:FetchLike;
+}){
+  const {accessToken,folderId,processId,nativeRevision}=input;
   const fetchImpl=input.fetchImpl||fetch;
-  const preview=await readAtaPreviewFile(fetchImpl,accessToken,input.previewFileId,processId,Boolean(input.nativeRevision));
-  // The final click authorizes archiving the latest saved version, including edits
-  // made after the PDF preview. Retry once if that version changes during the copy.
-  for(let attempt=0;attempt<2;attempt++){
-    const revision=input.nativeRevision?await readAtaRevision(fetchImpl,accessToken,preview.id):undefined;
-    const nativeEdited=input.nativeEdited||revision!==input.nativeRevision;
-    const fileId=await copyNativeGoogleDoc(fetchImpl,accessToken,preview,folderId,{
-      lifecycle:'ata-reviewed',processId,name:safeOutputName(input.fileName).replace(/\.pdf$/i,''),nativeEdited,
-    });
-    if(!fileId)throw new Error('O Drive não confirmou o salvamento da ata.');
-    try{
-      if(revision&&await readAtaRevision(fetchImpl,accessToken,preview.id)!==revision)throw new AtaDocsChangedError();
-      if(input.text!==undefined&&!nativeEdited){
-        const document=await readNativeDocument(fetchImpl,accessToken,fileId);
-        const verification=input.verificationCode;
-        if(verification&&documentMainBody(document)?.text.includes(verification)&&!input.text.includes(verification))throw new Error('Mantenha o código de verificação da ata ao corrigir o texto.');
-        if(findUnresolvedTemplateMarkers({textRun:{content:input.text}}).length)throw new Error('Remova do texto os marcadores de modelo sem preenchimento.');
-        await editNativeAta(fetchImpl,accessToken,fileId,document,input.text);
-      }
-      // Only the isolated archive candidate is discarded if Drive cannot finish saving.
-      await exportNativePdf(fetchImpl,accessToken,fileId,!nativeEdited);
-      return fileId;
-    }catch(error){
-      await removeTemporaryFile(fetchImpl,accessToken,fileId).catch(()=>undefined);
-      if(!(error instanceof AtaDocsChangedError))throw error;
-    }
+  const preview=await readAtaPreviewFile(fetchImpl,accessToken,input.previewFileId,processId);
+  if(await readAtaRevision(fetchImpl,accessToken,preview.id)!==nativeRevision)throw new AtaDocsChangedError();
+  const fileId=await copyNativeGoogleDoc(fetchImpl,accessToken,preview,folderId,{
+    lifecycle:'ata-reviewed',processId,name:safeOutputName(input.fileName).replace(/\.pdf$/i,''),
+  });
+  if(!fileId)throw new Error('O Drive não confirmou o salvamento da ata.');
+  try{
+    if(await readAtaRevision(fetchImpl,accessToken,preview.id)!==nativeRevision)throw new AtaDocsChangedError();
+    await exportNativePdf(fetchImpl,accessToken,fileId,true);
+    return fileId;
+  }catch(error){
+    await removeTemporaryFile(fetchImpl,accessToken,fileId).catch(()=>undefined);
+    throw error;
   }
-  throw new AtaDocsChangedError();
 }
 
 export function discardAtaCopy(accessToken:string,fileId:string){

@@ -4,6 +4,6 @@ export function ataModelFingerprint(model?:{driveFileId?:string;contentSha256?:s
 }
 export function recoverEvaluationDocument<T extends AtaDraftModel>(draft:T|null|undefined,currentFingerprint:string):T|null {
   if(!draft)return null;
-  if(!draft.documentText||draft.modelFingerprint===currentFingerprint)return {...draft,modelFingerprint:currentFingerprint};
+  if(draft.documentText===undefined)return {...draft,modelFingerprint:currentFingerprint};
   return {...draft,documentText:undefined,modelFingerprint:currentFingerprint,documentTextReset:true};
 }

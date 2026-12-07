@@ -1,68 +1,16 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import {ClipboardCheck, FileText, LoaderCircle} from 'lucide-react';
+import {ClipboardCheck, FileText, LoaderCircle, LockKeyhole} from 'lucide-react';
 import type { ProcessData, ProcessDocument } from '../types';
 import type { RegistrationAnswers } from '../types/operationalConfig';
-import { apiClient, ApiRequestError, type AtaReviewParagraph } from '../services/apiClient';
-import { acceptEvaluationAnswers, evaluationQuestions, standardEvaluationOpinion, evaluationOutcomeLabel, conceptRegistrationBlocker } from '../utils/evaluationForm';
+import { apiClient, ApiRequestError } from '../services/apiClient';
+import { acceptEvaluationAnswers, evaluationQuestions, standardEvaluationOpinion, evaluationOutcomeLabel, conceptRegistrationBlocker, evaluationReviewRows } from '../utils/evaluationForm';
 import { evaluateStudioCondition } from '../utils/courseStudioValidator';
 import {recoverEvaluationDocument} from '../utils/evaluationDraftModel';
-import {ataReviewColumns} from '../utils/ataReviewLayout';
-import {ataRecordFields,ataRecordLabels,updateAtaRecordMentions,type AtaRecordCorrections} from '../utils/ataRecordFields';
+import {ATA_CLOSING_WORDING,type AtaClosingWording} from '../utils/ataEditorialWording';
 import {processDataReviewBlocker} from '../utils/processDataReview';
 
 const DocumentFilePreview=React.lazy(()=>import('./DocumentFilePreview').then(module=>({default:module.DocumentFilePreview})));
 const ProcessDataReviewModal=React.lazy(()=>import('./ProcessDataReviewModal').then(module=>({default:module.ProcessDataReviewModal})));
-
-function AtaReviewEditor({paragraphs,disabled,onChange}:{
-  paragraphs:AtaReviewParagraph[];disabled:boolean;onChange:(text:string)=>void;
-}){
-  const sheet=useRef<HTMLDivElement>(null);
-  const [lines,setLines]=useState<number[]>([]);
-  useEffect(()=>{
-    const host=sheet.current as HTMLDivElement|null;
-    if(!host)return;
-    const measure=()=>setLines(Array.from(host.querySelectorAll<HTMLElement>('[data-ata-paragraph]')).map(node=>
-      Math.max(1,Math.round(node.offsetHeight/parseFloat(getComputedStyle(node).lineHeight)))
-    ));
-    const observer=new ResizeObserver(measure);
-    for(const paragraph of host.querySelectorAll('[data-ata-paragraph]'))observer.observe(paragraph);
-    measure();
-    return()=>observer.disconnect();
-  },[paragraphs]);
-  const alignment={START:'left',CENTER:'center',END:'right',JUSTIFIED:'justify'} as const;
-  const edited=()=>{
-    const host=sheet.current as HTMLDivElement|null;if(!host)return;
-    onChange(Array.from(host.querySelectorAll<HTMLElement>('[data-ata-paragraph]'),node=>node.dataset.ataColumns!==undefined
-      ?paragraphs[Number(node.dataset.ataColumns)].runs.map(run=>run.text).join('').replace(/\n$/,'')
-      :node.innerText.replace(/\r/g,'')).join('\n'));
-  };
-  const renderRuns=(runs:AtaReviewParagraph['runs'])=>runs.map((run,index)=><span key={index} style={{fontFamily:run.font,fontSize:run.size?`${run.size}pt`:undefined,fontWeight:run.bold?'bold':undefined,fontStyle:run.italic?'italic':undefined,textDecoration:run.underline?'underline':undefined}}>{index===runs.length-1?run.text.replace(/\n$/,''):run.text}</span>);
-  let nextLine=1;
-  return <div className="min-h-0 flex-1 overflow-auto bg-slate-100 p-3 sm:p-5">
-    <div ref={sheet} role="group" aria-label="Texto editável da ata" className="mx-auto max-w-[794px] bg-white py-8 pl-11 pr-6 text-slate-950 shadow-sm sm:pr-14">
-      {paragraphs.map((paragraph,index)=>{
-        const columns=ataReviewColumns(paragraph);
-        const first=nextLine;
-        const count=lines[index]||1;
-        nextLine+=count;
-        return <div key={index} className="relative text-[14px] leading-[21px]">
-          <div aria-hidden="true" className="pointer-events-none absolute right-full mr-2 text-right text-[10px] text-slate-500">
-            {Array.from({length:count},(_,row)=><div key={row}>{first+row}</div>)}
-          </div>
-          {columns?<div data-ata-paragraph data-ata-columns={index} className="grid grid-cols-2 gap-4 text-center">
-            {columns.map((runs,column)=><div key={column} className="min-h-[21px] whitespace-pre-wrap break-words">{renderRuns(runs)}</div>)}
-          </div>:<div data-ata-paragraph role="textbox" aria-label={`Parágrafo ${index+1} da ata`} aria-multiline="true"
-            contentEditable={disabled?false:'plaintext-only'} suppressContentEditableWarning
-            className="min-h-[21px] whitespace-pre-wrap break-words outline-none focus-visible:ring-1 focus-visible:ring-emerald-700"
-            style={{textAlign:alignment[paragraph.alignment||'START']}}
-            onInput={edited}>
-            {renderRuns(paragraph.runs)}
-          </div>}
-        </div>;
-      })}
-    </div>
-  </div>;
-}
 
 interface EvaluationDraft {
   processId: string;
@@ -88,7 +36,7 @@ function readDraft(process: ProcessData): EvaluationDraft | null {
   } catch { return null; }
 }
 
-function writeDraft(process: ProcessData, answers: RegistrationAnswers, confirmed: boolean, documentText?:string, modelFingerprint?:string) {
+function writeDraft(process: ProcessData, answers: RegistrationAnswers, confirmed: boolean, modelFingerprint?:string) {
   if (typeof sessionStorage === 'undefined') return;
   try {
     sessionStorage.setItem(draftKey(process.id), JSON.stringify({
@@ -96,7 +44,6 @@ function writeDraft(process: ProcessData, answers: RegistrationAnswers, confirme
       dataRevision: process.dataRevision,
       answers,
       confirmed,
-      documentText,
       modelFingerprint,
       savedAt: new Date().toISOString(),
     } satisfies EvaluationDraft));
@@ -118,18 +65,24 @@ export function AdvisorEvaluationPanel({ publicReadOnly = false, process, canEva
   const [answers, setAnswers] = useState<RegistrationAnswers>(initialDraft?.answers || {});
   const [confirmed, setConfirmed] = useState(Boolean(initialDraft?.confirmed));
   const signatureProvider='ASTEN' as const;
-  const [documentText,setDocumentText]=useState(initialDraft?.documentText||'');
-  const [documentEdited,setDocumentEdited]=useState(Boolean(initialDraft?.documentText));
   const [editingDocument,setEditingDocument]=useState(false);
-  const [correctedText,setCorrectedText]=useState<string>();
-  const [preview,setPreview]=useState<{url:string;token:string;fingerprint:string;documentText?:string;requestText?:string;recordCorrections?:AtaRecordCorrections;canEditInDocs?:boolean;layout:AtaReviewParagraph[]}|null>(null);
-  const [recordEdits,setRecordEdits]=useState<AtaRecordCorrections>({});
-  const originalFields=ataRecordFields(process);
-  const recordFields={...originalFields,...preview?.recordCorrections};
-  const recordChangesPending=Object.entries(recordEdits).some(([key,value])=>recordFields[key as keyof AtaRecordCorrections]!==value);
+  const [opinionEdit,setOpinionEdit]=useState('');
+  const [endingEdit,setEndingEdit]=useState<AtaClosingWording>();
+  const [closingWording,setClosingWording]=useState<AtaClosingWording>();
+  const [preview,setPreview]=useState<{url:string;token:string;fingerprint:string;revision:number;closingWordingAvailable?:boolean}|null>(null);
   const [previewLoaded,setPreviewLoaded]=useState(false);
-  const [docsUrl,setDocsUrl]=useState<string>();
-  const closePreview=()=>{if(preview?.url.startsWith('blob:'))URL.revokeObjectURL(preview.url);setPreview(null);setPreviewLoaded(false);setEditingDocument(false);setCorrectedText(undefined);setDocsUrl(undefined);setRecordEdits({});};
+  const closePreview=()=>{
+    if(preview?.url.startsWith('blob:'))URL.revokeObjectURL(preview.url);
+    setPreview(null);setPreviewLoaded(false);setEditingDocument(false);
+  };
+  const openDataReview=()=>{
+    if(editingDocument){
+      const draft={...answers,PARECER:opinionEdit};
+      setAnswers(draft);
+      writeDraft(process,draft,confirmed,schema?.ataModelFingerprint);
+    }
+    closePreview();setError('');setReviewingData(true);onEditingChange?.(true);
+  };
   const [busy, setBusy] = useState(false);
   const [preparingSignature, setPreparingSignature] = useState(false);
   const [error, setError] = useState('');
@@ -149,8 +102,8 @@ export function AdvisorEvaluationPanel({ publicReadOnly = false, process, canEva
   const attemptedFinalization=useRef('');
   const finalizeInFlight=useRef(false);
   const fingerprint=JSON.stringify(answers);
-  const reviewFingerprint=fingerprint+signatureProvider+(documentEdited?documentText:'');
-  const draftFingerprint=JSON.stringify({answers,documentText:documentEdited?documentText:undefined,modelFingerprint:schema?.ataModelFingerprint});
+  const reviewFingerprint=JSON.stringify([answers,closingWording]);
+  const draftFingerprint=JSON.stringify(answers);
 
   useEffect(() => {
     let active=true;
@@ -160,7 +113,7 @@ export function AdvisorEvaluationPanel({ publicReadOnly = false, process, canEva
     savedServerFingerprint.current='';
     attemptedFinalization.current='';
     setConfirmed(Boolean(restored?.confirmed));
-    setAnswers(restored?.answers||{});setDocumentText(restored?.documentText||'');setDocumentEdited(Boolean(restored?.documentText));
+    setAnswers(restored?.answers||{});
     setDraftSavedAt(restored?.savedAt||'');
     setServerSavedAt('');
     setSchema(null);
@@ -174,9 +127,9 @@ export function AdvisorEvaluationPanel({ publicReadOnly = false, process, canEva
       const serverDraft=draft?.dataRevision===process.dataRevision?draft:null;
       const localIsNewer=restored&&(!serverDraft||Date.parse(restored.savedAt)>Date.parse(serverDraft.savedAt));
       const recovered=recoverEvaluationDocument(localIsNewer?restored:serverDraft||restored,modelFingerprint);
-      if(recovered){setAnswers(recovered.answers);setDocumentText(recovered.documentText||'');setDocumentEdited(Boolean(recovered.documentText));setDraftSavedAt(recovered.savedAt);if(recovered.documentTextReset)setNotice('Modelo padrão da ata restaurado. O resultado e o parecer foram preservados.');}
+      if(recovered){setAnswers(recovered.answers);setDraftSavedAt(recovered.savedAt);if(recovered.documentTextReset)setNotice('A ata será gerada com os dados do processo. O conceito e o parecer do rascunho foram recuperados.');}
       const saved=serverDraft?recoverEvaluationDocument(serverDraft,modelFingerprint):null;
-      savedServerFingerprint.current=JSON.stringify({answers:saved?.answers||{},documentText:saved?.documentText,modelFingerprint:value.ataModelFingerprint});
+      savedServerFingerprint.current=JSON.stringify(saved?.answers||{});
       if(serverDraft)setServerSavedAt(serverDraft.savedAt);
       setSchema(value);
     }).catch(error=>{if(active)setError(error instanceof Error?error.message:'Não foi possível carregar o formulário de conceito e ata.');}).finally(()=>{if(active)setDraftLoaded(true);});
@@ -185,9 +138,9 @@ export function AdvisorEvaluationPanel({ publicReadOnly = false, process, canEva
 
   useEffect(() => {
     if (!draftLoaded || !schema || !canFillConcept) return;
-    writeDraft(process, answers, confirmed,documentEdited?documentText:undefined,schema.ataModelFingerprint);
+    writeDraft(process, answers, confirmed,schema.ataModelFingerprint);
     setDraftSavedAt(new Date().toISOString());
-  }, [answers, confirmed, documentText, documentEdited, canFillConcept, process.id, process.dataRevision,draftLoaded,schema]);
+  }, [answers, confirmed, canFillConcept, process.id, process.dataRevision,draftLoaded,schema]);
 
   useEffect(()=>{
     if(reviewingData||!draftLoaded||!canFillConcept||!schema||draftFingerprint===savedServerFingerprint.current)return;
@@ -195,7 +148,7 @@ export function AdvisorEvaluationPanel({ publicReadOnly = false, process, canEva
       if(saveInFlight.current){savePending.current=true;return;}
       saveInFlight.current=true;
       const sentFingerprint=draftFingerprint;
-      void apiClient.saveEvaluationDraft(process.id,answers,process.dataRevision,documentEdited?documentText:undefined,schema.ataModelFingerprint).then(saved=>{
+      void apiClient.saveEvaluationDraft(process.id,answers,process.dataRevision).then(saved=>{
         savedServerFingerprint.current=sentFingerprint;setServerSavedAt(saved.savedAt);setError('');
       }).catch(e=>setError(e instanceof Error?e.message:'Não foi possível salvar o rascunho de conceito e ata.')).finally(()=>{
         saveInFlight.current=false;
@@ -203,7 +156,7 @@ export function AdvisorEvaluationPanel({ publicReadOnly = false, process, canEva
       });
     },30000);
     return()=>window.clearTimeout(timer);
-  },[answers,draftFingerprint,documentText,documentEdited,canFillConcept,schema,process.id,process.dataRevision,autosaveRetry,draftLoaded,reviewingData]);
+  },[answers,draftFingerprint,canFillConcept,schema,process.id,process.dataRevision,autosaveRetry,draftLoaded,reviewingData]);
 
   const studio = schema?.studio;
   const fields = evaluationQuestions(studio);
@@ -221,14 +174,17 @@ export function AdvisorEvaluationPanel({ publicReadOnly = false, process, canEva
     if(!canFillConcept||finalizeInFlight.current)return;
     setError(''); setNotice('');
     if (!schema) { setError('Aguarde o carregamento do formulário.'); return; }
-    if(!preview||recordChangesPending||preview.fingerprint!==reviewFingerprint){setError('Atualize a prévia com os dados do TCC antes de continuar.');return;}
+    if(!preview||preview.revision!==process.dataRevision||preview.fingerprint!==reviewFingerprint){setError('Os dados do TCC mudaram. Volte à ficha e gere a prévia atualizada antes de registrar.');return;}
     finalizeInFlight.current=true;
     setPreparingSignature(true);
     setBusy(true);
     try {
       requireCoadvisorAttendance();
       const data = acceptEvaluationAnswers({ resultadoCode: answers.RESULTADO, parecer: answers.PARECER, answers }, outcomeOptions, studio);
-      const response = await apiClient.submitEvaluation(process.id, { ...data, ...(preview.requestText!==undefined?{documentText:preview.requestText,expectedModelFingerprint:schema?.ataModelFingerprint}:{}), recordCorrections:preview.recordCorrections, signatureProvider, previewToken:preview.token, correctedDocumentText:editingDocument?correctedText:undefined, dataConfirmed: true, expectedDataRevision: process.dataRevision, expectedSchemaRevision: Number(studio?.revision || 0) });
+      const response = await apiClient.submitEvaluation(process.id,{
+        ...data,closingWording,signatureProvider,previewToken:preview.token,dataConfirmed: true,
+        expectedDataRevision:process.dataRevision,expectedSchemaRevision:Number(studio?.revision||0),
+      });
       clearDraft(process.id);
       setDraftSavedAt('');
       setServerSavedAt('');
@@ -247,61 +203,34 @@ export function AdvisorEvaluationPanel({ publicReadOnly = false, process, canEva
     }
     finally { finalizeInFlight.current=false;setPreparingSignature(false);setBusy(false); }
   };
-  const viewAta=async(updateRecord=false)=>{
+  const viewAta=async(applyEdits=false)=>{
     if(!canFillConcept||!schema)return;
-    setBusy(true);setError('');setPreviewLoaded(false);
+    setBusy(true);setError('');
     try{
       requireCoadvisorAttendance();
-      const data=acceptEvaluationAnswers({resultadoCode:answers.RESULTADO,parecer:answers.PARECER,answers},outcomeOptions,studio);
-      const revisedFields={...recordFields,...recordEdits};
-      const recordCorrections=updateRecord?Object.fromEntries(Object.entries(revisedFields).filter(([key,value])=>originalFields[key as keyof AtaRecordCorrections]!==value)):undefined;
-      const stagedText=updateRecord?(correctedText??(preview?.requestText!==undefined?preview.documentText:undefined)):(documentEdited?documentText:undefined);
-      const requestText=updateRecord&&stagedText!==undefined?updateAtaRecordMentions(stagedText,recordFields,revisedFields):stagedText;
-      const result=await apiClient.previewEvaluation(process.id,{...data,...(requestText!==undefined?{documentText:requestText,expectedModelFingerprint:schema?.ataModelFingerprint}:{}),recordCorrections,signatureProvider,expectedDataRevision:process.dataRevision,expectedSchemaRevision:Number(studio?.revision||0)});
+      const nextAnswers=applyEdits?{...answers,PARECER:opinionEdit}:answers;
+      const nextWording=applyEdits?endingEdit:closingWording;
+      const data=acceptEvaluationAnswers({resultadoCode:nextAnswers.RESULTADO,parecer:nextAnswers.PARECER,answers:nextAnswers},outcomeOptions,studio);
+      const result=await apiClient.previewEvaluation(process.id,{
+        ...data,closingWording:nextWording,signatureProvider,
+        expectedDataRevision:process.dataRevision,expectedSchemaRevision:Number(studio?.revision||0),
+      });
       const url=result.downloadUrl||URL.createObjectURL(new Blob([Uint8Array.from(atob(result.contentBase64||''),c=>c.charCodeAt(0))],{type:'application/pdf'}));
-      setPreview(previous=>{if(previous?.url.startsWith('blob:'))URL.revokeObjectURL(previous.url);return {url,token:result.previewToken,fingerprint:reviewFingerprint,requestText,recordCorrections,canEditInDocs:result.canEditInDocs,documentText:result.documentText,layout:result.documentLayout||result.documentText?.split('\n').map(text=>({runs:[{text}]}))||[]};});setEditingDocument(false);setCorrectedText(undefined);setRecordEdits({});
-    }catch(error){setError(error instanceof Error?error.message:'Não foi possível visualizar a Ata.');}finally{setBusy(false);}
-  };
-
-  const docsReviewPayload=()=>{
-    if(!preview?.canEditInDocs)return;
-    const data=acceptEvaluationAnswers({resultadoCode:answers.RESULTADO,parecer:answers.PARECER,answers},outcomeOptions,studio);
-    return {
-      ...data,signatureProvider,previewToken:preview.token,recordCorrections:preview.recordCorrections,
-      expectedDataRevision:process.dataRevision,expectedSchemaRevision:Number(studio?.revision||0),
-      ...(preview.requestText!==undefined?{documentText:preview.requestText,expectedModelFingerprint:schema?.ataModelFingerprint}:{}),
-    };
-  };
-
-  const openDocs=async()=>{
-    if(!preview?.canEditInDocs)return;
-    const tab=window.open('about:blank','_blank');
-    if(tab)tab.opener=null;
-    setBusy(true);setError('');
-    try{
-      const data=docsReviewPayload();
-      const {docsUrl}=await apiClient.openEvaluationDocs(process.id,{...data,docsAction:'open'});
-      setDocsUrl(docsUrl);setEditingDocument(false);
-      if(tab&&!tab.closed)tab.location.replace(docsUrl);
-    }catch(error){
-      tab?.close();
-      setError(error instanceof Error?error.message:'Não foi possível liberar a edição no Google Docs.');
-    }finally{setBusy(false);}
-  };
-
-  const refreshDocs=async()=>{
-    if(!preview)return;
-    setBusy(true);setError('');
-    try{
-      const data=docsReviewPayload();
-      if(!data)return;
-      const result=await apiClient.previewEvaluation(process.id,{...data,docsAction:'refresh'});
-      const url=result.downloadUrl||URL.createObjectURL(new Blob([Uint8Array.from(atob(result.contentBase64||''),c=>c.charCodeAt(0))],{type:'application/pdf'}));
-      if(preview.url.startsWith('blob:'))URL.revokeObjectURL(preview.url);
+      setPreview(previous=>{
+        if(previous?.url.startsWith('blob:'))URL.revokeObjectURL(previous.url);
+        return {url,token:result.previewToken,fingerprint:JSON.stringify([nextAnswers,nextWording]),revision:process.dataRevision,closingWordingAvailable:result.closingWordingAvailable};
+      });
+      setAnswers(nextAnswers);
+      setClosingWording(nextWording);
       setPreviewLoaded(false);
-      setPreview({...preview,url,token:result.previewToken});
-    }catch(error){setError(error instanceof Error?error.message:'Não foi possível atualizar a prévia do Google Docs.');}
+      setEditingDocument(false);
+    }catch(error){setError(error instanceof Error?error.message:'Não foi possível visualizar a ata.');}
     finally{setBusy(false);}
+  };
+  const editConcept=()=>{
+    if(editingDocument)setAnswers(current=>({...current,PARECER:opinionEdit}));
+    closePreview();setError('');
+    window.requestAnimationFrame(()=>document.getElementById('evaluation-RESULTADO')?.focus());
   };
 
   const signatureFeedback = <div role="status" aria-live="polite" aria-atomic="true" className="flex items-center gap-3 rounded-lg border border-slate-300 bg-slate-100 p-3 text-sm text-slate-800">
@@ -320,7 +249,7 @@ export function AdvisorEvaluationPanel({ publicReadOnly = false, process, canEva
           <p className="font-semibold">Última oportunidade para corrigir os dados antes de registrar a ata.</p>
           <p>Se houver dados incorretos ou incompletos, revise o cadastro do trabalho e dos participantes. O e-mail do orientador só pode ser alterado pelo administrador.</p>
         </div>
-        <button type="button" className="portal-action justify-self-end" disabled={busy} onClick={()=>{setReviewingData(true);onEditingChange?.(true);}}><ClipboardCheck className="mr-2 h-4 w-4 shrink-0" aria-hidden="true"/>Verificar dados do processo</button>
+        <button type="button" className="portal-action justify-self-end" disabled={busy} onClick={openDataReview}><ClipboardCheck className="mr-2 h-4 w-4 shrink-0" aria-hidden="true"/>Verificar dados do processo</button>
       </aside>}
       {error && <p role="alert" className="portal-error">{error}<button type="button" onClick={()=>{if(!schema)setSchemaRetry(n=>n+1);else{attemptedFinalization.current='';setAutosaveRetry(n=>n+1);}}} className="ml-2 rounded-full border border-slate-300 bg-white px-2 py-1 text-xs text-slate-900">Tentar novamente</button></p>}
       {publicReadOnly && !process.legacyRecord && process.avaliacao?.status === 'CONCLUIDO' && !process.avaliacao.resultadoCode
@@ -359,43 +288,56 @@ export function AdvisorEvaluationPanel({ publicReadOnly = false, process, canEva
     </div>
     {reviewingData&&canOpenDataReview&&<React.Suspense fallback={<p role="status">Abrindo a conferência dos dados…</p>}><ProcessDataReviewModal process={process} canChangeAdvisorEmail={canChangeAdvisorEmail} onClose={closeDataReview} onSaved={saved=>{
       // Preserve the unfinished opinion, but invalidate a preview made from old names or dates.
-      writeDraft(saved,answers,false,undefined,schema?.ataModelFingerprint);
-      closePreview();closeDataReview();onDataReviewed?.(saved);setNotice('Dados conferidos e salvos. Continue o preenchimento da ata.');
+      writeDraft(saved,answers,false,schema?.ataModelFingerprint);
+      closePreview();closeDataReview();onDataReviewed?.(saved);setNotice('Dados salvos. Use “Visualizar ata” para gerar a versão atualizada.');
     }}/></React.Suspense>}
     {preview&&<div className="portal-modal-backdrop fixed inset-0 z-[1000012] flex items-center justify-center p-4" onMouseDown={event=>{if(event.currentTarget===event.target&&!busy&&!editingDocument)closePreview();}}>
       <div role="dialog" aria-modal="true" aria-label="Conferir Ata da defesa" style={preparingSignature?{cursor:'wait'}:undefined} className="flex h-full max-h-screen w-full max-w-5xl flex-col overflow-hidden rounded-xl bg-white">
-        <header className="portal-modal-header"><FileText className="h-5 w-5"/><h2>{editingDocument?'Corrigir ata':'Conferir ata da defesa'}</h2></header>
-        {editingDocument?<div className="flex min-h-0 flex-1 flex-col">
-          <details className="max-h-[35vh] shrink-0 overflow-auto border-b px-4 py-3">
-            <summary className="cursor-pointer font-semibold">Corrigir nomes e título do TCC</summary>
-            <p className="my-2 text-sm">Use estes campos para atualizar a ata e o cadastro do TCC. Alterações feitas diretamente no Google Docs valem para o documento.</p>
-            <fieldset disabled={busy} className="grid gap-2 sm:grid-cols-2">
-              {(Object.keys(ataRecordLabels) as Array<keyof AtaRecordCorrections>).filter(key=>recordFields[key]!==undefined).map(key=>
-                <label key={key} className={key==='titulo'?'sm:col-span-2':''}>
-                  <span className="block text-sm font-semibold">{ataRecordLabels[key]}</span>
-                  <input className="portal-input w-full" value={recordEdits[key]??recordFields[key]} maxLength={key==='titulo'?10000:300}
-                    onChange={event=>setRecordEdits(current=>({...current,[key]:event.target.value}))}/>
-                </label>)}
-            </fieldset>
-          </details>
-          {!preview.canEditInDocs&&<AtaReviewEditor paragraphs={preview.layout} disabled={busy} onChange={text=>setCorrectedText(text.trimEnd()===preview.documentText?.trimEnd()?undefined:text)}/>}
-          {preview.canEditInDocs&&<div className="min-h-0 flex-1"><React.Suspense fallback={<p>Carregando Ata…</p>}><DocumentFilePreview url={preview.url} format="pdf" label="Ata da defesa"/></React.Suspense></div>}
+        <header className="portal-modal-header"><FileText className="h-5 w-5"/><h2>{editingDocument?'Corrigir redação da ata':'Conferir ata da defesa'}</h2></header>
+        <div className={`grid min-h-0 flex-1 overflow-hidden ${editingDocument?'grid-rows-[minmax(0,1fr)_minmax(0,1fr)] md:grid-cols-[minmax(0,1fr)_minmax(20rem,38%)] md:grid-rows-1':'grid-cols-1'}`}>
+          <React.Suspense fallback={<p>Carregando ata…</p>}><DocumentFilePreview url={preview.url} format="pdf" label="Ata da defesa" onLoaded={()=>setPreviewLoaded(true)}/></React.Suspense>
+          {editingDocument&&<div className="space-y-4 overflow-auto border-t bg-white p-4 md:border-l md:border-t-0">
+            <label className="block font-semibold" htmlFor="ata-opinion-edit">Parecer da banca</label>
+            <textarea id="ata-opinion-edit" className="portal-input w-full" rows={7} maxLength={10000} disabled={busy} value={opinionEdit} onChange={event=>setOpinionEdit(event.target.value)}/>
+            {preview.closingWordingAvailable&&<label className="block">
+              <span className="font-semibold">Redação do encerramento</span>
+              <select className="portal-input mt-1 w-full" disabled={busy} value={endingEdit||''} onChange={event=>setEndingEdit((event.target.value||undefined) as AtaClosingWording|undefined)}>
+                <option value="">{ATA_CLOSING_WORDING[0].find}</option>
+                {ATA_CLOSING_WORDING.map(option=><option key={option.id} value={option.id}>{option.replace}</option>)}
+              </select>
+            </label>}
+            <section className="rounded-lg border border-slate-300 bg-slate-100 p-3 text-sm" aria-labelledby="ata-protected-heading">
+              <h3 className="flex items-center gap-2 font-semibold" id="ata-protected-heading"><LockKeyhole className="h-4 w-4" aria-hidden="true"/>Dados bloqueados na ata</h3>
+              <p className="mt-1" id="ata-protected-help">Corrija os dados em “Verificar dados do processo”. O resultado e a presença do coorientador são corrigidos em “Conceito e Ata”.</p>
+              <dl className="mt-2 space-y-2" aria-describedby="ata-protected-help">
+                <div title="Para corrigir, volte a Conceito da defesa.">
+                  <dt className="font-semibold">Conceito da defesa</dt>
+                  <dd>{outcomeOptions.find(option=>option.code===answers.RESULTADO)?.label}</dd>
+                </div>
+                {evaluationReviewRows(process,studio).map(([label,value],index)=><div key={index} title="Para corrigir, abra Verificar dados do processo.">
+                  <dt className="font-semibold">{label}</dt><dd className="break-words">{value}</dd>
+                </div>)}
+                <div title="Os blocos de assinatura são gerados com os participantes cadastrados e a presença informada.">
+                  <dt className="font-semibold">Assinaturas</dt><dd>Preenchidas pelo Portal com os participantes da defesa.</dd>
+                </div>
+              </dl>
+            </section>
+          </div>}
         </div>
-          :<React.Suspense fallback={<p>Carregando Ata…</p>}><DocumentFilePreview url={preview.url} format="pdf" label="Ata da defesa" onLoaded={()=>setPreviewLoaded(true)}/></React.Suspense>}
         <div className="space-y-3 border-t p-4">
           {preparingSignature&&signatureFeedback}
           <div className="flex flex-wrap items-center gap-2">
-            {editingDocument
-              ?<button type="button" className="portal-action" disabled={busy} onClick={()=>{setEditingDocument(false);setCorrectedText(undefined);setRecordEdits({});}}>Voltar à conferência</button>
-              :!docsUrl&&<button type="button" className="portal-action" disabled={!previewLoaded||busy||!preview.canEditInDocs&&!preview.layout.length} onClick={()=>setEditingDocument(true)}>Corrigir ata</button>}
-            {editingDocument&&preview.canEditInDocs&&!recordChangesPending&&
-              <button type="button" className="portal-action" disabled={busy} onClick={()=>void openDocs()}>{busy?'Liberando edição…':'Editar no Google Docs'}</button>}
-            {docsUrl&&<a className="portal-action" href={docsUrl} target="_blank" rel="noopener noreferrer">Editar no Google Docs</a>}
-            {docsUrl&&<button type="button" className="portal-action" disabled={busy} onClick={()=>void refreshDocs()}>Ver ata atualizada</button>}
-            {recordChangesPending?<button type="button" className="portal-action portal-action-primary" disabled={busy} onClick={()=>void viewAta(true)}>{busy?'Atualizando prévia…':'Atualizar prévia da ata'}</button>
-            :(!editingDocument||!preview.canEditInDocs)&&<button type="button" className="portal-action portal-action-primary" aria-busy={preparingSignature} disabled={busy||(!docsUrl&&!previewLoaded)} onClick={()=>void submit()}>
-              {preparingSignature?'Registrando conceito e ata…':(docsUrl||editingDocument)?'Salvar e continuar':'Registrar conceito e ata e ir para documentos'}
-            </button>}
+            {canOpenDataReview&&<button type="button" className="portal-action" disabled={busy} onClick={openDataReview}>Verificar dados do processo</button>}
+            <button type="button" className="portal-action" disabled={busy} onClick={editConcept}>Voltar a Conceito e Ata</button>
+            {editingDocument?<button type="button" className="portal-action portal-action-primary" disabled={busy} onClick={()=>void viewAta(true)}>{busy?'Gerando ata…':'Aplicar redação à prévia'}</button>
+              :<>
+                <button type="button" className="portal-action" disabled={busy||!previewLoaded} onClick={()=>{
+                  setOpinionEdit(String(answers.PARECER||''));setEndingEdit(closingWording);setEditingDocument(true);
+                }}>Corrigir redação</button>
+                <button type="button" className="portal-action portal-action-primary" aria-busy={preparingSignature} disabled={busy||!previewLoaded} onClick={()=>void submit()}>
+                  {preparingSignature?'Registrando conceito e ata…':'Salvar e continuar'}
+                </button>
+              </>}
           </div>
           {error&&<p role="alert" className="text-sm text-red-800">{error}</p>}
         </div>

@@ -3,7 +3,7 @@ import {waitForAuditLogRetry} from '../utils/auditLogPageState';
 import { ProcessData, ProcessDocument, GlobalSettings, AuditLog, DocumentCorrectionRequest, GoogleCalendarSyncedEvent, SignatureJob, AstenIntegrationStatus } from '../types';
 import type { IntegrationStudioSettings } from '../types/integrationStudio';
 import type {ProcessDataReviewInput} from '../types/processDataReview';
-import type {AtaRecordCorrections} from '../utils/ataRecordFields';
+import type {AtaClosingWording} from '../utils/ataEditorialWording';
 import type { WorkflowSimulationResult, WorkflowSimulationScenario, WorkflowTraceEntry } from '../types/automation';
 import type { FeedbackEntry, FeedbackPage } from '../types/feedback';
 import type {AstenDocumentFoldersStatus,AstenDocumentFolderType} from '../types/signatures';
@@ -418,14 +418,13 @@ export const apiClient = {
   getEvaluationForm:(id:string,signal?:AbortSignal)=>fetchApi<EvaluationSchema & {draft:EvaluationDraftData|null}>(
     `/api/processes/${encodeURIComponent(id)}/evaluation/schema?includeDraft=true`,{signal},
   ),
-  saveEvaluationDraft:(id:string,answers:Record<string,string|number|boolean>,expectedDataRevision:number,documentText?:string,expectedModelFingerprint?:string)=>fetchApiRequest<{savedAt:string;answers:Record<string,string|number|boolean>;documentText?:string}>(`/api/processes/${encodeURIComponent(id)}/evaluation/draft`,{method:'PUT',body:JSON.stringify({answers,expectedDataRevision,documentText,expectedModelFingerprint})}),
-  openEvaluationDocs: (id:string,data:unknown)=>fetchApi<{docsUrl:string}>(`/api/processes/${encodeURIComponent(id)}/evaluation/preview`,{method:'POST',timeoutMs:LONG_REQUEST_TIMEOUT_MS,body:JSON.stringify(data)}),
-  previewEvaluation: (id:string,data:unknown)=>fetchApi<{previewToken:string;canEditInDocs?:boolean;documentText?:string;documentLayout?:AtaReviewParagraph[];downloadUrl?:string;contentBase64?:string}>(`/api/processes/${encodeURIComponent(id)}/evaluation/preview`,{method:'POST',timeoutMs:LONG_REQUEST_TIMEOUT_MS,body:JSON.stringify(data)}),
+  saveEvaluationDraft:(id:string,answers:Record<string,string|number|boolean>,expectedDataRevision:number,documentText?:string,expectedModelFingerprint?:string)=>fetchApiRequest<{savedAt:string;answers:Record<string,string|number|boolean>;documentText?:string}>(`/api/processes/${encodeURIComponent(id)}/evaluation/draft`,{method:'PUT',body:JSON.stringify({answers,expectedDataRevision})}),
+  previewEvaluation: (id:string,data:unknown)=>fetchApi<{previewToken:string;closingWordingAvailable?:boolean;documentText?:string;downloadUrl?:string;contentBase64?:string}>(`/api/processes/${encodeURIComponent(id)}/evaluation/preview`,{method:'POST',timeoutMs:LONG_REQUEST_TIMEOUT_MS,body:JSON.stringify(data)}),
   submitEvaluation: (id: string, data: {
     resultadoCode:string; parecer:string; answers?:Record<string,string|number|boolean>;
     dataConfirmed:true; expectedDataRevision:number; expectedSchemaRevision:number;
     signatureProvider:'ASTEN'|'GOV_BR'; previewToken:string;
-    documentText?:string; expectedModelFingerprint?:string; correctedDocumentText?:string; recordCorrections?:AtaRecordCorrections;
+    closingWording?:AtaClosingWording;
   }) => fetchApi<WorkflowProcessResponse & {documents?:ProcessDocument[]}>(`/api/processes/${encodeURIComponent(id)}/evaluation`,{
     method:'POST',timeoutMs:LONG_REQUEST_TIMEOUT_MS,body:JSON.stringify(data),
   }),

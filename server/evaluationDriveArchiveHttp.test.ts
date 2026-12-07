@@ -13,7 +13,7 @@ import { evaluationPreviewToken } from './security/evaluationPreview';
 import { acceptEvaluation } from './workflow/evaluation';
 import { captureSignaturePolicySnapshot } from './workflow/signaturePolicy';
 
-test('HTTP: registra a última versão do Google Docs em um clique e arquiva na pasta privada', { timeout:45_000 }, async()=>{
+test('HTTP: arquiva apenas a versão da ata gerada pelo Portal na pasta privada', { timeout:45_000 }, async()=>{
   const directory=await mkdtemp(join(tmpdir(),'portal-ata-drive-'));
   const statePath=join(directory,'portal-state.json');
   const cleanupMarker=join(directory,'preview-deleted');
@@ -42,26 +42,15 @@ test('HTTP: registra a última versão do Google Docs em um clique e arquiva na 
     dotenv.config=()=>({parsed:{}});
     const ids=${JSON.stringify(ids)},folderMime='application/vnd.google-apps.folder';
     const pdfBytes=Buffer.from(${JSON.stringify(Buffer.from(await pdf.save()).toString('base64'))},'base64');
-    const advisorEmail=${JSON.stringify(actor)},fixtureId=${JSON.stringify(fixture.id)};
-    let revision='draft',permissionGranted=false;
+    const fixtureId=${JSON.stringify(fixture.id)};
     globalThis.fetch=async(input,init={})=>{
       const url=new URL(String(input)),path=url.pathname;
       if(url.href==='https://oauth2.googleapis.com/token')return Response.json({access_token:'fake-token',expires_in:3600});
       if(url.hostname==='www.googleapis.com'){
-        if(path.endsWith('/'+ids.preview+'/permissions')){
-          if(init.method==='POST'){
-            const grant=JSON.parse(init.body);
-            if(grant.type!=='user'||grant.role!=='writer'||grant.emailAddress!==advisorEmail||url.searchParams.get('sendNotificationEmail')!=='false')throw Error('Acesso de revisão concedido a conta incorreta.');
-            permissionGranted=true;
-            return Response.json({id:'fixture-advisor'});
-          }
-          return Response.json({permissions:[{id:'fixture-owner',type:'user',role:'owner',emailAddress:'fixture@example.invalid'}]});
-        }
         if(path.endsWith('/permissions'))return Response.json({permissions:[]});
         if(path.endsWith('/'+ids.folder))return Response.json({id:ids.folder,name:${JSON.stringify(fixture.protocolo)},mimeType:folderMime,parents:[ids.processes],properties:{portalDriveLayout:'flat-v1'},inheritedPermissionsDisabled:true});
         if(path.endsWith('/'+ids.processes))return Response.json({id:ids.processes,name:'Processos',mimeType:folderMime,parents:[ids.root]});
         if(path.endsWith('/'+ids.preview)){
-          if(init.method==='PATCH')return Response.json({writersCanShare:JSON.parse(init.body).writersCanShare});
           if(init.method==='DELETE'){
             const stored=JSON.parse(await readFile(${JSON.stringify(statePath)},'utf8')).processes[0];
             if(stored.avaliacao.reviewedAta?.fileId!==ids.saved)throw Error('A cópia de revisão só pode ser removida depois do registro.');
@@ -70,14 +59,9 @@ test('HTTP: registra a última versão do Google Docs em um clique e arquiva na 
           }
           return Response.json({id:ids.preview,mimeType:'application/vnd.google-apps.document',appProperties:{portal:'portal-tcc',lifecycle:'ata-preview',portalProcessId:fixtureId}});
         }
-        if(path.endsWith('/'+ids.preview+'/export')){
-          if(!permissionGranted)throw Error('A edição deveria ter sido liberada para o orientador.');
-          return new Response(pdfBytes);
-        }
         if(path.endsWith('/'+ids.preview+'/copy')){
           const body=JSON.parse(init.body);
           if(body.parents?.[0]!==ids.folder||body.appProperties?.lifecycle!=='ata-reviewed')throw Error('Destino incorreto para a ata.');
-          if(body.appProperties.nativeEdited!=='true')throw Error('O salvamento precisa preservar a edição do Google Docs.');
           return Response.json({id:ids.saved});
         }
         if(path.endsWith('/'+ids.saved+'/export'))return new Response(pdfBytes);
@@ -89,8 +73,7 @@ test('HTTP: registra a última versão do Google Docs em um clique e arquiva na 
         }
       }
       if(url.hostname==='docs.googleapis.com'&&path.endsWith('/'+ids.preview)){
-        if(permissionGranted)revision='edited';
-        return Response.json({documentId:ids.preview,revisionId:revision});
+        return Response.json({documentId:ids.preview,revisionId:'draft'});
       }
       throw Error('Operação externa não prevista no teste: '+path);
     };
@@ -121,17 +104,15 @@ test('HTTP: registra a última versão do Google Docs em um clique e arquiva na 
     const evaluation=acceptEvaluation(fixture,body,settings,actor);
     const previewToken=evaluationPreviewToken(secret,{
       processId:fixture.id,dataRevision:fixture.dataRevision,schemaRevision:studio.revision,modelFingerprint:ataModelFingerprint(model),
-      actor,provider:body.signatureProvider,ataSignerPolicy:'BOARD_AUTHORS_V1',
+      actor,provider:body.signatureProvider,ataSignerPolicy:'BOARD_AUTHORS_PROTECTED_V2',
       signaturePolicyDigest:captureSignaturePolicySnapshot({...fixture,avaliacao:{...fixture.avaliacao,...evaluation}},'ATA',settings).digest,
       coadvisorPresent:evaluation.coadvisorPresent,result:evaluation.resultadoCode,answers:evaluation.answers,parecer:evaluation.parecer,
-      documentText:evaluation.documentText,
+      closingWording:evaluation.closingWording,
     },Date.now()+60_000,{fileId:ids.preview,version:1,verificationCode:'fixture-ata',nativeRevision:'draft'});
     const post=(suffix:string,payload:unknown,as=headers)=>fetch(route+suffix,{method:'POST',headers:as,body:JSON.stringify(payload)});
-    const opening={...body,previewToken,docsAction:'open'};
-    assert.equal((await post('/preview',opening,{...headers,'x-demo-user-email':fixture.aluno1.email})).status,403);
-    const opened=await post('/preview',opening);
-    assert.equal(opened.status,200,await opened.clone().text());
-    assert.equal((await opened.json()).docsUrl,`https://docs.google.com/document/d/${ids.preview}/edit`);
+    const forbidden=await post('/preview',{...body,previewToken,docsAction:'open'});
+    assert.equal(forbidden.status,409);
+    assert.equal((await forbidden.json()).code,'ATA_PROTECTED_FIELDS');
     const response=await post('',{...body,previewToken});
     const registered=await response.json();
     assert.ok(response.status===200||response.status===202,JSON.stringify(registered));

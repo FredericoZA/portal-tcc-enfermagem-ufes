@@ -186,6 +186,14 @@ export function acceptEvaluationAnswers(
   const outcome = outcomes.find(o => o.code === input.resultadoCode);
   if (!outcome) throw new Error('Selecione um resultado válido.');
   if (typeof input.parecer !== 'string' || !input.parecer.trim() || input.parecer.length > 10000) throw new Error('Preencha o parecer da banca com até 10.000 caracteres.');
+  const explicitConcepts = input.parecer.matchAll(/(?:\b(?:conceito|resultado)(?:\s+(?:final|da defesa))?\s*[:=-]?\s*|(?:^|[.!?\n])\s*|\b(?:o trabalho|a defesa|o aluno|a aluna|os autores|as autoras)\s+(?:foi|foram|está)\s+)(reprovad[oa]s?|aprovad[oa]s?(?:\s+com\s+ressalvas?)?)\b/giu);
+  const expectedConcept = evaluationOutcomeLabel(outcome);
+  for(const [,text] of explicitConcepts){
+    const writtenConcept=evaluationOutcomeLabel({code:'',label:text});
+    if(writtenConcept!==expectedConcept){
+      throw new Error(`O parecer menciona “${writtenConcept}”, mas o conceito registrado é “${expectedConcept}”. Corrija o parecer ou volte a “Conceito da defesa”.`);
+    }
+  }
   if(/\[\s*(?:completar|preencher|inserir)\b[^\]]{0,300}\]/i.test(input.parecer))throw new Error('Complete a fundamentação e os encaminhamentos do texto-padrão antes de enviar o parecer.');
   const extra = input.answers && typeof input.answers === 'object' && !Array.isArray(input.answers) ? input.answers as Record<string, unknown> : {};
   const variables: Record<string, unknown> = { ...extra, RESULTADO: outcome.code, PARECER: input.parecer.trim() };
