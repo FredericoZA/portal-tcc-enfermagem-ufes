@@ -41,9 +41,10 @@ export interface RegistrationBootstrap {
 
 // RUNTIME_BUSY with Retry-After is returned before the server runs the route.
 // Hydration failures are retried only for reads.
-async function recoverRuntimeRequest<T>(request:()=>Promise<T>,options:ApiRequestOptions,retries:number,read:boolean):Promise<T>{
+async function recoverRuntimeRequest<T>(request:()=>Promise<T>,options:ApiRequestOptions,{retries,read,retryConnection=false}:{retries:number;read:boolean;retryConnection?:boolean}):Promise<T>{
   const signal=options.signal||new AbortController().signal;
   const identityRevision=activeIdentityRevision;
+  let retriedConnection=false;
   for(let attempt=0;;attempt++){
     if(signal.aborted||identityRevision!==activeIdentityRevision)throw new ApiRequestError('Consulta cancelada.',0,'REQUEST_CANCELED');
     try{
@@ -53,6 +54,12 @@ async function recoverRuntimeRequest<T>(request:()=>Promise<T>,options:ApiReques
       if((attempt>0||!read)&&identityRevision!==activeIdentityRevision)throw new ApiRequestError('Consulta cancelada.',0,'REQUEST_CANCELED');
       return result;
     }catch(error){
+      if(retryConnection&&error instanceof TypeError){
+        if(retriedConnection||attempt>=retries)throw new ApiRequestError('A conexão falhou ao abrir o TCC. Tente novamente.',0,'PROCESS_CONNECTION_INTERRUPTED');
+        retriedConnection=true;
+        await waitForAuditLogRetry(signal,400);
+        continue;
+      }
       const seconds=error instanceof ApiRequestError?error.retryAfterSeconds:undefined;
       if(attempt>=retries||!(error instanceof ApiRequestError)||error.status!==503
         ||(error.code!=='RUNTIME_BUSY'&&!(read&&error.code==='RUNTIME_STATE_UNAVAILABLE'))
@@ -64,7 +71,7 @@ async function recoverRuntimeRequest<T>(request:()=>Promise<T>,options:ApiReques
 }
 
 function requestAfterRuntimeBusy<T>(path:string,options:ApiRequestOptions):Promise<T>{
-  return recoverRuntimeRequest(()=>fetchApi<T>(path,options),options,1,false);
+  return recoverRuntimeRequest(()=>fetchApi<T>(path,options),options,{retries:1,read:false});
 }
 
 async function syncProcessDriveReaders(afterProcessId?:string){
@@ -191,10 +198,10 @@ export async function fetchApiRequest<T>(endpoint: string, options: ApiRequestOp
   finally{if(mutation)invalidatePendingReads();}
 }
 
-async function fetchApi<T>(endpoint:string,options:ApiRequestOptions={},readRetries=1):Promise<T>{
+async function fetchApi<T>(endpoint:string,options:ApiRequestOptions={}, {retries=1,retryConnection=false}:{retries?:number;retryConnection?:boolean}={}):Promise<T>{
  const method=(options.method||'GET').toUpperCase();
- const read=()=>method==='GET'&&readRetries>0
-   ? recoverRuntimeRequest(()=>fetchApiRequest<T>(endpoint,options),options,readRetries,true)
+ const read=()=>method==='GET'&&retries>0
+   ? recoverRuntimeRequest(()=>fetchApiRequest<T>(endpoint,options),options,{retries,read:true,retryConnection})
    : fetchApiRequest<T>(endpoint,options);
  // A caller-owned AbortSignal, custom headers or cache policy must keep its
  // own transport and cancellation semantics. HEAD is not a JSON read.
@@ -331,7 +338,7 @@ export const apiClient = {
   setAccountView: (email: string | null) => fetchApi<{viewingAccount: string | null}>('/api/account-view', {
     method: 'POST', body: JSON.stringify({ email }),
   }),
-  getMe: () => fetchApi<{ userEmail: string; globalRoles: any[]; memberships: any[]; isAuthenticated: boolean; canRegisterProcess: boolean; viewingAccount?: string | null; accountView?: { masterEmail: string; targetName: string } | null }>('/api/me',{},0),
+  getMe: () => fetchApi<{ userEmail: string; globalRoles: any[]; memberships: any[]; isAuthenticated: boolean; canRegisterProcess: boolean; viewingAccount?: string | null; accountView?: { masterEmail: string; targetName: string } | null }>('/api/me',{},{retries:0}),
   getAuthStatus:()=>fetchApi<{otp:{configured:boolean};google:{oauthConfigured:boolean;connected:boolean};bootstrapMasterConfigured:boolean}>('/api/setup/status'),
   requestLoginCode:(email:string)=>requestAfterRuntimeBusy<{sent:boolean;expiresInMinutes:number;message:string}>('/api/auth/request-code',{method:'POST',body:JSON.stringify({email})}),
   verifyLoginCode:async(email:string,code:string)=>{
@@ -342,7 +349,7 @@ export const apiClient = {
     return result;
   },
   logout:()=>fetchApi<{signedOut:boolean}>('/api/auth/logout',{method:'POST'}),
-  getPublicProcess:(id:string)=>fetchApi<any>(`/api/public/processes/${encodeURIComponent(id)}`),
+  getPublicProcess:(id:string)=>fetchApi<any>(`/api/public/processes/${encodeURIComponent(id)}`,{},{retryConnection:true}),
   getSettings: () => fetchApi<GlobalSettings & { automaticAstenEnabled?: boolean }>('/api/settings'),
   saveStudioImage:(input:{kind:'email'|'form';templateId:string;field:'logoUrl'|'heroImageUrl';value:string;expectedRevision:number;expectedImageValue?:string})=>fetchApi<{revision:number;savedAt:string;imageUrl:string;studio:IntegrationStudioSettings}>('/api/admin/studio/image',{method:'PATCH',body:JSON.stringify(input)}),
   updateSettings: (settings: Partial<GlobalSettings>&{studioExpectedRevision?:number;studioSaveMode?:'autosave'|'publish'}) => (settings.studioSaveMode==='autosave'?fetchApiRequest<GlobalSettings>:fetchApi<GlobalSettings>)('/api/admin/settings', {
@@ -367,7 +374,7 @@ export const apiClient = {
     reservationReceipts?: import('../types/workflowOperations').ReservationReceiptSummary[];
     verifications: { documentType: string; version: number; code: string; url: string; sha256?: string; signedAt?: string }[];
     auditLogs: AuditLog[];
-  }>(`/api/processes/${encodeURIComponent(id)}/detail${includeAudit ? '' : '?includeAudit=false'}`,{},2),
+  }>(`/api/processes/${encodeURIComponent(id)}/detail${includeAudit ? '' : '?includeAudit=false'}`,{},{retries:2,retryConnection:true}),
   getProcessById: (id: string, options: Pick<ApiRequestOptions, 'signal' | 'timeoutMs'> = {}) => fetchApi<ProcessData>(`/api/processes/${id}`, options),
   getRegistrationSuggestions:(field:string,q:string,options:Pick<ApiRequestOptions,'signal'>={})=>fetchApi<string[]>(`/api/forms/registration-suggestions?field=${encodeURIComponent(field)}&q=${encodeURIComponent(q)}`,options),
   getRegistrationSchema:()=>fetchApi<Partial<IntegrationStudioSettings> & {applicantName?: string}>('/api/forms/registration-schema'),
@@ -551,14 +558,14 @@ export const apiClient = {
     return fetchApi<{id:string;fileName:string;downloadUrl:string;sha256:string}>(`/api/processes/${id}/files/${kind}`,{method:'POST',timeoutMs:LONG_REQUEST_TIMEOUT_MS,body:JSON.stringify({fileName:file.name,stagedUploadId:staged.uploadId,sha256:staged.sha256,size:file.size,mimeType:file.type,expectedPublicationRevision})});
   },async()=>fetchApi<{id:string;fileName:string;downloadUrl:string;sha256:string}>(`/api/processes/${id}/files/${kind}`,{method:'POST',timeoutMs:LONG_REQUEST_TIMEOUT_MS,body:JSON.stringify({fileName:file.name,contentBase64:await fileToLegacyBase64(file),expectedPublicationRevision})})),
   getProcessAuditLogs:(id:string, options:Pick<ApiRequestOptions,'signal'>={})=>
-    fetchApi<AuditLog[]>(`/api/processes/${encodeURIComponent(id)}/audit-logs`,options,2),
+    fetchApi<AuditLog[]>(`/api/processes/${encodeURIComponent(id)}/audit-logs`,options,{retries:2}),
   downloadProcessAuditLogs:(id:string)=>downloadApiFile(`/api/processes/${encodeURIComponent(id)}/audit-logs/pdf`),
   getAuditLogs: () => fetchApi<AuditLog[]>('/api/admin/audit-logs'),
   getAuditLogPage: (filters: {q: string; kind: string; start: string; end: string; before?: string; focusId?: string;processId?:string}, signal?: AbortSignal) => {
     const query = new URLSearchParams({paginated:'true'});
     for (const [key, value] of Object.entries(filters)) if (value) query.set(key, value);
     return fetchApi<{items: AuditLog[]; nextCursor: string | null; total: number; focused: AuditLog | null}>(
-      `/api/admin/audit-logs?${query}`, {signal}, 0,
+      `/api/admin/audit-logs?${query}`, {signal}, {retries:0},
     );
   },
   sendStudioEmailTest: (id: string, expectedRevision: number) => fetchApi<{status:'ACCEPTED_BY_GMAIL';deliveryId:string}>(`/api/admin/email-models/${encodeURIComponent(id)}/test`, {method:'POST', body:JSON.stringify({expectedRevision})}),

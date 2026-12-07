@@ -56,6 +56,36 @@ test('process detail recovers a saved reservation after two busy responses',asyn
   assert.equal(calls,3);
 });
 
+test('opening public and private TCC details retries one dropped connection',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  let calls=0;
+  t.mock.method(globalThis,'fetch',async()=>{
+    if(++calls%2)throw new TypeError('Failed to fetch');
+    return Response.json({process:{id:'fixture'}});
+  });
+  for(const read of [apiClient.getProcessDetail,apiClient.getPublicProcess]){
+    const before=calls;
+    const pending=read('fixture');
+    for(let i=0;i<20;i++)await Promise.resolve();
+    assert.equal(calls,before+1);
+    t.mock.timers.tick(400);
+    assert.equal((await pending).process.id,'fixture');
+    assert.equal(calls,before+2);
+  }
+});
+
+test('persistent transport failure reaches the retry UI without looping',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  let calls=0;
+  t.mock.method(globalThis,'fetch',async()=>{calls++;throw new TypeError('Failed to fetch');});
+  const pending=apiClient.getProcessDetail('fixture');
+  const rejected=assert.rejects(pending,{status:0,code:'PROCESS_CONNECTION_INTERRUPTED'});
+  for(let i=0;i<20;i++)await Promise.resolve();
+  t.mock.timers.tick(400);
+  await rejected;
+  assert.equal(calls,2);
+});
+
 test('process detail never retries an access denial',async t=>{
   let calls=0;
   t.mock.method(globalThis,'fetch',async()=>{
