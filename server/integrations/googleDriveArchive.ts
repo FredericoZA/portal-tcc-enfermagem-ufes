@@ -465,6 +465,19 @@ export async function inspectPortalDriveArtifact(input:{accessToken:string;fileI
   }catch(error){return{ok:false,issues:[error instanceof Error?error.message:'Falha ao inspecionar arquivo no Drive.']};}
 }
 
+export async function trashReopenedAtaPdf(accessToken:string,fileId:string,processId:string,jobId:string):Promise<void>{
+  const path=`${DRIVE_API}/files/${encodeURIComponent(fileId)}`;
+  const file=await (await driveRequest(`${path}?supportsAllDrives=true&fields=id,mimeType,trashed,appProperties`,accessToken)).json();
+  const properties=file.appProperties;
+  if(file.id!==fileId||file.mimeType!=='application/pdf'||properties?.portal!=='portal-tcc'
+    ||properties.portalProcessId!==processId||properties.portalSignatureJobId!==jobId
+    ||properties.portalLifecycle!=='GERADO'||properties.artifactType!=='ATA')throw new Error('O Drive não confirmou o PDF gerado desta ata.');
+  if(file.trashed)return;
+  await driveRequest(`${path}?supportsAllDrives=true`,accessToken,{
+    method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({trashed:true}),
+  });
+}
+
 export async function downloadDrivePdf(accessToken:string,fileId:string,expected?:{processId?:string;artifactType?:string;signatureJobId?:string;formType?:string;formVersion?:number;allowPublicRead?:boolean;expectedSha256?:string},legacyAcademicSha256?:string):Promise<{pdf:Buffer;fileName:string}>{
   if(!/^[a-zA-Z0-9_-]{10,}$/.test(fileId))throw new Error('Identificador de arquivo inválido.');
   const legacyPublic=!expected&&/^[a-f0-9]{64}$/i.test(legacyAcademicSha256||'');

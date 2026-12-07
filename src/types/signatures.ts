@@ -31,6 +31,7 @@ export interface SignatureJob {
   providerAuthenticationProfile?: 'CONFIDENTIAL_SMS' | 'EMAIL_LOGIN' | 'EMAIL_LINK';
   /** Falhas ambíguas de encaminhamento não autorizam novo envio automático. */
   providerDispatchState?: 'PENDING' | 'SENDING' | 'SENT' | 'UNCERTAIN';
+  ataReopenCancellationRequestedAt?: string;
   providerStatusCheckedAt?: string;
   sentAt?: string; completedAt?: string; lastError?: string; driveUnsignedFileId?: string; driveSignedFileId?: string;
   postArchivePending?: boolean;

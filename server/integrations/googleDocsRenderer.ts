@@ -588,6 +588,22 @@ export function discardAtaCopy(accessToken:string,fileId:string){
   return removeTemporaryFile(fetch,accessToken,extractGoogleDriveFileId(fileId));
 }
 
+export async function trashReopenedAta(accessToken: string, fileId: string, processId: string, fetchImpl: FetchLike = fetch): Promise<void> {
+  const path = `${DRIVE_API}/files/${extractGoogleDriveFileId(fileId)}`;
+  const response = await googleRequest(fetchImpl, accessToken, `${path}?supportsAllDrives=true&fields=id,mimeType,appProperties,trashed`, {}, 'Falha ao conferir a ata anterior');
+  const file = await response.json() as DriveTemplateMetadata;
+  if (file.id !== fileId || file.mimeType !== GOOGLE_DOC_MIME || file.appProperties?.portal !== 'portal-tcc'
+    || file.appProperties.lifecycle !== 'ata-reviewed' || file.appProperties.portalProcessId !== processId) {
+    throw new Error('O Drive não confirmou a cópia da ata anterior deste processo.');
+  }
+  if (file.trashed) return;
+  await googleRequest(fetchImpl, accessToken, `${path}?supportsAllDrives=true`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ trashed: true }),
+  }, 'Falha ao mover a ata anterior para a lixeira');
+}
+
 export async function exportReviewedAta(accessToken:string,fileId:string,processId:string,fetchImpl:FetchLike=fetch){
   const path=`${DRIVE_API}/files/${extractGoogleDriveFileId(fileId)}`;
   const metadata=await (await googleRequest(fetchImpl,accessToken,`${path}?supportsAllDrives=true&fields=id,mimeType,appProperties,trashed`,{},'Falha ao conferir a ata salva')).json();

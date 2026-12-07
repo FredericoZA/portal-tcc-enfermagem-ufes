@@ -175,6 +175,8 @@ function openSealedSession(id: string): Session | null {
   } catch { throw new Error('Sessão Asten inválida ou adulterada.'); }
 }
 
+export class AstenAuthorizationRejectedError extends Error {}
+
 export async function callAsten(service: Service, params: Record<string, unknown>, token: string, timeoutMs = 30_000): Promise<any> {
   // Consulta de envelopes existentes permanece disponível durante suspensão de novos envios.
   // Mutações de envelopes exigem autorização dupla e permanecem bloqueadas no modo seguro.
@@ -202,7 +204,7 @@ export async function callAsten(service: Service, params: Record<string, unknown
     catch { payload = null; }
     if (!response.ok || payload?.error) {
       if (response.status === 401 || response.status === 403) {
-        throw new Error('Asten rejeitou a credencial ou a autorização da conta.');
+        throw new AstenAuthorizationRejectedError('Asten rejeitou a credencial ou a autorização da conta.');
       }
       const fallback = `Asten respondeu ${response.status}.`;
       const providerError = typeof payload?.error === 'string' ? payload.error : payload?.error?.message || payload?.error?.descricao;

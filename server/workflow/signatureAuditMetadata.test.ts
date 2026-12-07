@@ -34,6 +34,22 @@ test('commit real grava evidência de arquivamento uma vez após ack e antes da 
  await commit(process,job,'system@example.invalid',{driveSignedFileId:'drive-ack',signedSha256:'sha'});await commit(process,job,'system@example.invalid',{});
  assert.equal(writes,1);assert.equal(finishes,1);assert.equal(logs[0].before.status,'SIGNED');assert.equal(logs[0].after.status,'ARCHIVED');assert.equal(logs[0].after.evidenceSource,'ASTEN_SIGNERS_READBACK');
 });
+test('arquivar a ata substituída preserva o PDF sem avançar o processo',async()=>{
+ const source=readFileSync('server.ts','utf8');const start=source.indexOf('async function commitSignatureArchive(');
+ const body=source.slice(start,source.indexOf('\n}\n',start)+2);
+ const current={...process,acervo:{},status:'AGUARDANDO_ASSINATURA',etapaAtual:'ASSINATURA',astenSignatureIntent:{documentType:'ATA'}};
+ const before=structuredClone(current),job={...makeJob(),verificationCode:'ata-version-code'},logs:any[]=[];
+ const ports={Date,processesStore:[current],signatureJobsStore:[job],auditLogsStore:logs,
+   signatureJobMatchesCurrentRevision:()=>true,recordSignatureAudit,persistPortalStateDurably:async()=>{},
+   finishArchivedSignature:()=>assert.fail('O arquivamento histórico não deve iniciar ações da próxima etapa.')};
+ const commit=runInNewContext(ts.transpileModule('('+body+')',{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText,ports);
+ await commit(current,job,'system@example.invalid',{driveSignedFileId:'drive-ack',signedSha256:'sha'},true);
+ assert.deepEqual(current,before);
+ assert.equal(job.status,'ARCHIVED');
+ assert.equal(job.driveSignedFileId,'drive-ack');
+ assert.equal(job.postArchivePending,undefined);
+ assert.equal(logs[0].after.eventStage,'SIGNED_DOCUMENT_ARCHIVED');
+});
 test('produção somente consulta signatários na leitura existente e registra depois da validação',()=>{
  const source=readFileSync('server.ts','utf8');const start=source.indexOf('async function archiveSignatureJobAutomatically(');const body=source.slice(start,source.indexOf('\nfunction findAstenEnvelopeId',start));
  assert.equal(body.match(/callAsten\('getSignatariosPorEnvelope'/g)?.length,1);
