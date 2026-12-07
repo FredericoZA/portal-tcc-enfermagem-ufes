@@ -227,20 +227,21 @@ test('salva a cópia já formatada e exporta dela o PDF numerado, sem carregar o
   assert.equal(calls.filter(call=>call.includes(':batchUpdate')).length,1);
 });
 
-test('a edição de duas páginas no Docs preserva o PDF e confere a revisão antes e depois da cópia',async()=>{
+test('arquiva o PDF atual do Docs mesmo com prévia antiga e repete a cópia se o arquivo mudar durante o salvamento',async()=>{
  const previewId='previewAtaPreservada',savedId='ataVersaoConfirmada',processId='fixture-only';
  const pdf=await PDFDocument.create();
  pdf.addPage().drawText('Nome em negrito',{x:43,y:740});
  pdf.addPage().drawText('Examinador',{x:43,y:700});
  const bytes=Buffer.from(await pdf.save());
  const deleted:string[]=[];
- let revision='revision-edited',changeDuringCopy=false;
+ let revision='revision-edited',changesDuringCopy=0,copies=0;
  const fetchImpl=(async(resource:URL|RequestInfo,init:RequestInit={})=>{
   const url=new URL(String(resource));
   if(init.method==='DELETE'){deleted.push(url.pathname);return new Response(null,{status:204});}
   if(url.pathname.endsWith('/'+previewId+'/copy')){
     assert.equal(JSON.parse(String(init.body)).appProperties.nativeEdited,'true');
-    if(changeDuringCopy)revision='revision-newer';
+    copies++;
+    if(changesDuringCopy>0){revision='revision-newer-'+copies;changesDuringCopy--;}
     return jsonResponse({id:savedId});
   }
   if(url.pathname.endsWith('/'+previewId+'/export')||url.pathname.endsWith('/'+savedId+'/export'))return new Response(bytes);
@@ -251,12 +252,14 @@ test('a edição de duas páginas no Docs preserva o PDF e confere a revisão an
  }) as typeof fetch;
  const refreshed=await refreshAtaDocsPreview('test-only',previewId,processId,fetchImpl);
  assert.deepEqual(refreshed.pdf,bytes);
- const input={accessToken:'test-only',previewFileId:previewId,folderId:'privateFixtureFolder',processId,fileName:'Ata.pdf',nativeRevision:refreshed.nativeRevision,nativeEdited:true,fetchImpl};
+ const input={accessToken:'test-only',previewFileId:previewId,folderId:'privateFixtureFolder',processId,fileName:'Ata.pdf',nativeRevision:'revision-before-edit',fetchImpl};
  assert.equal(await saveReviewedAta(input),savedId);
  assert.deepEqual(await exportReviewedAta('test-only',savedId,processId,fetchImpl),bytes);
- changeDuringCopy=true;
- await assert.rejects(saveReviewedAta(input),AtaDocsChangedError);
+ changesDuringCopy=1;
+ assert.equal(await saveReviewedAta(input),savedId);
+ assert.equal(copies,3);
  assert.deepEqual(deleted,['/drive/v3/files/'+savedId]);
+ changesDuringCopy=2;
  await assert.rejects(saveReviewedAta(input),AtaDocsChangedError);
- assert.equal(deleted.length,1);
+ assert.equal(deleted.length,3);
 });

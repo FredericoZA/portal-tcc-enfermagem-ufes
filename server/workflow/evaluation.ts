@@ -45,7 +45,7 @@ export function reviseAtaRecord(process:ProcessData, input:unknown, settings:Glo
   return {process:corrected,changes};
 }
 export function acceptEvaluation(process: ProcessData, input: any, settings: GlobalSettings, actorEmail: string, now = new Date()) {
-  if (input?.dataConfirmed !== true) throw new EvaluationError('Confira os dados do aluno e marque a confirmação antes de registrar o conceito e o parecer.', 400, 'DATA_REVIEW_REQUIRED');
+  if (input?.dataConfirmed !== true) throw new EvaluationError('Use a ação de registro da ata para concluir o conceito e o parecer.', 400, 'DATA_REVIEW_REQUIRED');
   if (!Number.isInteger(input.expectedDataRevision) || input.expectedDataRevision !== process.dataRevision) throw new EvaluationError('Os dados do TCC foram atualizados. Recarregue e confira a versão atual.', 409, 'STALE_DATA_REVIEW');
   if (input.expectedSchemaRevision !== (settings.integrationStudio?.revision || 0)) throw new EvaluationError('O formulário foi atualizado pelo Master. Recarregue e confira os campos atuais.', 409, 'STALE_EVALUATION_FORM');
   if (!Number.isFinite(Date.parse(process.defesa.startAt))) throw new EvaluationError('Confira a data e o horário da defesa com a secretaria.', 409, 'INVALID_DEFENSE_DATE');

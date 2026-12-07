@@ -528,7 +528,7 @@ async function editNativeAta(fetchImpl:FetchLike,accessToken:string,fileId:strin
 
 export class AtaDocsChangedError extends Error {
   constructor() {
-    super('A ata foi alterada no Google Docs. Atualize a prévia e confira a nova versão antes de registrar.');
+    super('O Google Docs ainda está salvando alterações na ata. Aguarde a sincronização e tente novamente.');
   }
 }
 
@@ -588,31 +588,33 @@ export async function saveReviewedAta(input:{accessToken:string;previewFileId:st
   const {accessToken,folderId,processId}=input;
   const fetchImpl=input.fetchImpl||fetch;
   const preview=await readAtaPreviewFile(fetchImpl,accessToken,input.previewFileId,processId,Boolean(input.nativeRevision));
-  const confirmRevision=async()=>{
-    if(input.nativeRevision&&await readAtaRevision(fetchImpl,accessToken,preview.id)!==input.nativeRevision)throw new AtaDocsChangedError();
-  };
-  await confirmRevision();
-  const fileId=await copyNativeGoogleDoc(fetchImpl,accessToken,preview,folderId,{
-    lifecycle:'ata-reviewed',processId,name:safeOutputName(input.fileName).replace(/\.pdf$/i,''),nativeEdited:input.nativeEdited,
-  });
-  if(!fileId)throw new Error('O Drive não confirmou o salvamento da ata.');
-  try{
-    await confirmRevision();
-    if(input.text!==undefined&&!input.nativeEdited){
-      const document=await readNativeDocument(fetchImpl,accessToken,fileId);
-      const verification=input.verificationCode;
-      if(verification&&documentMainBody(document)?.text.includes(verification)&&!input.text.includes(verification))throw new Error('Mantenha o código de verificação da ata ao corrigir o texto.');
-      if(findUnresolvedTemplateMarkers({textRun:{content:input.text}}).length)throw new Error('Remova do texto os marcadores de modelo sem preenchimento.');
-      await editNativeAta(fetchImpl,accessToken,fileId,document,input.text);
+  // The final click authorizes archiving the latest saved version, including edits
+  // made after the PDF preview. Retry once if that version changes during the copy.
+  for(let attempt=0;attempt<2;attempt++){
+    const revision=input.nativeRevision?await readAtaRevision(fetchImpl,accessToken,preview.id):undefined;
+    const nativeEdited=input.nativeEdited||revision!==input.nativeRevision;
+    const fileId=await copyNativeGoogleDoc(fetchImpl,accessToken,preview,folderId,{
+      lifecycle:'ata-reviewed',processId,name:safeOutputName(input.fileName).replace(/\.pdf$/i,''),nativeEdited,
+    });
+    if(!fileId)throw new Error('O Drive não confirmou o salvamento da ata.');
+    try{
+      if(revision&&await readAtaRevision(fetchImpl,accessToken,preview.id)!==revision)throw new AtaDocsChangedError();
+      if(input.text!==undefined&&!nativeEdited){
+        const document=await readNativeDocument(fetchImpl,accessToken,fileId);
+        const verification=input.verificationCode;
+        if(verification&&documentMainBody(document)?.text.includes(verification)&&!input.text.includes(verification))throw new Error('Mantenha o código de verificação da ata ao corrigir o texto.');
+        if(findUnresolvedTemplateMarkers({textRun:{content:input.text}}).length)throw new Error('Remova do texto os marcadores de modelo sem preenchimento.');
+        await editNativeAta(fetchImpl,accessToken,fileId,document,input.text);
+      }
+      // Only the isolated archive candidate is discarded if Drive cannot finish saving.
+      await exportNativePdf(fetchImpl,accessToken,fileId,!nativeEdited);
+      return fileId;
+    }catch(error){
+      await removeTemporaryFile(fetchImpl,accessToken,fileId).catch(()=>undefined);
+      if(!(error instanceof AtaDocsChangedError))throw error;
     }
-    // Validate the final edited copy BEFORE the caller persists the concept/ata.
-    // Failure deletes this isolated attempt below and preserves the original preview.
-    await exportNativePdf(fetchImpl,accessToken,fileId,!input.nativeEdited);
-    return fileId;
-  }catch(error){
-    await removeTemporaryFile(fetchImpl,accessToken,fileId).catch(()=>undefined);
-    throw error;
   }
+  throw new AtaDocsChangedError();
 }
 
 export function discardAtaCopy(accessToken:string,fileId:string){

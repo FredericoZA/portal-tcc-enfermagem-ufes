@@ -118,7 +118,6 @@ export function AdvisorEvaluationPanel({ publicReadOnly = false, process, canEva
   const [answers, setAnswers] = useState<RegistrationAnswers>(initialDraft?.answers || {});
   const [confirmed, setConfirmed] = useState(Boolean(initialDraft?.confirmed));
   const signatureProvider='ASTEN' as const;
-  const [formalConsent,setFormalConsent]=useState(false);
   const [documentText,setDocumentText]=useState(initialDraft?.documentText||'');
   const [documentEdited,setDocumentEdited]=useState(Boolean(initialDraft?.documentText));
   const [editingDocument,setEditingDocument]=useState(false);
@@ -130,8 +129,7 @@ export function AdvisorEvaluationPanel({ publicReadOnly = false, process, canEva
   const recordChangesPending=Object.entries(recordEdits).some(([key,value])=>recordFields[key as keyof AtaRecordCorrections]!==value);
   const [previewLoaded,setPreviewLoaded]=useState(false);
   const [docsUrl,setDocsUrl]=useState<string>();
-  const [docsAwaitingRefresh,setDocsAwaitingRefresh]=useState(false);
-  const closePreview=()=>{if(preview?.url.startsWith('blob:'))URL.revokeObjectURL(preview.url);setPreview(null);setPreviewLoaded(false);setFormalConsent(false);setEditingDocument(false);setCorrectedText(undefined);setDocsUrl(undefined);setDocsAwaitingRefresh(false);setRecordEdits({});};
+  const closePreview=()=>{if(preview?.url.startsWith('blob:'))URL.revokeObjectURL(preview.url);setPreview(null);setPreviewLoaded(false);setEditingDocument(false);setCorrectedText(undefined);setDocsUrl(undefined);setRecordEdits({});};
   const [busy, setBusy] = useState(false);
   const [preparingSignature, setPreparingSignature] = useState(false);
   const [error, setError] = useState('');
@@ -162,7 +160,6 @@ export function AdvisorEvaluationPanel({ publicReadOnly = false, process, canEva
     savedServerFingerprint.current='';
     attemptedFinalization.current='';
     setConfirmed(Boolean(restored?.confirmed));
-    setFormalConsent(false);
     setAnswers(restored?.answers||{});setDocumentText(restored?.documentText||'');setDocumentEdited(Boolean(restored?.documentText));
     setDraftSavedAt(restored?.savedAt||'');
     setServerSavedAt('');
@@ -224,7 +221,7 @@ export function AdvisorEvaluationPanel({ publicReadOnly = false, process, canEva
     if(!canFillConcept||finalizeInFlight.current)return;
     setError(''); setNotice('');
     if (!schema) { setError('Aguarde o carregamento do formulário.'); return; }
-    if(docsAwaitingRefresh||!formalConsent||!previewLoaded||!preview||preview.fingerprint!==reviewFingerprint){setError('Confirme o encerramento da ata antes de concluir o registro.');return;}
+    if(!preview||recordChangesPending||preview.fingerprint!==reviewFingerprint){setError('Atualize a prévia com os dados do TCC antes de continuar.');return;}
     finalizeInFlight.current=true;
     setPreparingSignature(true);
     setBusy(true);
@@ -239,9 +236,6 @@ export function AdvisorEvaluationPanel({ publicReadOnly = false, process, canEva
       closePreview();
       onUpdated(response,response.documents);
     } catch (e) {
-      if(e instanceof ApiRequestError&&e.code==='ATA_DOCS_CHANGED'){
-        setDocsAwaitingRefresh(true);setFormalConsent(false);
-      }
       const uncertain=!(e instanceof ApiRequestError)||e.status===0||e.status>=500||e.code==='EVALUATION_ALREADY_SUBMITTED';
       const current=uncertain?await apiClient.getProcessById(process.id).catch(()=>undefined):undefined;
       if(current?.avaliacao.status==='CONCLUIDO'&&current.avaliacao.dataReview?.sourceDataRevision===process.dataRevision){
@@ -255,7 +249,7 @@ export function AdvisorEvaluationPanel({ publicReadOnly = false, process, canEva
   };
   const viewAta=async(updateRecord=false)=>{
     if(!canFillConcept||!schema)return;
-    setBusy(true);setError('');setFormalConsent(false);setPreviewLoaded(false);
+    setBusy(true);setError('');setPreviewLoaded(false);
     try{
       requireCoadvisorAttendance();
       const data=acceptEvaluationAnswers({resultadoCode:answers.RESULTADO,parecer:answers.PARECER,answers},outcomeOptions,studio);
@@ -288,10 +282,7 @@ export function AdvisorEvaluationPanel({ publicReadOnly = false, process, canEva
       const data=docsReviewPayload();
       const {docsUrl}=await apiClient.openEvaluationDocs(process.id,{...data,docsAction:'open'});
       setDocsUrl(docsUrl);setEditingDocument(false);
-      if(tab&&!tab.closed){
-        tab.location.replace(docsUrl);
-        setDocsAwaitingRefresh(true);setFormalConsent(false);
-      }
+      if(tab&&!tab.closed)tab.location.replace(docsUrl);
     }catch(error){
       tab?.close();
       setError(error instanceof Error?error.message:'Não foi possível liberar a edição no Google Docs.');
@@ -300,7 +291,7 @@ export function AdvisorEvaluationPanel({ publicReadOnly = false, process, canEva
 
   const refreshDocs=async()=>{
     if(!preview)return;
-    setBusy(true);setError('');setFormalConsent(false);
+    setBusy(true);setError('');
     try{
       const data=docsReviewPayload();
       if(!data)return;
@@ -309,7 +300,6 @@ export function AdvisorEvaluationPanel({ publicReadOnly = false, process, canEva
       if(preview.url.startsWith('blob:'))URL.revokeObjectURL(preview.url);
       setPreviewLoaded(false);
       setPreview({...preview,url,token:result.previewToken});
-      setDocsAwaitingRefresh(false);
     }catch(error){setError(error instanceof Error?error.message:'Não foi possível atualizar a prévia do Google Docs.');}
     finally{setBusy(false);}
   };
@@ -384,31 +374,29 @@ export function AdvisorEvaluationPanel({ publicReadOnly = false, process, canEva
                 <label key={key} className={key==='titulo'?'sm:col-span-2':''}>
                   <span className="block text-sm font-semibold">{ataRecordLabels[key]}</span>
                   <input className="portal-input w-full" value={recordEdits[key]??recordFields[key]} maxLength={key==='titulo'?10000:300}
-                    onChange={event=>{setRecordEdits(current=>({...current,[key]:event.target.value}));setFormalConsent(false);}}/>
+                    onChange={event=>setRecordEdits(current=>({...current,[key]:event.target.value}))}/>
                 </label>)}
             </fieldset>
           </details>
-          {!preview.canEditInDocs&&<AtaReviewEditor paragraphs={preview.layout} disabled={busy} onChange={text=>{setCorrectedText(text.trimEnd()===preview.documentText?.trimEnd()?undefined:text);setFormalConsent(false);}}/>}
+          {!preview.canEditInDocs&&<AtaReviewEditor paragraphs={preview.layout} disabled={busy} onChange={text=>setCorrectedText(text.trimEnd()===preview.documentText?.trimEnd()?undefined:text)}/>}
           {preview.canEditInDocs&&<div className="min-h-0 flex-1"><React.Suspense fallback={<p>Carregando Ata…</p>}><DocumentFilePreview url={preview.url} format="pdf" label="Ata da defesa"/></React.Suspense></div>}
         </div>
           :<React.Suspense fallback={<p>Carregando Ata…</p>}><DocumentFilePreview url={preview.url} format="pdf" label="Ata da defesa" onLoaded={()=>setPreviewLoaded(true)}/></React.Suspense>}
         <div className="space-y-3 border-t p-4">
           {preparingSignature&&signatureFeedback}
-          {!recordChangesPending&&<label className="flex items-start gap-2"><input type="checkbox" checked={formalConsent} disabled={!previewLoaded||busy||docsAwaitingRefresh||editingDocument&&Boolean(preview.canEditInDocs)} onChange={event=>setFormalConsent(event.target.checked)}/><span>{editingDocument?'Conferi a ata com as correções.':'Visualizei a ata.'} Confirmo que o resultado, o parecer e os dados correspondem à defesa e autorizo o registro e a preparação para assinatura.</span></label>}
           <div className="flex flex-wrap items-center gap-2">
             {editingDocument
-              ?<button type="button" className="portal-action" disabled={busy} onClick={()=>{setEditingDocument(false);setCorrectedText(undefined);setRecordEdits({});setFormalConsent(false);}}>Voltar à conferência</button>
-              :!docsUrl&&<button type="button" className="portal-action" disabled={!previewLoaded||busy||!preview.canEditInDocs&&!preview.layout.length} onClick={()=>{setFormalConsent(false);setEditingDocument(true);}}>Corrigir ata</button>}
+              ?<button type="button" className="portal-action" disabled={busy} onClick={()=>{setEditingDocument(false);setCorrectedText(undefined);setRecordEdits({});}}>Voltar à conferência</button>
+              :!docsUrl&&<button type="button" className="portal-action" disabled={!previewLoaded||busy||!preview.canEditInDocs&&!preview.layout.length} onClick={()=>setEditingDocument(true)}>Corrigir ata</button>}
             {editingDocument&&preview.canEditInDocs&&!recordChangesPending&&
               <button type="button" className="portal-action" disabled={busy} onClick={()=>void openDocs()}>{busy?'Liberando edição…':'Editar no Google Docs'}</button>}
-            {docsUrl&&<a className="portal-action" href={docsUrl} target="_blank" rel="noopener noreferrer" onClick={()=>{setDocsAwaitingRefresh(true);setFormalConsent(false);}}>Editar no Google Docs</a>}
-            {(docsUrl||docsAwaitingRefresh)&&<button type="button" className="portal-action" disabled={busy} onClick={()=>void refreshDocs()}>Atualizar prévia do Google Docs</button>}
+            {docsUrl&&<a className="portal-action" href={docsUrl} target="_blank" rel="noopener noreferrer">Editar no Google Docs</a>}
+            {docsUrl&&<button type="button" className="portal-action" disabled={busy} onClick={()=>void refreshDocs()}>Ver ata atualizada</button>}
             {recordChangesPending?<button type="button" className="portal-action portal-action-primary" disabled={busy} onClick={()=>void viewAta(true)}>{busy?'Atualizando prévia…':'Atualizar prévia da ata'}</button>
-            :(!editingDocument||!preview.canEditInDocs)&&<button type="button" className="portal-action portal-action-primary" aria-busy={preparingSignature} disabled={!formalConsent||!previewLoaded||busy||docsAwaitingRefresh} onClick={()=>void submit()}>
-              {preparingSignature?'Registrando conceito e ata…':editingDocument?'Salvar e continuar':'Registrar conceito e ata e ir para documentos'}
+            :(!editingDocument||!preview.canEditInDocs)&&<button type="button" className="portal-action portal-action-primary" aria-busy={preparingSignature} disabled={busy||(!docsUrl&&!previewLoaded)} onClick={()=>void submit()}>
+              {preparingSignature?'Registrando conceito e ata…':(docsUrl||editingDocument)?'Salvar e continuar':'Registrar conceito e ata e ir para documentos'}
             </button>}
           </div>
-          {docsAwaitingRefresh&&<p role="status" className="text-sm">Depois de salvar as alterações no Google Docs, atualize a prévia aqui para conferência.</p>}
           {error&&<p role="alert" className="text-sm text-red-800">{error}</p>}
         </div>
       </div>

@@ -13,7 +13,7 @@ import { evaluationPreviewToken } from './security/evaluationPreview';
 import { acceptEvaluation } from './workflow/evaluation';
 import { captureSignaturePolicySnapshot } from './workflow/signaturePolicy';
 
-test('HTTP: registra a ata na pasta privada antes de sincronizar os dados da nova revisão', { timeout:45_000 }, async()=>{
+test('HTTP: registra a última versão do Google Docs em um clique e arquiva na pasta privada', { timeout:45_000 }, async()=>{
   const directory=await mkdtemp(join(tmpdir(),'portal-ata-drive-'));
   const statePath=join(directory,'portal-state.json');
   const cleanupMarker=join(directory,'preview-deleted');
@@ -132,14 +132,7 @@ test('HTTP: registra a ata na pasta privada antes de sincronizar os dados da nov
     const opened=await post('/preview',opening);
     assert.equal(opened.status,200,await opened.clone().text());
     assert.equal((await opened.json()).docsUrl,`https://docs.google.com/document/d/${ids.preview}/edit`);
-    const stale=await post('',{...body,previewToken});
-    assert.equal(stale.status,409);
-    assert.equal((await stale.json()).code,'ATA_DOCS_CHANGED');
-    const refresh=await post('/preview',{...body,previewToken,docsAction:'refresh'});
-    assert.equal(refresh.status,200,await refresh.clone().text());
-    const refreshed=await refresh.json();
-    assert.ok(refreshed.contentBase64);
-    const response=await post('',{...body,previewToken:refreshed.previewToken});
+    const response=await post('',{...body,previewToken});
     const registered=await response.json();
     assert.ok(response.status===200||response.status===202,JSON.stringify(registered));
     const saved=JSON.parse(await readFile(statePath,'utf8')).processes[0];
