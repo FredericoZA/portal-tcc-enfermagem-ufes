@@ -1,10 +1,10 @@
 import React from 'react';
-import {Download, Eye, FileCheck} from 'lucide-react';
+import {Check, Download, Eye, FileCheck} from 'lucide-react';
 import {PortalModalShell} from './PortalModalShell';
 import {apiClient} from '../services/apiClient';
 import {portalNotice} from '../services/portalDialogs';
 import type {ReservationReceiptSummary} from '../types/workflowOperations';
-import type {SignatureSignerSnapshot,SignatureSignerStatus} from '../types/signatures';
+import type {SignatureSignerSnapshot} from '../types/signatures';
 import {formatDateNumericWithWeekday, formatTime24h} from '../utils/formatters';
 import {openDriveDocument} from '../utils/driveDocumentAccess';
 
@@ -16,8 +16,6 @@ export function ProcessDocumentActions({available, working = false, onView, onDo
 }
 
 /** Shared presentation for current process documents and imported originals. */
-const signerStatusLabels:Record<SignatureSignerStatus,string>={WAITING:'Pendente',VIEWED:'Visualizou, aguarda assinatura',SIGNED:'Assinou',DECLINED:'Recusou'};
-
 export function ProcessDocumentCard({title, signerLabel = 'Assinatura', signerNote, signers, status, statusDescription, tone = 'pending', available, unavailable = !available, working = false, onView, onDownload, viewRef, children}: {
   key?: string; title: React.ReactNode; signerLabel?: string; signerNote: string;
   signers?: readonly Pick<SignatureSignerSnapshot,'id'|'name'|'status'>[];
@@ -36,15 +34,21 @@ export function ProcessDocumentCard({title, signerLabel = 'Assinatura', signerNo
       {status}{statusDescription && <span className="block text-[11px] font-medium normal-case leading-snug tracking-normal">{statusDescription}</span>}
     </div>
     <div className="portal-document-extra space-y-2">
-      {Boolean(signers?.length) && <details className="rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs">
-        <summary className="cursor-pointer font-semibold">Quem assinou e quem falta</summary>
-        <ul aria-label="Status por signatário" className="mt-1 divide-y divide-slate-100">
-          {signers?.map(signer=><li key={signer.id} className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 py-1.5">
-            <span className="min-w-0 break-words font-medium">{signer.name}</span>
-            <span className={`text-[11px] font-semibold ${signer.status==='SIGNED'?'text-emerald-800':signer.status==='DECLINED'?'text-red-800':'text-slate-600'}`}>{signerStatusLabels[signer.status]}</span>
-          </li>)}
+      {signers && signers.length > 0 && <section aria-labelledby={`${titleId}-signers`} className="rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs">
+        <h4 id={`${titleId}-signers`} className="font-semibold">Quem assinou?</h4>
+        <ul className="mt-1 divide-y divide-slate-100">
+          {signers.map(signer => {
+            const signed = signer.status === 'SIGNED';
+            return <li key={signer.id} className="flex items-center justify-between gap-2 py-1">
+              <span className="min-w-0 break-words font-medium">{signer.name}</span>
+              <span role="checkbox" aria-label={signer.name} aria-checked={signed} aria-disabled="true"
+                className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-sm border ${signed ? 'border-[var(--portal-brand-header)] bg-[var(--portal-brand-header)] text-white' : 'border-slate-500 bg-white'}`}>
+                {signed && <Check aria-hidden="true" className="h-3 w-3" />}
+              </span>
+            </li>;
+          })}
         </ul>
-      </details>}
+      </section>}
       {children}
     </div>
     <ProcessDocumentActions available={available} working={working} onView={onView} onDownload={onDownload} viewRef={viewRef}/>

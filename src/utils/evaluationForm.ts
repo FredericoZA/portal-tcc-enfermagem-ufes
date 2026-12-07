@@ -12,9 +12,6 @@ export function conceptRegistrationBlocker(process: Pick<ProcessData, 'defesa'>)
   if (effectiveDefenseReservationStatus(process) !== 'CONFIRMADO') {
     return 'O registro de conceito e ata aguarda a confirmação do local da defesa.';
   }
-  if (!process.defesa.invitationSentAt) {
-    return 'O local está confirmado. O registro de conceito e ata aguarda o envio do convite à banca para este agendamento.';
-  }
   const defenseAt = Date.parse(process.defesa.startAt);
   if (!Number.isFinite(defenseAt)) return 'Confira a data e o horário da defesa com a secretaria.';
 }
@@ -181,6 +178,17 @@ export function evaluationReviewRows(process: ProcessData, studio?: Partial<Inte
   return rows;
 }
 
+export function validateAtaOutcome(text: string, outcome: EvaluationOutcomeOption, subject = 'O parecer') {
+  const explicitConcepts = text.matchAll(/(?:\b(?:conceito|resultado)(?:\s+(?:final|da defesa))?\s*[:=-]?\s*|(?:^|[.!?\n])\s*|\b(?:o trabalho|a defesa|o aluno|a aluna|os autores|as autoras)\s+(?:foi|foram|está)\s+)(reprovad[oa]s?|aprovad[oa]s?(?:\s+com\s+ressalvas?)?)\b/giu);
+  const expectedConcept = evaluationOutcomeLabel(outcome);
+  for(const [,text] of explicitConcepts){
+    const writtenConcept=evaluationOutcomeLabel({code:'',label:text});
+    if(writtenConcept!==expectedConcept){
+      throw new Error(`${subject} menciona “${writtenConcept}”, mas o conceito registrado é “${expectedConcept}”. Corrija a redação ou volte a “Conceito da defesa”.`);
+    }
+  }
+}
+
 export function acceptEvaluationAnswers(
   input: { resultadoCode?: unknown; parecer?: unknown; answers?: unknown },
   outcomes: EvaluationOutcomeOption[],
@@ -189,6 +197,7 @@ export function acceptEvaluationAnswers(
   const outcome = outcomes.find(o => o.code === input.resultadoCode);
   if (!outcome) throw new Error('Selecione um resultado válido.');
   if (typeof input.parecer !== 'string' || !input.parecer.trim() || input.parecer.length > 10000) throw new Error('Preencha o parecer da banca com até 10.000 caracteres.');
+  validateAtaOutcome(input.parecer, outcome);
   if(/\[\s*(?:completar|preencher|inserir)\b[^\]]{0,300}\]/i.test(input.parecer))throw new Error('Complete a fundamentação e os encaminhamentos do texto-padrão antes de enviar o parecer.');
   const extra = input.answers && typeof input.answers === 'object' && !Array.isArray(input.answers) ? input.answers as Record<string, unknown> : {};
   const variables: Record<string, unknown> = { ...extra, RESULTADO: outcome.code, PARECER: input.parecer.trim() };

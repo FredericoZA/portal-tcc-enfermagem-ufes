@@ -73,8 +73,8 @@ test('link público para avaliação mantém dados privados ausentes sem quebrar
  assert.doesNotMatch(earlyAdvisor,/Portal do Professor/);
  assert.doesNotMatch(earlyAdvisor,/id="evaluation-PARECER"/);
  const pendingInvitation=render({...publicProcess,defesa:{...publicProcess.defesa,localStatus:'CONFIRMADO',startAt:'2000-01-01T13:00:00Z'}},true);
- assert.match(pendingInvitation,/O local está confirmado.*aguarda o envio do convite à banca/);
- assert.doesNotMatch(pendingInvitation,/id="evaluation-PARECER"/);
+ assert.match(pendingInvitation,/Portal do Professor/);
+ assert.doesNotMatch(pendingInvitation,/aguarda o envio do convite/);
  const released=render({...publicProcess,defesa:{...publicProcess.defesa,localStatus:'CONFIRMADO',startAt:'2000-01-01T13:00:00Z',invitationSentAt:'2000-01-01T00:00:00Z'}});
  assert.match(released,/Conceito e ata ainda não registrados/);
  assert.doesNotMatch(released,/id="evaluation-PARECER"|portal-instruction|Portal do Professor/);

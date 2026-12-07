@@ -1,6 +1,6 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 const bindingHash=(binding:unknown)=>createHash('sha256').update(JSON.stringify(binding)).digest('hex');
-export interface AtaPreviewSource { fileId:string; version:number; verificationCode:string }
+export interface AtaPreviewSource { fileId:string; version:number; verificationCode:string; nativeRevision?:string }
 export function evaluationPreviewToken(secret:string,binding:unknown,expiresAt:number,source?:AtaPreviewSource):string {
   const payload=Buffer.from(JSON.stringify({bindingSha256:bindingHash(binding),expiresAt,source})).toString('base64url');
   return `${payload}.${createHmac('sha256',secret).update(payload).digest('base64url')}`;

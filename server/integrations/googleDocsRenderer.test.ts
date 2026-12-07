@@ -7,7 +7,8 @@ import {
   findUnresolvedTemplateMarkers,
   renderGoogleDriveTemplateToPdf,
   saveReviewedAta,
-  exportReviewedAta
+  exportReviewedAta,
+  AtaDocsChangedError
 } from './googleDocsRenderer';
 
 const jsonResponse = (value: unknown, status = 200) => new Response(JSON.stringify(value), {
@@ -177,12 +178,11 @@ test('salva a cópia já formatada e exporta dela o PDF numerado, sem carregar o
   const font=await pdf.embedFont(StandardFonts.HelveticaBold);
   pdf.addPage().drawText('Ata revisada da defesa',{font,x:44,y:750,size:12});
   const pdfBytes=await pdf.save();
-  let edited=false;
   const fetchImpl=(async(resource:URL|RequestInfo,init:RequestInit={})=>{
     const url=String(resource), method=init.method||'GET';
     calls.push(`${method} ${url}`);
     if(url.includes(`/files/${previewId}?fields=`)){
-      return jsonResponse({id:previewId,mimeType:'application/vnd.google-apps.document',appProperties:{portal:'portal-tcc',lifecycle:'ata-preview'}});
+      return jsonResponse({id:previewId,mimeType:'application/vnd.google-apps.document',appProperties:{portal:'portal-tcc',lifecycle:'ata-preview',portalProcessId:processId}});
     }
     if(url.includes(`/files/${previewId}/copy?`)){
       const metadata=JSON.parse(String(init.body));
@@ -191,19 +191,7 @@ test('salva a cópia já formatada e exporta dela o PDF numerado, sem carregar o
       assert.equal(metadata.appProperties.portalProcessId,processId);
       return jsonResponse({id:savedId});
     }
-    if(url.includes(`/documents/${savedId}?`)){
-      return jsonResponse({
-        documentId:savedId,revisionId:'revisao-1',body:{content:[{startIndex:1,endIndex:25,paragraph:{paragraphStyle:{alignment:'CENTER'},elements:[{textRun:{content:edited?'Ata revisada da defesa\n':'Ata inicial da defesa\n',textStyle:{bold:true}}}]}}]},
-      });
-    }
-    if(url.endsWith(`/documents/${savedId}:batchUpdate`)){
-      const {requests,writeControl}=JSON.parse(String(init.body));
-      assert.deepEqual(writeControl,{requiredRevisionId:'revisao-1'});
-      assert.ok(requests.some(request=>request.updateTextStyle?.textStyle.bold===true));
-      assert.ok(requests.every(request=>!request.replaceAllText&&!request.updateParagraphStyle));
-      edited=true;
-      return jsonResponse({documentId:savedId});
-    }
+    if(url.includes(`/documents/${previewId}?`))return jsonResponse({documentId:previewId,revisionId:'revisao-1'});
     if(url.includes(`/files/${savedId}/export?`))return new Response(Buffer.from(pdfBytes));
     if(url.includes(`/files/${savedId}?`)){
       return jsonResponse({id:savedId,mimeType:'application/vnd.google-apps.document',appProperties:{portal:'portal-tcc',lifecycle:'ata-reviewed',portalProcessId:processId}});
@@ -211,7 +199,7 @@ test('salva a cópia já formatada e exporta dela o PDF numerado, sem carregar o
     throw new Error(`Requisição inesperada: ${method} ${url}`);
   }) as typeof fetch;
 
-  assert.equal(await saveReviewedAta({accessToken:'test-only',previewFileId:previewId,folderId,processId,fileName:'TCC - 00002 - ATA.pdf',text:'Ata revisada da defesa',fetchImpl}),savedId);
+  assert.equal(await saveReviewedAta({accessToken:'test-only',previewFileId:previewId,folderId,processId,fileName:'TCC - 00002 - ATA.pdf',nativeRevision:'revisao-1',fetchImpl}),savedId);
   const exported=await exportReviewedAta('test-only',savedId,processId,fetchImpl);
   const {getDocument}=await import('pdfjs-dist/legacy/build/pdf.mjs');
   const task=getDocument({data:new Uint8Array(exported),useSystemFonts:true,verbosity:0});
@@ -222,29 +210,32 @@ test('salva a cópia já formatada e exporta dela o PDF numerado, sem carregar o
     assert.ok(lines.includes('1'));
   }finally{await task.destroy();}
   assert.equal(calls.filter(call=>call.includes('/copy?')).length,1);
-  assert.equal(calls.filter(call=>call.includes(':batchUpdate')).length,1);
+  assert.equal(calls.filter(call=>call.includes(':batchUpdate')).length,0);
 });
 
-test('edição que excede uma página rejeita o salvamento e exclui só a cópia da tentativa',async()=>{
- const previewId='previewAtaPreservada',savedId='ataTentativaExcedente';
- const pdf=await PDFDocument.create();pdf.addPage().drawText('Ata integral',{x:43,y:740});pdf.addPage().drawText('Texto excedente preservado',{x:43,y:740});
- const bytes=Buffer.from(await pdf.save());
- let edited=false;const deleted:string[]=[];
+test('rejeita uma cópia externa alterada antes ou durante o arquivamento da ata',async()=>{
+ const previewId='previewAtaPreservada',savedId='ataVersaoConfirmada',processId='fixture-only';
+ const deleted:string[]=[];
+ let revision='revision-gerada',changeDuringCopy=false,copies=0;
  const fetchImpl=(async(resource:URL|RequestInfo,init:RequestInit={})=>{
-  const url=String(resource);
-  if(init.method==='DELETE'){deleted.push(url);return new Response(null,{status:204});}
-  if(url.includes(`/files/${previewId}?fields=`))return jsonResponse({id:previewId,mimeType:'application/vnd.google-apps.document',appProperties:{portal:'portal-tcc',lifecycle:'ata-preview'}});
-  if(url.includes(`/files/${previewId}/copy?`))return jsonResponse({id:savedId});
-  if(url.includes(`/documents/${savedId}?`)){
-   const text=edited?'Ata integral revisada':'Ata inicial';
-   return jsonResponse({documentId:savedId,revisionId:'revision-current',body:{content:[{startIndex:1,endIndex:text.length+2,paragraph:{elements:[{textRun:{content:text+'\n'}}]}}]}});
+  const url=new URL(String(resource));
+  if(init.method==='DELETE'){deleted.push(url.pathname);return new Response(null,{status:204});}
+  if(url.pathname.endsWith('/'+previewId+'/copy')){
+    copies++;
+    if(changeDuringCopy)revision='revision-externa';
+    return jsonResponse({id:savedId});
   }
-  if(url.endsWith(`/documents/${savedId}:batchUpdate`)){edited=true;return jsonResponse({documentId:savedId});}
-  if(url.includes(`/files/${savedId}/export?`))return new Response(bytes);
+  if(url.hostname==='docs.googleapis.com'&&url.pathname.endsWith('/'+previewId))return jsonResponse({documentId:previewId,revisionId:revision});
+  if(url.pathname.endsWith('/'+previewId))return jsonResponse({id:previewId,mimeType:'application/vnd.google-apps.document',appProperties:{portal:'portal-tcc',lifecycle:'ata-preview',portalProcessId:processId}});
   throw new Error('Unexpected request '+url);
  }) as typeof fetch;
- await assert.rejects(saveReviewedAta({accessToken:'test-only',previewFileId:previewId,folderId:'privateFixtureFolder',processId:'fixture-only',fileName:'Ata.pdf',text:'Ata integral revisada',fetchImpl}),/2 páginas.*nenhum conteúdo foi cortado/);
- assert.equal(edited,true);
- assert.equal(deleted.length,1);
- assert.ok(deleted[0].includes(savedId));assert.ok(!deleted[0].includes(previewId));
+ const input={accessToken:'test-only',previewFileId:previewId,folderId:'privateFixtureFolder',processId,fileName:'Ata.pdf',nativeRevision:'revision-gerada',fetchImpl};
+ revision='revision-externa';
+ await assert.rejects(saveReviewedAta(input),AtaDocsChangedError);
+ assert.equal(copies,0);
+ revision='revision-gerada';
+ changeDuringCopy=true;
+ await assert.rejects(saveReviewedAta(input),AtaDocsChangedError);
+ assert.equal(copies,1);
+ assert.deepEqual(deleted,['/drive/v3/files/'+savedId]);
 });

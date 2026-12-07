@@ -15,7 +15,7 @@ test('settings recover once from explicit pre-handler busy without repeating any
 });
 
 test('settings never retry access denial, invalid state, unbounded wait or a changed identity',async t=>{
-  for(const [status,code,delay] of [[401,'AUTHENTICATION_REQUIRED','5'],[403,'DENIED','5'],[503,'RUNTIME_STATE_UNAVAILABLE','5'],[503,'RUNTIME_BUSY','31']] as const){
+  for(const [status,code,delay] of [[401,'AUTHENTICATION_REQUIRED','5'],[403,'DENIED','5'],[503,'PERSISTENCE_FAILED','5'],[503,'RUNTIME_BUSY','31']] as const){
     let calls=0;const mock=t.mock.method(globalThis,'fetch',async()=>{calls++;return Response.json({code},{status,headers:{'Retry-After':delay}});});
     await assert.rejects(apiClient.getSettings());assert.equal(calls,1);mock.mock.restore();
   }
@@ -26,11 +26,12 @@ test('settings never retry access denial, invalid state, unbounded wait or a cha
   invalidateIdentityRequests();t.mock.timers.tick(100);await rejected;assert.equal(calls,1);
 });
 
-test('simultaneous settings reads still share one request and one busy recovery',async t=>{
+test('simultaneous settings reads share one recovery from a temporary database failure',async t=>{
   t.mock.timers.enable({apis:['setTimeout']});let calls=0;
+  t.mock.method(Math,'random',()=>0);
   t.mock.method(globalThis,'fetch',async()=>{
     calls++;
-    return calls===1?Response.json({code:'RUNTIME_BUSY'},{status:503,headers:{'Retry-After':'0'}}):Response.json({commissionPresidentName:'Configurado'});
+    return calls===1?Response.json({code:'RUNTIME_STATE_UNAVAILABLE'},{status:503,headers:{'Retry-After':'0'}}):Response.json({commissionPresidentName:'Configurado'});
   });
   const one=apiClient.getSettings(),two=apiClient.getSettings();
   for(let i=0;i<30;i++)await Promise.resolve();

@@ -14,7 +14,7 @@ export function ataReviewColumns(paragraph:AtaReviewParagraph):[Run[],Run[]]|nul
       if(parts[part])columns[column].push({...run,text:parts[part]});
     }
   }
-  return column===2&&!columns[0].some(run=>run.text.trim())?[columns[1],columns[2]]:null;
+  return column>0&&!columns[0].some(run=>run.text.trim())?[columns[1],columns[2]]:null;
 }
 export function joinAtaReviewColumns(values:string[]):string{
   return '\t'+values.map(value=>value.replace(/[\r\n\t]+/g,' ')).join('\t');

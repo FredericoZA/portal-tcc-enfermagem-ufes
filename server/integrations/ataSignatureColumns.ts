@@ -105,13 +105,18 @@ export function assertAtaSignatureColumnReadback(document:any,expectedRows:strin
  }
 }
 export function assertAtaSignatureTabs(document:any){
- const paragraphs=documentMainBody(document)?.layout||[];
- let inSignatureBlock=false;
- const rows:string[]=[];
- for(const paragraph of paragraphs){
-  const text=paragraph.runs.map(run=>run.text).join('').replace(/\n$/,'');
-  inSignatureBlock=/^\t[^\t]*\t/.test(text)||(inSignatureBlock&&text.startsWith('\t'));
-  if(inSignatureBlock)rows.push(text);
- }
- if(rows.length)assertAtaSignatureColumnReadback(document,rows);
+ const block=ataSignatureTextBlock(documentMainBody(document)?.text||'');
+ if(block)assertAtaSignatureColumnReadback(document,block.rows);
+ return block?.rows||[];
+}
+
+export function ataSignatureTextBlock(text:string){
+ const lines=text.split('\n');
+ let start=lines.findIndex(line=>/^\t[^\t]*\t/.test(line));
+ if(start<0)return undefined;
+ const isRow=(line:string|undefined)=>Boolean(line?.startsWith('\t')&&line.trim());
+ while(isRow(lines[start-1]))start--;
+ let end=start+1;
+ while(isRow(lines[end]))end++;
+ return {start,end,lines,rows:lines.slice(start,end)};
 }

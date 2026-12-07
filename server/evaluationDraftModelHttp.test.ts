@@ -25,11 +25,16 @@ test('HTTP: rascunho de outro modelo não muda a ata nem perde resultado e parec
   const schema=await request('GET','/schema');const model=schema.body.ataModelFingerprint;
   assert.equal(model,'fixture-ata:'+ 'a'.repeat(64));
   const restored=await request('GET','/draft');assert.equal(restored.status,200);assert.equal(restored.body.documentText,undefined);assert.deepEqual(restored.body.answers,answers);assert.equal(restored.body.documentTextReset,true);
-  const data={answers,documentText:'Revisão integral atual que deve permanecer no rascunho',expectedDataRevision:p.dataRevision};
-  assert.equal((await request('PUT','/draft',data)).body.code,'ATA_MODEL_CHANGED');
-  assert.equal((await request('POST','/preview',data)).body.code,'ATA_MODEL_CHANGED');
-  const saved=await request('PUT','/draft',{...data,expectedModelFingerprint:model});assert.equal(saved.status,200,JSON.stringify(saved.body));
-  assert.equal((await request('GET','/draft')).body.documentText,data.documentText);
+  const data={answers,documentText:'Revisão integral antiga que não deve permanecer no rascunho',expectedDataRevision:p.dataRevision};
+  assert.equal((await request('PUT','/draft',data)).body.code,'ATA_PROTECTED_FIELDS');
+  assert.equal((await request('POST','/preview',data)).body.code,'ATA_PROTECTED_FIELDS');
+  const ataNarrative={beforeOpinion:'Considerações iniciais.',afterOpinion:'Recomendações registradas.',closingPhrase:'redigida esta ata'};
+  const saved=await request('PUT','/draft',{answers,expectedDataRevision:p.dataRevision,ataNarrative,expectedModelFingerprint:model});assert.equal(saved.status,200,JSON.stringify(saved.body));
+  const reread=await request('GET','/draft');
+  assert.equal(reread.body.documentText,undefined);
+  assert.deepEqual(reread.body.ataNarrative,ataNarrative);
+  const reopened=await request('GET','/schema?includeDraft=true');
+  assert.deepEqual(reopened.body.draft.ataNarrative,ataNarrative);
   const state=JSON.parse(await readFile(path.join(directory,'portal-state.json'),'utf8'));assert.deepEqual(state.processes[0],p);assert.equal(state.signatureJobs.length,0);
  }finally{child.kill('SIGTERM');await new Promise(resolve=>child.once('exit',resolve));await rm(directory,{recursive:true,force:true});}
 });

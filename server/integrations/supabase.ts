@@ -474,8 +474,8 @@ export async function refreshPortalRuntimeState<T extends object>(): Promise<T |
 /**
  * Pequeno snapshot autenticado e somente-leitura. Não altera o cache canônico,
  * que exige auditoria integral antes de qualquer escrita ou leitura de logs.
- * Omissão de RPC só ocorre durante implantação gradual; 401/403/5xx não
- * autorizam usar estado antigo ou dispensar verificações de acesso.
+ * Uma RPC ausente ou cancelada pelo prazo pode usar a projeção atual sem hash.
+ * Falhas nunca autorizam usar estado antigo ou dispensar a checagem de acesso.
  */
 type RuntimeReadProjection = 'LITE'|'LEAN'|'SIGNATURES';
 type CachedRuntimeReadProjection = {endpoint:string;revision:number;payload:object;fingerprint?:string};
@@ -501,11 +501,13 @@ async function readConditionalRuntimeProjection(
     `${supabaseUrl()}/rest/v1/rpc/${kind==='SIGNATURES'?'portal_read_signature_projection_v1':'portal_read_runtime_projection_v1'}`,20_000,
     JSON.stringify({...(kind==='SIGNATURES'?{}:{projection_kind:kind}),known_fingerprint:known?.fingerprint??null}),true,
   );
-  if(response.status===404){
+  if(response.status===404||response.status===500){
     const detail=await response.clone().json().catch(()=>null);
-    if(detail?.code==='PGRST202'){
-      // An additive rollout may deploy the code before the migration. Do not
-      // repeat a missing RPC on every GET; the installed readers remain valid.
+    const missing=response.status===404&&detail?.code==='PGRST202';
+    const timedOut=response.status===500&&detail?.code==='57014'&&/statement timeout/i.test(String(detail?.message||''));
+    if(missing||timedOut){
+      // The installed reader checks the same committed revision without
+      // computing a digest. Give the expensive RPC time to recover.
       conditionalProjectionBackoff.set(kind,{endpoint,retryAfter:Date.now()+60_000});
       return{available:false};
     }

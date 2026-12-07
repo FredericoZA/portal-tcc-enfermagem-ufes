@@ -522,7 +522,7 @@ test('HTTP: cadastros simultâneos bloqueiam o mesmo local e o calendário já m
 });
 
 
-test('HTTP: advisor can review future defenses after reservation confirmation and invitation',{timeout:45000},async()=>{
+test('HTTP: advisor can review a confirmed defense before the invitation is sent and before the defense date',{timeout:45000},async()=>{
  for(const state of ['pending-location','pending-invitation','future-defense']){
   const process=reviewableProcess();
   if(state==='pending-location'){process.defesa.localStatus='PENDENTE';process.defesa.departmentResponse=undefined;}
@@ -537,7 +537,7 @@ test('HTTP: advisor can review future defenses after reservation confirmation an
    const title='Título atualizado antes da defesa';
    const schema=await f.request(route+'/schema',advisor);
    const review=await f.request(route,advisor,'POST',reviewInput(process,{titulo:title}));
-   if(state==='future-defense'){
+   if(state!=='pending-location'){
     assert.equal(schema.status,200,await schema.text());
     assert.equal(review.status,200,await review.text());
     assert.equal((await f.state()).processes[0].titulo,title);

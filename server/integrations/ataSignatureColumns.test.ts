@@ -89,3 +89,11 @@ test('última assinatura sem segunda coluna mantém o texto pronto para editar e
  readback.tabs[0].documentTab.body.content.at(-1)!.paragraph.paragraphStyle.tabStops=[];
  assert.throws(()=>assertAtaSignatureTabs(readback),/todos os blocos/);
 });
+
+test('o readback preserva uma linha de assinatura com apenas um nome antes da primeira linha dupla',()=>{
+ const rows=['\tNome longo na esquerda','\tContinuação do nome\tNome à direita','\tOrientador e Presidente\tAutoria','\tExaminador Um','\tExaminador','\tExaminador Dois','\tExaminador'];
+ const readback=document(['Parecer revisto',...rows,'Rodapé'].join('\n'));
+ assert.deepEqual(assertAtaSignatureTabs(readback),rows);
+ readback.tabs[0].documentTab.body.content[1].paragraph.paragraphStyle.tabStops=[];
+ assert.throws(()=>assertAtaSignatureTabs(readback),/todos os blocos/);
+});

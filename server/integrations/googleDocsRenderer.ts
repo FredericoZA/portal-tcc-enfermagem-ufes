@@ -1,7 +1,8 @@
 import {institutionalClosingRequests,institutionalClosingStyleRequests,assertInvitationIdentification} from './institutionalClosing';
 import {institutionalLogoRequests,institutionalHeadingRequests} from './institutionalLogo';
 import {ataPageLayoutRequests,numberAtaLines} from '../documents/ataLayout';
-import {ataSignatureColumnRequests,assertAtaSignatureColumnReadback,assertAtaSignatureTabs} from './ataSignatureColumns';
+import {ataSignatureColumnRequests,assertAtaSignatureColumnReadback,assertAtaSignatureTabs,ataSignatureTextBlock} from './ataSignatureColumns';
+import {ATA_CLOSING_PHRASE, ataClosingPhraseIndex} from '../../src/utils/ataEditorialWording';
 import {prepareAtaDocxTabs} from './ataDocxTabs';
 import {documentMainBody,bodyEditRequests} from './googleDocsBody';
 import {ataClosingContinuationRequests,presentationEditRequests,individualAuthorSignatureRequests,individualAuthorSignatureStyleRequests,optionalAuthorBlockRequests,authorizationSignatureLayoutRequests,declarationDateLayoutRequests,ataStudentSignatureLayoutRequests,authorizationOptionsLayoutRequests,ataCoadvisorBlockRequests,coadvisorIdentificationRequests} from './documentPresentation';
@@ -51,6 +52,7 @@ export interface GoogleTemplateRenderInput {
   reservationReceiptLayout?: boolean;
   boldMarkers?: string[];
   documentText?: string;
+  ataClosingPhrase?: string;
   retainAtaPreview?: boolean;
   legacyDefenseLocations?: {selected:string;alternatives:string[]};
   temporaryParentId?: string;
@@ -70,6 +72,8 @@ export interface GoogleTemplateRenderResult {
   documentText?: string;
   documentLayout?: NonNullable<ReturnType<typeof documentMainBody>>['layout'];
   previewFileId?: string;
+  previewRevision?: string;
+  closingWordingAvailable?: boolean;
 }
 
 export function extractGoogleDriveFileId(value: string): string {
@@ -209,7 +213,7 @@ async function copyNativeGoogleDoc(fetchImpl: FetchLike, accessToken: string, so
   return String((await response.json() as { id?: string }).id || '');
 }
 
-async function convertDocxToGoogleDoc(fetchImpl: FetchLike, accessToken: string, source: DriveTemplateMetadata, parentId?: string, verifiedBytes?: Buffer, lifecycle = 'temporary-render-conversion',ataColumns=false): Promise<string> {
+async function convertDocxToGoogleDoc(fetchImpl: FetchLike, accessToken: string, source: DriveTemplateMetadata, parentId?: string, verifiedBytes?: Buffer, lifecycle = 'temporary-render-conversion',ataColumns=false,processId?:string): Promise<string> {
   let bytes = verifiedBytes || Buffer.from(await (await googleRequest(fetchImpl, accessToken,
     `${DRIVE_API}/files/${encodeURIComponent(source.id)}?alt=media&supportsAllDrives=true`, {}, 'Falha ao baixar o modelo DOCX')).arrayBuffer());
   if (!bytes.length || bytes.length > MAX_TEMPLATE_BYTES || bytes.subarray(0, 2).toString('hex') !== '504b') {
@@ -221,7 +225,7 @@ async function convertDocxToGoogleDoc(fetchImpl: FetchLike, accessToken: string,
     name: `__PORTAL_TEMP__${Date.now()}__${source.name.replace(/\.docx$/i, '')}`.slice(0, 180),
     mimeType: GOOGLE_DOC_MIME,
     ...(parentId ? { parents: [parentId] } : {}),
-    appProperties: { portal: 'portal-tcc', lifecycle, sourceModelId: source.id }
+    appProperties: { portal: 'portal-tcc', lifecycle, sourceModelId: source.id, ...(processId?{portalProcessId:processId}:{}) }
   }), 'utf8');
   const body = Buffer.concat([
     Buffer.from(`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n`, 'ascii'), metadata,
@@ -327,11 +331,12 @@ export async function renderGoogleDriveTemplateToPdf(input: GoogleTemplateRender
   let result: GoogleTemplateRenderResult | undefined;
   let primaryError: unknown;
   let cleanupError: unknown;
+  let closingWordingAvailable = false;
 
   try {
     temporaryFileId = source.mimeType === GOOGLE_DOC_MIME
-      ? await copyNativeGoogleDoc(fetchImpl, input.accessToken, source, input.temporaryParentId, input.retainAtaPreview ? {lifecycle:'ata-preview'} : undefined)
-      : await convertDocxToGoogleDoc(fetchImpl, input.accessToken, source, input.temporaryParentId, input.verifiedDocxBytes, input.retainAtaPreview ? 'ata-preview' : undefined,input.presentation?.documentType==='ATA');
+      ? await copyNativeGoogleDoc(fetchImpl, input.accessToken, source, input.temporaryParentId, input.retainAtaPreview ? {lifecycle:'ata-preview',processId:input.presentation?.process.id} : undefined)
+      : await convertDocxToGoogleDoc(fetchImpl, input.accessToken, source, input.temporaryParentId, input.verifiedDocxBytes, input.retainAtaPreview ? 'ata-preview' : undefined,input.presentation?.documentType==='ATA',input.retainAtaPreview?input.presentation?.process.id:undefined);
     if (!temporaryFileId) throw new Error('O Google Drive não devolveu o identificador da cópia temporária.');
 
     const readbackResponse = await googleRequest(
@@ -444,13 +449,31 @@ export async function renderGoogleDriveTemplateToPdf(input: GoogleTemplateRender
         documentText=documentMainBody(mergedDocument)?.text||documentText;
       }
     }
-    if(input.presentation?.documentType==='ATA'&&(input.retainAtaPreview||input.documentText!==undefined)){
-      mergedDocument=await readNativeDocument(fetchImpl,input.accessToken,temporaryFileId);
-      if(input.documentText!==undefined)mergedDocument=await editNativeAta(fetchImpl,input.accessToken,temporaryFileId,mergedDocument,input.documentText);
-      documentText=documentMainBody(mergedDocument)?.text;
-    }
     if(input.presentation?.documentType==='ATA')assertAtaSignatureTabs(mergedDocument);
     if(configuredAtaSignatureRows)assertAtaSignatureColumnReadback(mergedDocument,configuredAtaSignatureRows);
+    if(input.presentation?.documentType==='ATA'&&(input.retainAtaPreview||input.documentText!==undefined||input.ataClosingPhrase!==undefined)){
+      mergedDocument=await readNativeDocument(fetchImpl,input.accessToken,temporaryFileId);
+      const officialBody = documentMainBody(mergedDocument)?.text || '';
+      const closingIndex = ataClosingPhraseIndex(officialBody);
+      closingWordingAvailable = closingIndex >= 0;
+      if (input.ataClosingPhrase !== undefined) {
+        if (!closingWordingAvailable) throw new Error('O modelo atual não oferece esse trecho de encerramento. Volte à prévia atualizada.');
+        const edited = officialBody.slice(0, closingIndex) + input.ataClosingPhrase
+          + officialBody.slice(closingIndex + ATA_CLOSING_PHRASE.length);
+        mergedDocument = await editNativeAta(fetchImpl, input.accessToken, temporaryFileId, mergedDocument, edited);
+      }
+      if(input.documentText!==undefined){
+        // The document model is already populated with the current signers.
+        // An edited narrative may still come from an earlier preview.
+        const draft=ataSignatureTextBlock(input.documentText);
+        const rows=assertAtaSignatureTabs(mergedDocument);
+        const text=draft&&rows.length
+          ? [...draft.lines.slice(0,draft.start),...rows,...draft.lines.slice(draft.end)].join('\n')
+          : input.documentText;
+        mergedDocument=await editNativeAta(fetchImpl,input.accessToken,temporaryFileId,mergedDocument,text);
+      }
+      documentText=documentMainBody(mergedDocument)?.text;
+    }
     const unresolvedMarkers = input.documentText!==undefined?findUnresolvedTemplateMarkers({textRun:{content:documentText||input.documentText}}):findUnresolvedTemplateMarkers(mergedDocument);
     if(input.invitationLayout&&input.presentation)assertInvitationIdentification(mergedDocument,input.presentation.process);
     if(input.invitationLayout){
@@ -480,6 +503,8 @@ export async function renderGoogleDriveTemplateToPdf(input: GoogleTemplateRender
       ...(input.retainAtaPreview?{
         documentLayout:documentMainBody(mergedDocument)?.layout,
         previewFileId:temporaryFileId,
+        previewRevision:mergedDocument.revisionId,
+        closingWordingAvailable,
       }:{}),
     };
   } catch (error) {
@@ -511,29 +536,46 @@ async function editNativeAta(fetchImpl:FetchLike,accessToken:string,fileId:strin
   },'Falha ao salvar as correções na ata');
   const saved=await readNativeDocument(fetchImpl,accessToken,fileId);
   if(documentMainBody(saved)?.text!==text.trimEnd())throw new Error('O Google Docs não confirmou o texto revisado da ata.');
-  assertAtaSignatureTabs(saved);
   return saved;
 }
 
-/** Copy the already formatted preview as an isolated save attempt. No template is merged again. */
-export async function saveReviewedAta(input:{accessToken:string;previewFileId:string;folderId:string;processId:string;fileName:string;verificationCode?:string;text?:string;fetchImpl?:FetchLike}){
-  const {accessToken,folderId,processId}=input;
+export class AtaDocsChangedError extends Error {
+  constructor() {
+    super('A cópia da ata mudou e já não corresponde à prévia gerada com os dados do TCC. Volte a “Verificar dados do processo” se precisar corrigir o cadastro e gere uma nova prévia.');
+  }
+}
+
+async function readAtaRevision(fetchImpl:FetchLike,accessToken:string,fileId:string):Promise<string>{
+  const url=`${DOCS_API}/documents/${encodeURIComponent(fileId)}?fields=documentId,revisionId`;
+  const {documentId,revisionId}=await(await googleRequest(fetchImpl,accessToken,url,{},'Falha ao conferir a revisão da ata')).json() as GoogleDocumentReadback;
+  if(documentId!==fileId||!revisionId)throw new Error('O Google Docs não confirmou a revisão atual da ata.');
+  return revisionId;
+}
+
+async function readAtaPreviewFile(fetchImpl:FetchLike,accessToken:string,fileId:string,processId:string){
+  const file=await readTemplateMetadata(fetchImpl,accessToken,extractGoogleDriveFileId(fileId));
+  const properties=file.appProperties;
+  if(file.id!==fileId||file.mimeType!==GOOGLE_DOC_MIME||properties?.portal!=='portal-tcc'||properties.lifecycle!=='ata-preview'
+    ||properties.portalProcessId!==processId){
+    throw new Error('O Drive não confirmou a cópia de revisão desta ata.');
+  }
+  return file;
+}
+
+export async function saveReviewedAta(input:{
+  accessToken:string;previewFileId:string;folderId:string;processId:string;fileName:string;
+  nativeRevision:string;fetchImpl?:FetchLike;
+}){
+  const {accessToken,folderId,processId,nativeRevision}=input;
   const fetchImpl=input.fetchImpl||fetch;
-  const preview=await readTemplateMetadata(fetchImpl,accessToken,extractGoogleDriveFileId(input.previewFileId));
-  if(preview.id!==input.previewFileId||preview.mimeType!==GOOGLE_DOC_MIME||preview.appProperties?.portal!=='portal-tcc'||preview.appProperties.lifecycle!=='ata-preview')throw new Error('O Drive não confirmou a prévia revisada.');
-  const fileId=await copyNativeGoogleDoc(fetchImpl,accessToken,preview,folderId,{lifecycle:'ata-reviewed',processId,name:safeOutputName(input.fileName).replace(/\.pdf$/i,'')});
+  const preview=await readAtaPreviewFile(fetchImpl,accessToken,input.previewFileId,processId);
+  if(await readAtaRevision(fetchImpl,accessToken,preview.id)!==nativeRevision)throw new AtaDocsChangedError();
+  const fileId=await copyNativeGoogleDoc(fetchImpl,accessToken,preview,folderId,{
+    lifecycle:'ata-reviewed',processId,name:safeOutputName(input.fileName).replace(/\.pdf$/i,''),
+  });
   if(!fileId)throw new Error('O Drive não confirmou o salvamento da ata.');
   try{
-    const document=await readNativeDocument(fetchImpl,accessToken,fileId);
-    assertAtaSignatureTabs(document);
-    if(input.text!==undefined){
-      const verification=input.verificationCode;
-      if(verification&&documentMainBody(document)?.text.includes(verification)&&!input.text.includes(verification))throw new Error('Mantenha o código de verificação da ata ao corrigir o texto.');
-      if(findUnresolvedTemplateMarkers({textRun:{content:input.text}}).length)throw new Error('Remova do texto os marcadores de modelo sem preenchimento.');
-      await editNativeAta(fetchImpl,accessToken,fileId,document,input.text);
-    }
-    // Validate the final edited copy BEFORE the caller persists the concept/ata.
-    // Failure deletes this isolated attempt below and preserves the original preview.
+    if(await readAtaRevision(fetchImpl,accessToken,preview.id)!==nativeRevision)throw new AtaDocsChangedError();
     await exportNativePdf(fetchImpl,accessToken,fileId,true);
     return fileId;
   }catch(error){
@@ -550,14 +592,14 @@ export async function exportReviewedAta(accessToken:string,fileId:string,process
   const path=`${DRIVE_API}/files/${extractGoogleDriveFileId(fileId)}`;
   const metadata=await (await googleRequest(fetchImpl,accessToken,`${path}?supportsAllDrives=true&fields=id,mimeType,appProperties,trashed`,{},'Falha ao conferir a ata salva')).json();
   if(metadata.id!==fileId||metadata.trashed||metadata.mimeType!==GOOGLE_DOC_MIME||metadata.appProperties?.portal!=='portal-tcc'||metadata.appProperties.lifecycle!=='ata-reviewed'||metadata.appProperties.portalProcessId!==processId)throw new Error('O documento salvo no Drive não pertence a esta ata.');
-  return exportNativePdf(fetchImpl,accessToken,fileId,true);
+  return exportNativePdf(fetchImpl,accessToken,fileId,metadata.appProperties.nativeEdited!=='true');
 }
 
 async function exportNativePdf(fetchImpl:FetchLike,accessToken:string,fileId:string,numberLines:boolean){
   const response=await googleRequest(fetchImpl,accessToken,`${DRIVE_API}/files/${encodeURIComponent(fileId)}/export?mimeType=application%2Fpdf`,{},'Falha ao exportar o documento como PDF');
   const pdf=Buffer.from(await response.arrayBuffer());
   if(!pdf.subarray(0,5).equals(Buffer.from('%PDF-'))||pdf.length>MAX_EXPORTED_PDF_BYTES)throw new Error('O Google não devolveu um PDF válido de até 32 MB.');
-  return numberLines?numberAtaLines(pdf,{requireSinglePage:true}):pdf;
+  return numberLines?numberAtaLines(pdf):pdf;
 }
 
 export async function cleanupExpiredAtaPreviews(accessToken:string,folderId:string){
