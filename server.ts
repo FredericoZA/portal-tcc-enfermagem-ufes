@@ -1372,6 +1372,7 @@ function selectedEmailAudience(process:ProcessData,templateId:string|undefined,s
  return configuredEmailAudience(template,process,responsible,currentSettings.commissionPresidentEmail);
 }
 function currentEmailRetryBlocker(record:EmailDeliveryRecord,process?:ProcessData):EmailRetryBlocker|undefined{
+ if(record.templateId==='email-comprovante-por-link')return{code:'EMAIL_RECEIPT_LINK_USE_DOCUMENT',error:'Para enviar novamente, consulte o comprovante vigente em Documentos administrativos.'};
  if(record.communicationCopy)return{code:'EMAIL_COPY_USE_ORIGINAL',error:'Consulte a comunicação original para autorizar outra cópia.'};
  if(!process)return{code:'EMAIL_PROCESS_UNAVAILABLE',error:'O processo associado não está disponível para reconstruir o e-mail.'};
  if(isConsolidatedEmailNotice(String(record.workflowEventCode||''),record.templateId))return{code:'EMAIL_CONSOLIDATED',error:'Este aviso foi reunido com outra mensagem da etapa. Consulte a comunicação atual do processo.'};
@@ -6552,6 +6553,63 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
     } catch {
       return res.status(503).json({error:'Não foi possível registrar o teste. Confira o Registro de Logs.'});
     }
+  });
+
+  app.post('/api/admin/processes/:id/reservation-receipt/email', requireAuthenticated, requireAdministrator, async (req, res) => {
+    const process = processesStore.find(item => item.id === req.params.id);
+    if (!process) return res.status(404).json({error: 'Processo não encontrado.'});
+
+    const receiptId = req.body?.receiptId;
+    const operationId = req.body?.operationId;
+    const recipient = typeof req.body?.recipient === 'string' ? normalizeEmail(req.body.recipient) : '';
+    if (typeof receiptId !== 'string' || receiptId.length > 120 || typeof operationId !== 'string'
+      || !/^[a-f0-9-]{36}$/i.test(operationId) || !isValidPortalEmail(recipient)) {
+      return res.status(400).json({error: 'Informe um destinatário válido para o comprovante.'});
+    }
+
+    const current = reservationReceipts(process).find(item => item.summary.current && item.summary.decision === 'CONFIRMED');
+    if (!current || current.summary.id !== receiptId || reservationReceiptStatus(process) !== 'CONFIRMADO') {
+      return res.status(409).json({error: 'A confirmação mudou. Atualize o TCC e confira o comprovante atual.'});
+    }
+
+    const recipients = selectedEmailAudience(process, 'email-comprovante-reserva')?.to ?? currentReservationReceiptRecipients(process);
+    if (!recipients.some(email => normalizeEmail(email) === recipient)) {
+      return res.status(400).json({error: 'O endereço precisa constar entre os destinatários atuais do comprovante.'});
+    }
+
+    const baseUrl = publicPortalBaseUrl();
+    if (!baseUrl) return res.status(503).json({error: 'O endereço público do Portal não está configurado.'});
+    const pdfUrl = new URL(`/api/public/processes/${encodeURIComponent(process.protocolo)}/reservation-receipt`, baseUrl);
+    pdfUrl.searchParams.set('receipt', current.summary.id);
+
+    const idempotencyKey = `receipt-link:${process.id}:${current.summary.id}:${operationId}`;
+    const previous = emailDeliveriesStore.find(record => record.idempotencyKey === idempotencyKey);
+    if (previous && previous.recipient !== recipient) {
+      return res.status(409).json({error: 'Esta operação já foi usada para outro destinatário.'});
+    }
+
+    const identity = getPortalIdentity(req)!;
+    const delivery = previous ?? await dispatchTrackedEmail({
+      processId: process.id,
+      protocol: process.protocolo,
+      requestedBy: identity.email,
+      recipient,
+      templateId: 'email-comprovante-por-link',
+      subject: `[${process.protocolo}] Reserva confirmada`,
+      text: [
+        `A reserva para a defesa do ${process.protocolo} está confirmada no Portal TCC.`,
+        `Data: ${formatDateWithWeekday(current.summary.startAt)}. Horário: ${formatTime24h(current.summary.startAt)}.`,
+        `Local: ${current.summary.local}.`,
+        `Comprovante de reserva: ${pdfUrl.href}`,
+      ].join('\n\n'),
+      idempotencyKey,
+      maxAttempts: 1,
+    }, {send: sendGmailMessage, journal: emailDeliveryJournal, auditCopyEmail: undefined});
+    if (delivery.recipient !== recipient) {
+      return res.status(409).json({error: 'Esta operação já foi usada para outro destinatário.'});
+    }
+    res.setHeader('Cache-Control', 'private, no-store');
+    return res.json(emailDeliveryAuditSummary(delivery));
   });
 
   app.get('/api/admin/email-deliveries/:id/preview',requireAuthenticated,requireAdministrator,(req,res)=>{

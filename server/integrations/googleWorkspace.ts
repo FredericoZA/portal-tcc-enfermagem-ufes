@@ -876,7 +876,7 @@ export function buildGmailRawMessage(input: GmailMessageInput, boundarySeed = Da
         encodedBody(input.html),
         `--${alternativeBoundary}--`
       ].join('\r\n')
-    : ['Content-Type: text/plain; charset="UTF-8"', '', input.text].join('\r\n');
+    : ['Content-Type: text/plain; charset="UTF-8"', 'Content-Transfer-Encoding: base64', '', encodedBody(input.text)].join('\r\n');
   const attachments=input.attachments||[];
   const attachmentBytes=attachments.reduce((sum,item)=>sum+item.content.length,0);
   if(attachmentBytes>20*1024*1024)throw new Error('Os anexos do e-mail ultrapassam o limite seguro de 20 MB.');

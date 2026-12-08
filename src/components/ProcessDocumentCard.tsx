@@ -2,7 +2,7 @@ import React from 'react';
 import {Check, Download, Eye, FileCheck} from 'lucide-react';
 import {PortalModalShell} from './PortalModalShell';
 import {apiClient} from '../services/apiClient';
-import {portalNotice} from '../services/portalDialogs';
+import {portalNotice, portalPrompt} from '../services/portalDialogs';
 import type {ReservationReceiptSummary} from '../types/workflowOperations';
 import type {SignatureSignerSnapshot} from '../types/signatures';
 import {formatDateNumericWithWeekday, formatTime24h} from '../utils/formatters';
@@ -78,8 +78,8 @@ function receiptPreviewUrl(protocol: string, item: ReservationReceiptSummary, pr
   return target.pathname + target.search;
 }
 
-export function ReservationReceiptCard({protocol, currentStatus, revision, downloadUrl, privateProcessId, historical = false, initialItems}: {
-  protocol?: string; currentStatus?: ReservationStatus; revision?: number; downloadUrl?: string; privateProcessId?:string; historical?: boolean; initialItems?: ReservationReceiptSummary[];
+export function ReservationReceiptCard({protocol, currentStatus, revision, downloadUrl, privateProcessId, historical = false, initialItems, canSendLink = false}: {
+  protocol?: string; currentStatus?: ReservationStatus; revision?: number; downloadUrl?: string; privateProcessId?:string; historical?: boolean; initialItems?: ReservationReceiptSummary[]; canSendLink?: boolean;
 }) {
   const receiptProtocol = protocol || protocolFromReceiptUrl(downloadUrl);
   const scope = JSON.stringify([receiptProtocol, currentStatus, revision, downloadUrl, privateProcessId, historical, initialItems]);
@@ -164,6 +164,42 @@ export function ReservationReceiptCard({protocol, currentStatus, revision, downl
     setPicker(null);
     if (mode === 'view') view(item); else if (mode === 'download') void download(item);
   };
+  const sendingLink = React.useRef(false);
+  const [sendingLinkScope, setSendingLinkScope] = React.useState<string|null>(null);
+  const pendingLink = React.useRef<{scope: string; receiptId: string; recipient: string; operationId: string}|null>(null);
+  const sendLink = async () => {
+    if (sendingLink.current || !privateProcessId || currentReceipt?.decision !== 'CONFIRMED') return;
+    sendingLink.current = true;
+    setSendingLinkScope(scope);
+    try {
+      const previous = pendingLink.current?.scope === scope && pendingLink.current.receiptId === currentReceipt.id ? pendingLink.current : null;
+      const address = await portalPrompt(
+        'Informe o e-mail de quem teve o aviso devolvido. Essa pessoa receberá o link do comprovante atual.',
+        previous?.recipient || '',
+        {title: 'Reenviar comprovante por link', inputLabel: 'E-mail do destinatário', confirmLabel: 'Enviar link', maxLength: 254}
+      );
+      if (!address || scopeRef.current !== scope) return;
+      const recipient = address.trim().toLowerCase();
+      const operationId = previous?.recipient === recipient ? previous.operationId : crypto.randomUUID();
+      pendingLink.current = {scope, receiptId: currentReceipt.id, recipient, operationId};
+      const result = await apiClient.sendReservationReceiptLink(privateProcessId, {receiptId: currentReceipt.id, recipient, operationId});
+      if (scopeRef.current !== scope) return;
+      if (result.status === 'ACCEPTED_BY_GMAIL') {
+        pendingLink.current = null;
+        portalNotice('O Gmail aceitou o envio do link. A entrega ao destinatário ainda não está confirmada.');
+      } else if (result.dispatchState) {
+        portalNotice('O retorno do Gmail ainda não foi confirmado. Confira a mensagem em Enviados antes de tentar outra vez.');
+      } else {
+        pendingLink.current = null;
+        portalNotice('O Gmail não aceitou o envio do link. Confira o motivo no Registro de Logs.');
+      }
+    } catch (error) {
+      if (scopeRef.current === scope) portalNotice(error instanceof Error ? error.message : 'Não foi possível confirmar o envio do link.');
+    } finally {
+      sendingLink.current = false;
+      setSendingLinkScope(null);
+    }
+  };
   const hasCurrentReceipt = available && Boolean(currentReceipt);
   const historyDescription = available ? 'Os comprovantes dos pedidos anteriores estão disponíveis para consulta.' : undefined;
   const status = refused ? 'Reserva recusada' : accepted ? 'Reserva aceita' : loading ? 'Consultando comprovantes…' : error ? 'Consulta indisponível' : pending ? 'Aguardando resposta da reserva' : historical ? 'Não disponível' : 'Ainda não solicitado';
@@ -185,6 +221,11 @@ export function ReservationReceiptCard({protocol, currentStatus, revision, downl
     status={status} statusDescription={statusDescription}
     tone={tone} available={available} unavailable={false} working={downloading}
     viewRef={viewButtonRef} onView={() => choose('view')} onDownload={() => choose('download')}>
+    {canSendLink && privateProcessId && currentReceipt?.decision === 'CONFIRMED' && (
+      <button type="button" className="portal-action" disabled={sendingLinkScope === scope} onClick={() => void sendLink()}>
+        {sendingLinkScope === scope ? 'Processando envio…' : 'Reenviar comprovante por link'}
+      </button>
+    )}
     {error && <button type="button" className="text-xs font-bold underline text-[var(--portal-brand-header)]" onClick={() => setRetry(value => value + 1)}>Tentar novamente</button>}
   </ProcessDocumentCard>
     <PortalModalShell open={Boolean(visiblePicker)} onClose={closePicker} title="Escolher comprovante de reserva" icon={FileCheck} maxWidthClass="max-w-2xl" heightClass="max-h-[85vh]" bodyClassName="p-3 sm:p-4 overflow-auto" footer={<button type="button" className="portal-action" onClick={closePicker}>Cancelar</button>}>

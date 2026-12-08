@@ -19,6 +19,15 @@ test('gera mensagem MIME com corpo alternativo e PDF anexado', () => {
   assert.doesNotMatch(raw, /\r\nBcc:/);
 });
 
+test('mensagem de texto UTF-8 é enviada com transferência MIME válida', () => {
+  const text = 'Confirmação da reserva.\nConsulte o comprovante.';
+  const raw = buildGmailRawMessage({to: 'autor@example.invalid', subject: 'Comprovante', text});
+  const [headers, encoded] = raw.split('\r\n\r\n');
+  assert.match(headers, /Content-Type: text\/plain; charset="UTF-8"/);
+  assert.match(headers, /Content-Transfer-Encoding: base64/);
+  assert.equal(Buffer.from(encoded, 'base64').toString('utf8'), text);
+});
+
 test('bloqueia anexos acima do limite seguro', () => {
   assert.throws(() => buildGmailRawMessage({
     to: 'destino@ufes.br', subject: 'Teste', text: 'Teste',

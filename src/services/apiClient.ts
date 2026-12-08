@@ -539,6 +539,8 @@ export const apiClient = {
   restoreDocumentModelVersion:(type:string,version:number)=>fetchApi<any>(`/api/admin/models/${type}/versions/${version}/restore`,{method:'POST',timeoutMs:LONG_REQUEST_TIMEOUT_MS}),
   deleteDocumentModel:(type:string)=>fetchApi<{deleted:boolean;type:string}>(`/api/admin/models/${encodeURIComponent(type)}`,{method:'DELETE'}),
   downloadLocationProof:(id:string)=>downloadApiFile(`/api/processes/${encodeURIComponent(id)}/location-proof/download`),
+  sendReservationReceiptLink: (processId: string, input: {receiptId: string; recipient: string; operationId: string}) =>
+    fetchApi<{status: 'ACCEPTED_BY_GMAIL'|'RETRY'|'FAILED'; dispatchState?: string}>(`/api/admin/processes/${encodeURIComponent(processId)}/reservation-receipt/email`, {method: 'POST', body: JSON.stringify(input)}),
   getReservationReceipts:(protocol:string)=>fetchApi<{items:import('../types/workflowOperations').ReservationReceiptSummary[];currentStatus?:'PENDENTE'|'CONFIRMADO'|'RECUSADO'}>(`/api/public/processes/${encodeURIComponent(protocol)}/reservation-receipts`),
   downloadReservationReceipt:(protocol:string,receiptId?:string,privateProcessId?:string)=>downloadApiFile(`${privateProcessId?`/api/processes/${encodeURIComponent(privateProcessId)}/location-proof/download`:`/api/public/processes/${encodeURIComponent(protocol)}/reservation-receipt`}${receiptId?`?receipt=${encodeURIComponent(receiptId)}`:''}`),
   publishReviewedDocumentModel:(type:string,review:{fileId:string;version:number;sha256:string})=>fetchApi<any>(`/api/admin/models/${encodeURIComponent(type)}/publish-reviewed`,{method:'POST',body:JSON.stringify(review)}),
