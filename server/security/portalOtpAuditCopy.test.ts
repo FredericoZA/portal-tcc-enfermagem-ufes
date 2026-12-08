@@ -49,12 +49,12 @@ async function withDeliveryFixture(run:(fixture:{sent:string[];challenges:Array<
 const copiedTo=(raw:string)=>raw.match(/^Cc: (.*)\r?$/m)?.[1].trim().split(/,\s*/)||[];
 const bodies=(raw:string)=>[...raw.matchAll(/Content-Transfer-Encoding: base64\r\n\r\n([A-Za-z0-9+/=\r\n]+)\r\n--/g)].map(match=>Buffer.from(match[1].replace(/\s/g,''),'base64').toString('utf8'));
 
-test('OTP com auditoria entrega uma única mensagem com o mesmo código ao destinatário e ao Master atual',async()=>{
+test('OTP entrega uma única mensagem ao titular e vincula o código a um desafio de uso único',async()=>{
   await withDeliveryFixture(async({sent,challenges})=>{
-    const id=await requestPortalOtp({email:recipient,auditCopyEmail:`  ${master.toUpperCase()}  `});
+    const id=await requestPortalOtp({email:recipient});
     assert.equal(sent.length,1);
     assert.match(sent[0],new RegExp(`^To: ${recipient}$`,'m'));
-    assert.deepEqual(copiedTo(sent[0]),[master]);
+    assert.deepEqual(copiedTo(sent[0]),[]);
     const [text,html]=bodies(sent[0]);
     const generatedCode=text.match(/Seu código de acesso é (\d{6})/)?.[1];
     assert.ok(generatedCode);
@@ -69,32 +69,29 @@ test('OTP com auditoria entrega uma única mensagem com o mesmo código ao desti
   });
 });
 
-test('OTP sem auditoria não tem cópia e o Master não recebe uma segunda cópia ao acessar sua própria conta',async()=>{
+test('Master recebe um código somente ao acessar sua própria conta',async()=>{
   await withDeliveryFixture(async({sent})=>{
     await requestPortalOtp({email:recipient});
-    await requestPortalOtp({email:master,auditCopyEmail:master.toUpperCase()});
-    await requestPortalOtp({email:'another@otp-audit.invalid',auditCopyEmail:'new-master@otp-audit.invalid'});
-    assert.equal(sent.length,3);
-    assert.deepEqual(sent.map(copiedTo),[[],[],['new-master@otp-audit.invalid']]);
+    await requestPortalOtp({email:master.toUpperCase()});
+    assert.equal(sent.length,2);
+    assert.match(sent[1],new RegExp(`^To: ${master}$`,'m'));
+    assert.deepEqual(sent.map(copiedTo),[[],[]]);
   });
 });
 
-test('endereço de auditoria inválido e falha de entrega não deixam um desafio OTP utilizável',async()=>{
+test('falha de envio invalida o desafio OTP',async()=>{
   await withDeliveryFixture(async({sent,challenges,rejectDelivery})=>{
-    await assert.rejects(requestPortalOtp({email:recipient,auditCopyEmail:'master@otp-audit.invalid\r\nBcc: other@otp-audit.invalid'}),/auditoria inválido/);
-    assert.equal(sent.length,0);assert.ok(challenges[0].consumed_at);
-    await assert.rejects(verifyPortalOtp({email:recipient,challengeId:challenges[0].id,code:'000000'}));
     rejectDelivery();
-    await assert.rejects(requestPortalOtp({email:'rejected@otp-audit.invalid',auditCopyEmail:master}),/Synthetic Gmail rejection/);
-    assert.ok(challenges[1].consumed_at);assert.equal(sent.length,0);
-    await assert.rejects(verifyPortalOtp({email:'rejected@otp-audit.invalid',challengeId:challenges[1].id,code:'000000'}));
+    await assert.rejects(requestPortalOtp({email:recipient}),/Synthetic Gmail rejection/);
+    assert.ok(challenges[0].consumed_at);assert.equal(sent.length,0);
+    await assert.rejects(verifyPortalOtp({email:recipient,challengeId:challenges[0].id,code:'000000'}));
   });
 });
 
-test('ativar a cópia do OTP preserva a espera de 60 segundos e não provoca um segundo envio',async()=>{
+test('repetir o pedido em menos de 60 segundos não provoca um segundo envio',async()=>{
   await withDeliveryFixture(async({sent,challenges})=>{
-    await requestPortalOtp({email:recipient,auditCopyEmail:master});
-    await assert.rejects(requestPortalOtp({email:recipient,auditCopyEmail:master}),error=>
+    await requestPortalOtp({email:recipient});
+    await assert.rejects(requestPortalOtp({email:recipient}),error=>
       error instanceof OtpResendCooldownError&&error.retryAfterSeconds>0&&error.retryAfterSeconds<=60);
     assert.equal(sent.length,1);assert.equal(challenges.length,1);
   });

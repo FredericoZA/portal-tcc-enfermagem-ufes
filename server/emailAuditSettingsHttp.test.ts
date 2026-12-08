@@ -100,23 +100,23 @@ const cc=(raw:string)=>raw.match(/^Cc: (.*)\r?$/m)?.[1].trim().split(/,\s*/)||[]
 const decodedMessage=(raw:string)=>[...raw.matchAll(/Content-Transfer-Encoding: base64\r?\n\r?\n([A-Za-z0-9+/=\r\n]+)/g)]
   .map(part=>Buffer.from(part[1].replace(/\s/g,''),'base64').toString('utf8')).join('\n');
 
-test('HTTP: login copies the full OTP message to the configured Master only while auditing is enabled',{timeout:45000},async()=>{
+test('HTTP: login sends the OTP only to the account holder with auditing enabled or disabled',{timeout:45000},async()=>{
   const f=await fixture({auditEmailsEnabled:true,otpDeliveryMode:'gmail'});
   try{
     const requestCode=async(email:string)=>{
-      const response=await f.request('/api/auth/request-code','','POST',{email,auditCopyEmail:'foreign-auditor@audit-settings.invalid'});
+      const response=await f.request('/api/auth/request-code','','POST',{email,auditCopyEmail:'foreign-auditor@audit-settings.invalid',cc:['foreign-auditor@audit-settings.invalid']});
       assert.equal(response.status,200,await response.clone().text());
       assert.equal((await response.json()).sent,true);
     };
     await requestCode(student);
     const message=(await f.messages(1))[0];
-    assert.deepEqual(cc(message),[master]);
+    assert.deepEqual(cc(message),[]);
     assert.match(message,new RegExp(`^To: ${student.replaceAll('.','\\.')}\\r?$`,'m'));
     const body=decodedMessage(message);
     const code=body.match(/Seu código de acesso é (\d{6})/)?.[1];
     assert.ok(code);assert.ok(body.includes(`>${code}</div>`));
     const recorded=(await f.state()).auditLogs.find((log:any)=>log.action==='EMAIL_CODIGO_ACESSO_ACEITO_GMAIL');
-    assert.equal(recorded,undefined,'OTP delivery keeps the full MIME copy without adding routine Portal history');
+    assert.equal(recorded,undefined,'OTP delivery does not add routine Portal history');
     await f.toggle(false);
     await requestCode(examiner);
     assert.deepEqual(cc((await f.messages(2))[1]),[]);

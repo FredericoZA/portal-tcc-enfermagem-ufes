@@ -6,7 +6,7 @@ import {EmailAuditSettingsControl} from '../src/components/EmailAuditSettings';
 
 const render=(changes:Partial<React.ComponentProps<typeof EmailAuditSettingsControl>>={})=>renderToStaticMarkup(React.createElement(EmailAuditSettingsControl,{isMaster:true,enabled:true,saving:false,masterEmail:'current-master@example.invalid',onToggle:()=>{throw new Error('Rendering must not save settings.');},...changes}));
 
-test('email audit switch is Master-only with a fixed current-Master destination and explicit complete-message guidance',()=>{
+test('email audit switch is Master-only with a fixed destination and guidance about private login codes',()=>{
   assert.equal(render({isMaster:false}),'');
   const markup=render();
   assert.equal((markup.match(/role="switch"/g)||[]).length,1);
@@ -14,8 +14,8 @@ test('email audit switch is Master-only with a fixed current-Master destination 
   assert.match(markup,/aria-labelledby="email-audit-label"/);
   assert.match(markup,/Auditar envio de e-mails/);
   assert.match(markup,/<input[^>]*readOnly=""[^>]*value="current-master@example.invalid"/);
-  assert.match(markup,/cópia completa dos e-mails enviados pelo Portal, inclusive códigos de acesso e links pessoais/);
-  assert.match(markup,/O conteúdo sensível permanece fora do Registro de logs/);
+  assert.match(markup,/cópia dos avisos administrativos/);
+  assert.match(markup,/Cada código de acesso é enviado somente ao titular da conta/);
   assert.doesNotMatch(markup,/type="submit"/);
 });
 
