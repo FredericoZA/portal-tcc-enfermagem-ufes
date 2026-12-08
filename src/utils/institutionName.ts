@@ -15,6 +15,8 @@ export function renderInstitutionName(raw: string): string {
 const INSTITUTION_ACRONYMS: ReadonlyMap<string, string> = new Map([
   ['ufes', 'UFES'],
   ['universidade federal do espirito santo', 'UFES'],
+  ['ifes', 'IFES'],
+  ['instituto federal do espirito santo', 'IFES'],
   ['unb', 'UnB'],
   ['universidade de brasilia', 'UnB'],
   ['faculdade de ciencias e tecnologias em saude da universidade de brasilia', 'UnB'],
@@ -50,7 +52,7 @@ const INSTITUTION_ACRONYMS: ReadonlyMap<string, string> = new Map([
 export function displayParticipantInstitution(raw: string): string {
   const name = renderInstitutionName(raw).replace(/^\(\s*(.*?)\s*\)$/u, '$1');
   const key = name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('pt-BR').replace(/\s+/g, ' ');
-  const base = key.replace(/\s*(?:\((?:ufes|unb|ufpel|ucam|hucam|heinsg|hinsg|hrdm|sms|es)\)|[-–—]\s*(?:ufes|unb|ufpel|ucam|hucam|heinsg|hinsg|hrdm|sms|es))$/u, '').trim();
+  const base = key.replace(/\s*(?:\((?:ufes|ifes|unb|ufpel|ucam|hucam|heinsg|hinsg|hrdm|sms|es)\)|[-–—]\s*(?:ufes|ifes|unb|ufpel|ucam|hucam|heinsg|hinsg|hrdm|sms|es))$/u, '').trim();
   const explicitAcronym = /^universidade\b/u.test(key)
     ? name.match(/(?:\(([\p{Lu}][\p{Lu}\p{N}]{1,11})\)|\s[-–—]\s([\p{Lu}][\p{Lu}\p{N}]{1,11}))$/u)
     : null;

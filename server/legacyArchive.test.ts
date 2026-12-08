@@ -224,6 +224,10 @@ test('institution labels preserve CAPS service levels and use verified abbreviat
     ['Hospital Estadual Infantil Nossa Senhora da Glória', 'HEINSG'],
     ['Hospital Regional Dom Moura', 'HRDM'],
     ['Universidade Federal de Pelotas', 'UFPel'],
+    ['Instituto Federal do Espírito Santo', 'IFES'],
+    ['Instituto Federal do Espírito Santo (IFES)', 'IFES'],
+    ['Instituto Federal do Espirito Santo – Ifes', 'IFES'],
+    ['Ifes', 'IFES'],
     ['Secretaria Municipal de Saúde São Mateus - ES', 'SMS – São Mateus'],
     ['Hospital Dom Malan', 'Hospital Dom Malan'],
   ]) assert.equal(displayParticipantInstitution(label), expected, label);
