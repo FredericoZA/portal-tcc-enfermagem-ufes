@@ -28,7 +28,7 @@ const names = {audit: 'Auditoria', reservation: 'Responsável pela reserva de sa
 
 export function EmailContactSettingsTableControl(props: EmailContactSettingsTableControlProps) {
  const rows = [
-  {id:'audit' as const,email:props.auditEmail,enabled:props.auditEnabled,onEmail:props.onAuditEmailChange,onToggle:props.onAuditChange,feedback:props.auditFeedback,label:'E-mail da auditoria',help:'Cópia completa dos e-mails, incluindo códigos de acesso e links pessoais.'},
+  {id:'audit' as const,email:props.auditEmail,enabled:props.auditEnabled,onEmail:props.onAuditEmailChange,onToggle:props.onAuditChange,feedback:props.auditFeedback,label:'E-mail da auditoria',help:'Cópia dos avisos administrativos. Cada código de acesso é enviado somente ao titular da conta.'},
   {id:'reservation' as const,email:props.reservationEmail,enabled:props.reservationEnabled,onEmail:props.onReservationEmailChange,onToggle:props.onReservationEnabledChange,feedback:props.reservationFeedback,label:'E-mail do responsável pela reserva de salas',help:'Contato do auditório e da sala de reuniões. Em outro local, o orientador confirma a reserva.'},
  ];
  return <div className="portal-email-contact-cards mb-4 grid gap-3 md:grid-cols-2" role="region" aria-label="Contatos de e-mail do Portal">{rows.map(row=><section key={row.id} className="overflow-hidden rounded-xl border border-[var(--portal-border)] bg-[var(--portal-surface-panel)]" aria-labelledby={`email-contact-${row.id}-title`}>
