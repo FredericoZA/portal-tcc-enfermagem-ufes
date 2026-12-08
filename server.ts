@@ -6572,7 +6572,8 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
       return res.status(409).json({error: 'A confirmação mudou. Atualize o TCC e confira o comprovante atual.'});
     }
 
-    const recipients = selectedEmailAudience(process, 'email-comprovante-reserva')?.to ?? currentReservationReceiptRecipients(process);
+    const audience = selectedEmailAudience(process, 'email-comprovante-reserva');
+    const recipients = [...(audience?.to ?? currentReservationReceiptRecipients(process)), ...(audience?.cc ?? [])];
     if (!recipients.some(email => normalizeEmail(email) === recipient)) {
       return res.status(400).json({error: 'O endereço precisa constar entre os destinatários atuais do comprovante.'});
     }

@@ -10,6 +10,8 @@ import {DEMO_PROCESSES,INITIAL_SETTINGS} from '../src/services/demoSeed';
 import {PDFDocument} from 'pdf-lib';
 import {initialEmailDelivery} from './integrations/trackedGmail';
 import {reservationToken} from './workflow/reservationConfirmation';
+import {courseStudioFixture} from './fixtures/courseStudioFixture';
+import {withOperationalCatalog} from '../src/utils/studioOperationalCatalog';
 import type {EmailDeliveryRecord} from '../src/types/automation';
 
 const student='student@reservation-delivery.invalid';
@@ -70,7 +72,7 @@ interface CapturedMessage {
   claimDispatchState?:string;
 }
 
-async function fixture(options:{transientFailures?:number;newReservation?:boolean;fresh?:boolean;noParentMetadata?:boolean;pendingLegacyNotice?:boolean;secondAuthor?:boolean;customLocation?:boolean;pendingParticipantNotice?:boolean}={}){
+async function fixture(options:{transientFailures?:number;newReservation?:boolean;fresh?:boolean;noParentMetadata?:boolean;pendingLegacyNotice?:boolean;secondAuthor?:boolean;customLocation?:boolean;pendingParticipantNotice?:boolean;receiptCc?:boolean}={}){
   const directory=await mkdtemp(path.join(tmpdir(),'portal-reservation-delivery-http-'));
   const stateFile=path.join(directory,'portal-state.json');
   const p=structuredClone(DEMO_PROCESSES[0]);
@@ -107,8 +109,15 @@ async function fixture(options:{transientFailures?:number;newReservation?:boolea
     recipient:previousDepartment,cc:[student,advisor],subject:'Aviso antigo ainda não enviado',text:'Aviso pendente.',
     templateId:'email-local-indisponivel',workflowEventVariables:{RESERVATION_REVISION:'0'},idempotencyKey:receiptKey},new Date(responseAt)));
   if(options.pendingParticipantNotice)emailDeliveries.push(initialEmailDelivery({processId:p.id,protocol:p.protocolo,recipient:student,additionalRecipients:[student,advisor],cc:[master],subject:'Comprovante pendente',text:'Aviso pendente.',templateId:'email-local-indisponivel',workflowEventVariables:{RESERVATION_REVISION:'0'},idempotencyKey:receiptKey},new Date(responseAt)));
+  const integrationStudio=options.receiptCc?withOperationalCatalog(courseStudioFixture()):undefined;
+  if(integrationStudio) {
+    const receipt=integrationStudio.emailTemplates.find(template=>template.id==='email-comprovante-reserva')!;
+    receipt.recipientRoles=['ADVISOR'];
+    receipt.ccRoles=['AUTHORS'];
+    integrationStudio.emailTemplates.find(template=>template.id==='email-reserva')!.recipient=currentDepartment;
+  }
   await writeFile(stateFile,JSON.stringify({settings:{...structuredClone(INITIAL_SETTINGS),masterEmail:master,ownerEmail:master,calendarId:'',driveRootFolderId:'',
-    emailConfig:{roomReservationDepartmentEmail:currentDepartment,roomReservationEmailCentralized:true,auditEmailsEnabled:true}},
+    emailConfig:{roomReservationDepartmentEmail:currentDepartment,roomReservationEmailCentralized:true,auditEmailsEnabled:true},integrationStudio},
     processes:[p],memberships:[],authorizedStudents:[],signatureJobs:[],emailDeliveries,auditLogs:[]}));
   const inherited=Object.fromEntries(['PATH','HOME','TMPDIR','LANG','TZ'].filter(key=>process.env[key]).map(key=>[key,process.env[key]]));
   const cronSecret=randomBytes(40).toString('hex');
@@ -156,14 +165,17 @@ async function fixture(options:{transientFailures?:number;newReservation?:boolea
     const payload=Buffer.from(JSON.stringify({sessionId:randomBytes(24).toString('base64url'),uid:'email:'+email,email,emailVerified:true,authTime:issuedAt,issuedAt,expiresAt:issuedAt+3600,isDemo:false,method:'EMAIL_OTP'})).toString('base64url');
     return 'portal_tcc_session='+payload+'.'+createHmac('sha256',sessionSecret).update(payload).digest('base64url');
   };
-  return {sent,unexpected,p,requestDeliveries,state,
+  const pdfUrl=(receiptId:string)=>base+'/api/public/processes/'+encodeURIComponent(p.protocolo)+'/reservation-receipt?'+new URLSearchParams({receipt:receiptId});
+  return {sent,unexpected,p,requestDeliveries,state,pdfUrl,
+    fetchReceipt:(receiptId:string)=>fetch(pdfUrl(receiptId)),
     sendReceiptLink:(input:{receiptId:string;recipient:string;operationId:string}, email=master)=>
       fetch(base+'/api/admin/processes/'+p.id+'/reservation-receipt/email',{method:'POST',headers:{
         'content-type':'application/json',origin:base,...(email?{cookie:sessionCookie(email)}:{})
       },body:JSON.stringify(input)}),
-    retryPending:async()=>{
-      const saved=await state();const record=saved.emailDeliveries.find((row:EmailDeliveryRecord)=>row.idempotencyKey===receiptKey);
-      return fetch(base+'/api/admin/email-deliveries/'+record.id+'/retry',{method:'POST',headers:{'content-type':'application/json',origin:base,cookie:sessionCookie(master)},body:'{}'});
+    retryPending:()=>{
+      const record=emailDeliveries.find(row=>row.idempotencyKey===receiptKey);
+      assert.ok(record);
+      return fetch(base+'/api/admin/email-deliveries/'+encodeURIComponent(record.id)+'/retry',{method:'POST',headers:{'content-type':'application/json',origin:base,cookie:sessionCookie(master)},body:'{}'});
     },
     replyPdf:(decision:string)=>{
       const token=reservationToken({processId:p.id,revision:0,recipient:currentDepartment,expiresAt:Date.now()+60000},sessionSecret);
@@ -385,7 +397,7 @@ test('HTTP: Master retry migrates an unsent legacy department-primary receipt be
 
 
 test('HTTP: Master reenvia o link do comprovante vigente para um único destinatário', {timeout:45000}, async () => {
-  const f=await fixture({fresh:true,secondAuthor:true});
+  const f=await fixture({fresh:true,secondAuthor:true,receiptCc:true});
   try {
     assert.equal((await f.replyPdf('accept')).status,200);
     f.releaseGmail();
@@ -401,7 +413,8 @@ test('HTTP: Master reenvia o link do comprovante vigente para um único destinat
     const detail=await f.publicProcess();
     const current=detail.reservationReceipts.find((receipt:{current:boolean})=>receipt.current);
     assert.ok(current);
-    const input={receiptId:current.id,recipient:advisor,operationId:'6a3700cf-4f74-41aa-945e-a439108a6292'};
+    assert.ok(copies(f.sent.find(message=>message.threadId)!.raw).includes(student));
+    const input={receiptId:current.id,recipient:student,operationId:'6a3700cf-4f74-41aa-945e-a439108a6292'};
 
     assert.equal((await f.sendReceiptLink(input,'')).status,401);
     assert.ok([403,404].includes((await f.sendReceiptLink(input,student)).status));
@@ -413,17 +426,17 @@ test('HTTP: Master reenvia o link do comprovante vigente para um único destinat
     assert.equal(sent.status,200,await sent.clone().text());
     assert.equal((await sent.json()).status,'ACCEPTED_BY_GMAIL');
     assert.equal((await f.sendReceiptLink(input)).status,200);
-    assert.equal((await f.sendReceiptLink({...input,recipient:student})).status,409);
+    assert.equal((await f.sendReceiptLink({...input,recipient:advisor})).status,409);
     assert.equal(f.sent.length,initialSent+1);
 
     const message=f.sent.at(-1)!;
-    assert.deepEqual(recipientsTo(message.raw),[advisor]);
+    assert.deepEqual(recipientsTo(message.raw),[student]);
     assert.deepEqual(copies(message.raw),[]);
     assert.equal(message.threadId,undefined);
     assert.doesNotMatch(message.raw,/Content-Disposition: attachment|multipart\/mixed/);
     const link=decodedMessage(message.raw).match(/https?:\/\/[^\s]+/);
-    assert.ok(link);
-    const pdf=await fetch(link[0]);
+    assert.equal(link?.[0],f.pdfUrl(current.id));
+    const pdf=await f.fetchReceipt(current.id);
     assert.equal(pdf.status,200);
     assert.match(pdf.headers.get('content-type')||'',/application\/pdf/);
 
