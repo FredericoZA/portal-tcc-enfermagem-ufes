@@ -1143,7 +1143,7 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
 
         </>}>
 
-              <ReservationReceiptCard initialItems={receiptItems} protocol={process.protocolo} privateProcessId={readOnly?undefined:process.id} revision={process.defesa.reservationRevision} currentStatus={effectiveDefenseReservationStatus(process)} downloadUrl={hasReservationReceipt ? `/api/public/processes/${encodeURIComponent(process.protocolo)}/reservation-receipt` : undefined}/>
+              <ReservationReceiptCard canSendLink={isMasterAdmin&&!readOnly} initialItems={receiptItems} protocol={process.protocolo} privateProcessId={readOnly?undefined:process.id} revision={process.defesa.reservationRevision} currentStatus={effectiveDefenseReservationStatus(process)} downloadUrl={hasReservationReceipt ? `/api/public/processes/${encodeURIComponent(process.protocolo)}/reservation-receipt` : undefined}/>
               {(Object.keys(administrativeDocumentLabels) as ProcessDocument['type'][]).map(type => {
                 const docInfo = administrativeDocumentLabels[type];
                 const doc = documents.find(item => item.type === type);

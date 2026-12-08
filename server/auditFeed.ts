@@ -46,7 +46,10 @@ export function emailDeliveryAuditMetadata(record: EmailDeliveryRecord): Record<
 
 export function emailDeliveryAuditSummary(record: EmailDeliveryRecord): Record<string, unknown> {
   return {id:record.id,processId:record.processId,protocol:record.protocol,templateId:record.templateId,
-    ...emailDeliveryAuditMetadata(record),recipient:[record.recipient,...(record.additionalRecipients||[])].map(email=>email.replace(/^(.{2}).*(@.*)$/,'$1***$2')).join(', ')};
+    ...emailDeliveryAuditMetadata(record),recipient:[record.recipient,...(record.additionalRecipients||[])].map(email=>{
+      const separator = email.lastIndexOf('@');
+      return separator < 2 ? email : `${email.slice(0, 2)}***${email.slice(separator)}`;
+    }).join(', ')};
 }
 
 type AuditFeedInput = {criticalOnly?: boolean; logs: AuditLog[]; deliveries: EmailDeliveryRecord[]; processes: ProcessData[]; deletionTasks?: ProcessDeletionTask[]; copyBlocker?: (record:EmailDeliveryRecord,process?:ProcessData)=>{code:string;error:string}|undefined; retryBlocker?: (record:EmailDeliveryRecord,process?:ProcessData)=>{code:string;error:string}|undefined};
