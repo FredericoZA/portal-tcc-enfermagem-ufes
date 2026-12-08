@@ -2423,6 +2423,13 @@ form[aria-labelledby="registration-title"] .portal-input[readonly] { background-
 .portal-members-table tbody th { font-weight: 600; color: var(--portal-text-muted); }
 .portal-members-table tbody tr:last-child > * { border-bottom: 0; }
 .portal-members-table .portal-inline-field-trigger { padding: 3px 5px; gap: 3px; }
+/* Keep the institution centered by reserving equal space on both sides of the label. */
+.portal-members-institution .portal-inline-field-trigger {
+  display: grid;
+  grid-template-columns: 13px minmax(0, 1fr) 13px;
+}
+.portal-members-institution .portal-inline-field-trigger .portal-inline-field-value { grid-column: 2; }
+.portal-members-institution .portal-inline-field-pencil { grid-column: 3; }
 .portal-members-table .portal-inline-field-editor { width: 100%; }
 .portal-members-table .portal-inline-field-editor :is(input,select) { width: 100%; padding: 4px; font: inherit; }
 @media (max-width: 640px) {

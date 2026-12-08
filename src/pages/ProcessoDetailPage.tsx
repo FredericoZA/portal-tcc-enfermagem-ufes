@@ -1081,7 +1081,7 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
                     <td>{inlineField(`Tratamento — ${role}`,person.tratamento||'',value=>field('tratamento',value),'text',person.tratamento||'Não informado',canEditData,false,student?STUDENT_TREATMENTS:key==='banca'?COMMITTEE_TREATMENTS:FACULTY_TREATMENTS)}</td>
                     <td>{student?<span aria-label="Não se aplica">—</span>:inlineField(`Titulação — ${role}`,'titulacao' in person?person.titulacao||'':'',value=>field('titulacao',value),'text','titulacao' in person?person.titulacao||'Não informada':'Não informada',canEditData,false,ACADEMIC_DEGREES)}</td>
                     {!readOnly&&<td>{(student?localFormat.showStudentEmail:localFormat.showAdvisorEmail)!==false?inlineField(`E-mail — ${role}`,person.email,value=>field('email',value),'email'):<span aria-label="Não exibido">—</span>}</td>}
-                    <td>{student?<span className="portal-inline-field-value">UFES</span>:localFormat.showAdvisorInstitution!==false?inlineField(`Instituição — ${role}`,institution,value=>field('instituicao',value),'text',displayParticipantInstitution(institution)):<span aria-label="Não exibido">—</span>}</td>
+                    <td className="portal-members-institution">{student?<span className="portal-inline-field-value">UFES</span>:localFormat.showAdvisorInstitution!==false?inlineField(`Instituição — ${role}`,institution,value=>field('instituicao',value),'text',displayParticipantInstitution(institution)):<span aria-label="Não exibido">—</span>}</td>
                   </tr>;
                 })}
                     </tbody>
