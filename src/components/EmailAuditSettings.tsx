@@ -29,7 +29,7 @@ export function EmailAuditSettingsControl({isMaster,enabled,saving,masterEmail,m
             </button>
           </div>
         </div>
-        <p id="email-audit-description" className="mt-2 text-[11px] leading-5 text-slate-700">Enviar ao Master uma cópia completa dos e-mails enviados pelo Portal, inclusive códigos de acesso e links pessoais. O conteúdo sensível permanece fora do Registro de logs.</p>
+        <p id="email-audit-description" className="mt-2 text-[11px] leading-5 text-slate-700">Enviar ao Master uma cópia dos avisos administrativos. Cada código de acesso é enviado somente ao titular da conta.</p>
       </div>
       <label htmlFor="email-audit-destination" className="text-[10px] font-semibold text-slate-700">Destino da cópia de auditoria
         <input id="email-audit-destination" type="email" readOnly value={masterEmail} className="portal-input mt-1 bg-[var(--portal-surface-panel)] text-[11px]" />
