@@ -1330,24 +1330,18 @@ const emailDeliveryJournal={
   }
 };
 async function requestAuditedPortalOtp(input: Parameters<typeof requestPortalOtp>[0], requestedBy?: string): Promise<string> {
-  const simulated = getOtpRuntimeStatus().delivery === 'DEVELOPMENT_LOG';
-  const auditCopyEmail = emailAuditMailbox(currentSettings);
-  const auditCopies = !simulated && auditCopyEmail && auditCopyEmail !== normalizeEmail(input.email) ? [auditCopyEmail] : [];
-  const record = async (success: boolean) => {
-    if (success) return; // OTP durability is handled by requestPortalOtp, independently of this history.
-    auditLogsStore.push({id:`otp-email-${randomBytes(12).toString('hex')}`,actorEmail:requestedBy||'Sistema',actorRoles:[],
-      action:success?(simulated?'EMAIL_CODIGO_ACESSO_SIMULADO':'EMAIL_CODIGO_ACESSO_ACEITO_GMAIL'):'EMAIL_CODIGO_ACESSO_FALHOU',
-      entityType:'authentication',entityId:'email-code',timestamp:new Date().toISOString(),
-      after:{recipient:input.email,requestedBy,cc:auditCopies,subject:'Código de acesso ao Portal',provider:success?(simulated?'Simulação local':'Gmail'):'Não confirmado',
-        status:success?(simulated?'SIMULATED':'ACCEPTED_BY_GMAIL'):'REQUEST_FAILED',auditCopyMode:'sensitive',auditCopyEmail,method:'EMAIL_OTP'}});
-    // A journal failure must not invalidate a code that has already been delivered.
-    await persistPortalStateDurably().catch(()=>console.warn('[Portal TCC] Auditoria do pedido de código aguarda persistência.'));
-  };
-  let challengeId: string;
-  try { challengeId=await requestPortalOtp({...input,auditCopyEmail}); }
-  catch(error){if(!(error instanceof OtpResendCooldownError))await record(false);throw error;}
-  await record(true);
-  return challengeId;
+  try {
+    return await requestPortalOtp(input);
+  } catch (error) {
+    if (!(error instanceof OtpResendCooldownError)) {
+      auditLogsStore.push({id:`otp-email-${randomBytes(12).toString('hex')}`,actorEmail:requestedBy||'Sistema',actorRoles:[],
+        action:'EMAIL_CODIGO_ACESSO_FALHOU',entityType:'authentication',entityId:'email-code',timestamp:new Date().toISOString(),
+        after:{recipient:input.email,requestedBy,cc:[],subject:'Código de acesso ao Portal',provider:'Não confirmado',
+          status:'REQUEST_FAILED',auditCopyMode:'sensitive',method:'EMAIL_OTP'}});
+      await persistPortalStateDurably().catch(()=>console.warn('[Portal TCC] Auditoria do pedido de código aguarda persistência.'));
+    }
+    throw error;
+  }
 }
 function reservationSecret(){return String(process.env.PORTAL_SESSION_SECRET||(productionRuntime?'':'portal-development-reservation-secret-2026'));}
 function departmentReservationUrl(process:ProcessData,recipient:string){

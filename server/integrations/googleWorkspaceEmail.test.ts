@@ -28,6 +28,16 @@ test('mensagem de texto UTF-8 é enviada com transferência MIME válida', () =>
   assert.equal(Buffer.from(encoded, 'base64').toString('utf8'), text);
 });
 
+test('assunto longo com acentos é dobrado em palavras MIME completas', () => {
+  const subject = ('Defesa de Trabalho de Conclusão de Curso e avaliação. ').repeat(4).trim();
+  const raw = buildGmailRawMessage({to:'autor@example.invalid', subject, text:'Teste'});
+  const lines = raw.match(/^Subject: .*\r\n(?: .+\r\n)*/m)?.[0].trimEnd().split('\r\n') || [];
+  assert.ok(lines.length > 1);
+  assert.ok(lines.every(line => Buffer.byteLength(line) <= 78));
+  const words = [...lines.join(' ').matchAll(/=\?UTF-8\?B\?([A-Za-z0-9+/=]+)\?=/g)];
+  assert.equal(words.map(word => Buffer.from(word[1], 'base64').toString('utf8')).join(''), subject);
+});
+
 test('bloqueia anexos acima do limite seguro', () => {
   assert.throws(() => buildGmailRawMessage({
     to: 'destino@ufes.br', subject: 'Teste', text: 'Teste',
@@ -70,6 +80,13 @@ test('envio retorna a conta Google autenticada sem pedir perfil nem carregar out
   assert.equal(url,'https://gmail.googleapis.com/gmail/v1/users/me/messages/send');
   assert.equal(new Headers(init?.headers).get('Authorization'),'Bearer synthetic-access');
   const body=JSON.parse(String(init?.body)),raw=Buffer.from(body.raw,'base64url').toString('utf8');assert.match(raw,/To: author@example.invalid/);
+  assert.match(raw, /^Date: [^\r\n]+ \+0000\r$/m);
+  if(calls.length===2){
+   assert.match(raw, /^From: portal@example\.invalid\r$/m);
+   assert.match(raw, /^Message-ID: <[a-f0-9-]+@example\.invalid>\r$/m);
+  }else{
+   assert.doesNotMatch(raw, /^From:/m);
+  }
   return new Response(JSON.stringify({id:'accepted-message',threadId:'accepted-thread'}),{status:200});
  });
  const result=await sendGmailMessage({to:'author@example.invalid',subject:'Comprovante',text:'Reserva recusada.'});

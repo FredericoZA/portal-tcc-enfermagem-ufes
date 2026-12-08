@@ -852,12 +852,28 @@ export async function registerMasterDocumentModelFromDrive(input:{type:string;li
 function sanitizeHeader(value: string): string { return value.replace(/[\r\n]+/g, ' ').trim(); }
 function encodeMimeHeader(value: string): string {
   const safe = sanitizeHeader(value);
-  return /^[\x20-\x7E]*$/.test(safe) ? safe : `=?UTF-8?B?${Buffer.from(safe, 'utf8').toString('base64')}?=`;
+  if (safe.length <= 69 && /^[\x20-\x7E]*$/.test(safe)) return safe;
+
+  const words: string[] = [];
+  let word = '';
+  let bytes = 0;
+  for (const character of safe) {
+    const size = Buffer.byteLength(character);
+    if (bytes + size > 42) {
+      words.push(word);
+      word = '';
+      bytes = 0;
+    }
+    word += character;
+    bytes += size;
+  }
+  if (word) words.push(word);
+  return words.map(part => `=?UTF-8?B?${Buffer.from(part, 'utf8').toString('base64')}?=`).join('\r\n ');
 }
 
 export interface GmailMessageInput { threadId?:string; messageId?:string; inReplyTo?:string; to: string; additionalRecipients?: string[]; cc?: string[]; subject: string; text: string; html?: string; attachments?: Array<{ fileName: string; mimeType: string; content: Buffer }> }
 
-export function buildGmailRawMessage(input: GmailMessageInput, boundarySeed = Date.now().toString(36)): string {
+export function buildGmailRawMessage(input: GmailMessageInput, boundarySeed = Date.now().toString(36), sender?: string): string {
   const alternativeBoundary = `portal-tcc-alt-${boundarySeed}`;
   const encodedBody=(value:string)=>Buffer.from(value,'utf8').toString('base64').match(/.{1,76}/g)?.join('\r\n')||'';
   const body = input.html
@@ -898,6 +914,8 @@ export function buildGmailRawMessage(input: GmailMessageInput, boundarySeed = Da
     return email.trim().toLowerCase();
   });
   return [
+    ...(sender ? [`From: ${sender}`] : []),
+    `Date: ${new Date().toUTCString().replace('GMT', '+0000')}`,
     `To: ${[sanitizeHeader(input.to),...additionalRecipients].join(', ')}`,
     ...(input.cc?.length?[`Cc: ${input.cc.map(email=>{if(!isEmailHeaderAddress(email))throw new Error('E-mail de cópia inválido.');return email.trim().toLowerCase();}).join(', ')}`]:[]),
     `Subject: ${encodeMimeHeader(input.subject)}`,
@@ -914,7 +932,9 @@ export async function sendGmailMessage(input: GmailMessageInput): Promise<{id?:s
   let credentials:Awaited<ReturnType<typeof getGoogleWorkspaceCredentials>>,raw:string;
   try {
     credentials = await getGoogleWorkspaceCredentials();
-    raw = buildGmailRawMessage(input);
+    const {sender} = credentials;
+    const messageId = input.messageId ?? (sender ? `${randomUUID()}@${sender.split('@')[1]}` : undefined);
+    raw = buildGmailRawMessage({...input, messageId}, undefined, sender);
   } catch (error) {
     throw new GmailDeliveryError(error instanceof Error?error.message:'Não foi possível preparar o envio ao Gmail.','NOT_SENT');
   }
