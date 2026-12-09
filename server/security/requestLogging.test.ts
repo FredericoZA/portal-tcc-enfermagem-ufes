@@ -14,6 +14,10 @@ test('request logs redact reservation capabilities on decision and receipt route
   assert.equal(safeApiLogPath('/API/RESERVATION-CONFIRMATION/invalid'), '/API/RESERVATION-CONFIRMATION/[redacted]');
 });
 
+test('request logs redact tokens in registration contact links', () => {
+  assert.equal(safeApiLogPath('/api/registration/confirm-contact/contact-token'), '/api/registration/confirm-contact/[redacted]');
+});
+
 test('request logs preserve ordinary paths without query strings or injected log lines', () => {
   assert.equal(safeApiLogPath('/api/processes/abc/documents?email=private@example.invalid'), '/api/processes/abc/documents');
   assert.equal(safeApiLogPath('/api/test\nFORGED\r\u0000'), '/api/testFORGED');

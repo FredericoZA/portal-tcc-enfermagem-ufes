@@ -13,6 +13,7 @@ import {MANAGED_DEFENSE_LOCATIONS} from '../src/utils/reservationLocation';
 const master='master@audit-settings.invalid';
 const president='president@audit-settings.invalid';
 const student='student@audit-settings.invalid';
+const registrationAuthor='cadastro-teste@edu.ufes.br';
 const examiner='examiner@audit-settings.invalid';
 const advisor='advisor@audit-settings.invalid';
 const previousMaster='former-master@audit-settings.invalid';
@@ -28,7 +29,9 @@ globalThis.fetch=async(input,init={})=>{
   if(url.href==='https://oauth2.googleapis.com/token')return Response.json({access_token:'synthetic-access-token',expires_in:3600});
   if(url.href==='https://gmail.googleapis.com/gmail/v1/users/me/messages/send'){
     const body=JSON.parse(String(init.body));
-    process.send?.({kind:'gmail',raw:Buffer.from(body.raw,'base64url').toString('utf8')});
+    const raw=Buffer.from(body.raw,'base64url').toString('utf8');
+    process.send?.({kind:'gmail',raw});
+    if(raw.includes('To: rejeitado-teste@example.invalid\r\n'))return Response.json({error:{message:'Synthetic Gmail rejection'}},{status:550});
     return Response.json({id:'synthetic-message-'+(++messages),threadId:'synthetic-thread'});
   }
   process.send?.({kind:'unexpected-network',origin:url.origin});
@@ -39,7 +42,7 @@ await saveIntegrationSecret('google_workspace','synthetic-refresh-token',{email:
 await import('./server.ts');
 `;
 
-async function fixture(options:{auditEmailsEnabled?:boolean;installationId?:string;otpDeliveryMode?:'gmail'|'log';recoveryScope?:boolean}={}){
+async function fixture(options:{registrationContactCheck?:boolean;auditEmailsEnabled?:boolean;installationId?:string;otpDeliveryMode?:'gmail'|'log';recoveryScope?:boolean}={}){
   const directory=await mkdtemp(path.join(tmpdir(),'portal-email-audit-http-'));
   const stateFile=path.join(directory,'portal-state.json');
   const secret=randomBytes(40).toString('hex');
@@ -53,6 +56,9 @@ async function fixture(options:{auditEmailsEnabled?:boolean;installationId?:stri
     processes:[process],memberships:[{id:'student-membership',processId:process.id,email:student,roles:['STUDENT'],active:true},{id:'examiner-membership',processId:process.id,email:examiner,roles:['EXAMINER'],active:true}],
     authorizedStudents:[student,examiner].map((email,index)=>({id:`audit-access-${index}`,email,nome:'Pessoa de Teste',active:true,roles:[index?'EXAMINER':'STUDENT'],accessType:index?'EXAMINER':'STUDENT',origin:'MASTER_LIST',processIds:[process.id],createdBy:master,createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()})),
     signatureJobs:[],emailDeliveries:deliveries,auditLogs:[false,true].map(enabled=>({id:`historical-audit-${enabled}`,action:'ALTERACAO_CONFIGURACOES',entityType:'settings',entityId:'global',actorEmail:master,actorRoles:['MASTER_ADMIN'],timestamp:'2026-01-01T12:00:00Z',before:{emailConfig:{...preservedEmailConfig,auditEmailsEnabled:enabled}}}))};
+  if(options.registrationContactCheck){
+    state.authorizedStudents.push({id:'registration-contact-fixture',email:registrationAuthor,nome:'Aluno teste',active:true,roles:['STUDENT'],accessType:'STUDENT',origin:'MASTER_LIST',processIds:[],createdBy:master,createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()});
+  }
   if(options.recoveryScope){
     const other={...structuredClone(process),id:'other-recovery-process',protocolo:'TCC - 00999'};
     state.processes.push(other);
@@ -99,6 +105,81 @@ const directTo=(raw:string)=>raw.match(/^To: (.*)\r?$/m)?.[1].trim().split(/,\s*
 const cc=(raw:string)=>raw.match(/^Cc: (.*)\r?$/m)?.[1].trim().split(/,\s*/)||[];
 const decodedMessage=(raw:string)=>[...raw.matchAll(/Content-Transfer-Encoding: base64\r?\n\r?\n([A-Za-z0-9+/=\r\n]+)/g)]
   .map(part=>Buffer.from(part[1].replace(/\s/g,''),'base64').toString('utf8')).join('\n');
+
+test('registration contact links confirm only the exact current address, including after the TCC is created', {timeout:45_000}, async()=>{
+  const f=await fixture({auditEmailsEnabled:true,registrationContactCheck:true});
+  try{
+    const schema=await f.request('/api/forms/registration-schema',registrationAuthor).then(response=>response.json());
+    const draftPath='/api/registration/draft';
+    const requestPath='/api/registration/contact-check';
+    const addresses={ORIENTADOR_EMAIL:'orientador-teste@ufes.br',EXAMINADOR_2_EMAIL:'externa-teste@example.invalid',EXAMINADOR_3_EMAIL:'rejeitado-teste@example.invalid'};
+    const answers={ALUNO_1_NOME:'Aluno Teste',ALUNO_1_EMAIL:registrationAuthor,TEM_ALUNO_2:'Não',TEM_COORIENTADOR:'Não',
+      ORIENTADOR_NOME:'Orientador Teste',EXAMINADOR_2_NOME:'Examinadora Teste',EXAMINADOR_2_INSTITUICAO:'Instituição de Teste',
+      EXAMINADOR_3_NOME:'Examinador Teste',EXAMINADOR_3_INSTITUICAO:'Instituição de Teste',
+      TITULO:'Trabalho de teste',DEFESA_DATA_HORA:'2030-10-30T14:00',DEFESA_LOCAL:MANAGED_DEFENSE_LOCATIONS[0],...addresses};
+    const saveDraft=(expectedRevision:number,extra:Record<string,unknown>={})=>f.request(draftPath,registrationAuthor,'PUT',{
+      expectedRevision,schemaRevision:schema.revision,section:2,answers:{...answers,...extra},
+    });
+    const send=(fieldKey:keyof typeof addresses,email=addresses[fieldKey],actor=registrationAuthor)=>f.request(requestPath,actor,'POST',{fieldKey,email});
+    const getDraft=()=>f.request(draftPath,registrationAuthor).then(response=>response.json());
+    const linkFrom=(raw:string)=>new URL(decodedMessage(raw).match(/https?:\/\/[^\s]+\/api\/registration\/confirm-contact\/[A-Za-z0-9_-]+/)![0]).pathname;
+
+    const saved=await saveDraft(0);
+    assert.equal(saved.status,200,await saved.clone().text());
+    assert.equal((await send('ORIENTADOR_EMAIL',addresses.ORIENTADOR_EMAIL,'')).status,401);
+    assert.equal((await send('ORIENTADOR_EMAIL','other@example.invalid')).status,400);
+    assert.equal((await send('ORIENTADOR_EMAIL')).status,200);
+    const firstMail=(await f.messages(1))[0];
+    const firstLink=linkFrom(firstMail);
+    assert.deepEqual(directTo(firstMail),[addresses.ORIENTADOR_EMAIL]);
+    assert.deepEqual(cc(firstMail),[]);
+    assert.doesNotMatch(decodedMessage(firstMail),/Trabalho de teste|Aluno Teste/);
+    assert.ok(!JSON.stringify(await f.state()).includes(firstLink));
+    assert.equal((await send('ORIENTADOR_EMAIL')).status,429);
+    const opened=await f.request(firstLink,'');
+    assert.equal(opened.status,200);
+    assert.match(opened.headers.get('cache-control')||'',/no-store/);
+    assert.equal(opened.headers.get('referrer-policy'),'origin');
+    assert.match(await opened.text(),/Confirmar meu e-mail/);
+    assert.equal((await getDraft()).contactChecks.ORIENTADOR_EMAIL.confirmedAt,undefined);
+    const confirmed=await f.request(firstLink,'','POST');
+    assert.equal(confirmed.status,200);
+    assert.match(await confirmed.text(),/E-mail confirmado no Portal/);
+    assert.ok((await getDraft()).contactChecks.ORIENTADOR_EMAIL.confirmedAt);
+    assert.match(await (await f.request(firstLink,'','POST')).text(),/já está confirmado/);
+
+    assert.equal((await send('EXAMINADOR_2_EMAIL')).status,200);
+    const staleLink=linkFrom((await f.messages(2))[1]);
+    const corrected='endereco-corrigido@example.invalid';
+    const edited=await saveDraft(1,{EXAMINADOR_2_EMAIL:corrected});
+    assert.equal(edited.status,200,await edited.clone().text());
+    assert.equal((await f.request(staleLink,'','POST')).status,404);
+    assert.equal((await send('EXAMINADOR_2_EMAIL',corrected)).status,200);
+    const finalLink=linkFrom((await f.messages(3))[2]);
+
+    const registered=await f.request('/api/processes',registrationAuthor,'POST',{registrationAnswers:{...answers,EXAMINADOR_2_EMAIL:corrected}});
+    assert.ok([201,202].includes(registered.status),await registered.clone().text());
+    const process=(await f.state()).processes.find((entry:any)=>entry.aluno1.email===registrationAuthor);
+    assert.ok(process.contactChecks.ORIENTADOR_EMAIL.confirmedAt);
+    assert.ok(process.contactChecks.ALUNO_1_EMAIL.confirmedAt);
+    assert.equal(process.contactChecks.EXAMINADOR_2_EMAIL.confirmedAt,undefined);
+    assert.equal((await f.request(finalLink,'','POST')).status,200);
+    const final=(await f.state()).processes.find((entry:any)=>entry.id===process.id);
+    assert.ok(final.contactChecks.EXAMINADOR_2_EMAIL.confirmedAt);
+    assert.equal(final.dataRevision,process.dataRevision);
+    const verifyFromProcess={processId:process.id,fieldKey:'EXAMINADOR_3_EMAIL',email:addresses.EXAMINADOR_3_EMAIL};
+    assert.equal((await f.request(requestPath,examiner,'POST',verifyFromProcess)).status,404);
+    const failed=await f.request(requestPath,registrationAuthor,'POST',verifyFromProcess);
+    assert.equal(failed.status,503);
+    const failure=(await f.state()).processes.find((entry:any)=>entry.id===process.id).contactChecks.EXAMINADOR_3_EMAIL;
+    assert.equal(failure.deliveryFailed,true);
+    assert.equal(failure.confirmedAt,undefined);
+    const publicResponse=await f.request('/api/processes/'+process.id,'');
+    assert.equal(publicResponse.status,200);
+    assert.doesNotMatch(await publicResponse.text(),/contactChecks|tokenDigest|endereco-corrigido/);
+    assert.deepEqual(f.unexpected,[]);
+  }finally{await f.close();}
+});
 
 test('HTTP: login sends the OTP only to the account holder with auditing enabled or disabled',{timeout:45000},async()=>{
   const f=await fixture({auditEmailsEnabled:true,otpDeliveryMode:'gmail'});

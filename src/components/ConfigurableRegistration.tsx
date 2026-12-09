@@ -11,6 +11,7 @@ import {advisorRegistrationEmailRule} from '../utils/advisorRegistrationEmail';
 import {identityField,readRegistrationMemory,saveRegistrationMemory,registrationFieldHistory,matchingRegistrationSuggestions} from '../utils/registrationHistory';
 import {ReservationSchedulingNotice} from './ReservationSchedulingNotice';
 import {RegistrationReview} from './RegistrationReview';
+import type {RegistrationContactChecks, RegistrationContactField} from '../utils/registrationContactVerification';
 import {normalizePersonName} from '../utils/personNameCase';
 import {withAuthorReference,registrationIdentityNames,registrationIdentitySentence} from '../utils/registrationIdentity';
 import {academicName,authorIntroduction} from '../utils/personPresentation';
@@ -102,6 +103,7 @@ export function ConfigurableRegistration({ onSuccess, onCancel, previewStudio }:
   const [confirmedCases,setConfirmedCases]=useState<Record<string,string>>({});
   const [recent,setRecent]=useState<Record<string,string[]>>({});
   const [error,setError]=useState('');
+  const [contactChecks,setContactChecks]=useState<RegistrationContactChecks>({});
   const [busy,setBusy]=useState(false);
   const busyRef=useRef(false);
   const [pendingRegistration,setPendingRegistration]=useState<{
@@ -160,6 +162,7 @@ export function ConfigurableRegistration({ onSuccess, onCancel, previewStudio }:
       if(!isMasterAdmin)next.ALUNO_1_EMAIL=userEmail;
       if(applicantName&&!String(next.ALUNO_1_NOME||'').trim()&&String(next.ALUNO_1_EMAIL||'').trim().toLowerCase()===userEmail.trim().toLowerCase())next.ALUNO_1_NOME=applicantName;
       setAnswers(next);
+      setContactChecks(serverDraft?.contactChecks||{});
       draftRevision.current=serverDraft?.revision||0;
       if(!isMasterAdmin)draftRecovery.current=new RegistrationDraftRecovery({ownerEmail:userEmail,revision:draftRevision.current,savedAnswers:serverDraft?.answers,save:apiClient.saveRegistrationDraft,getDraft:apiClient.getRegistrationDraft});
       if(serverDraft){
@@ -186,7 +189,7 @@ export function ConfigurableRegistration({ onSuccess, onCancel, previewStudio }:
       try{
         if(!draftRecovery.current)throw new Error('Confira o carregamento do rascunho antes de salvar.');
         const saved=await draftRecovery.current.saveStep({answers:draftAnswers,section:targetSection,schemaRevision:Number(studio?.revision||0)},userEmail);
-        draftRevision.current=saved.revision;setDraftStatus('Rascunho salvo no servidor.');setError('');setDraftConflict(false);setLocalRecovery(null);return true;
+        draftRevision.current=saved.revision;setContactChecks(saved.contactChecks||{});setDraftStatus('Rascunho salvo no servidor.');setError('');setDraftConflict(false);setLocalRecovery(null);return true;
       }catch(reason){
         setDraftConflict(reason instanceof RegistrationDraftRecoveryConflict);
         setDraftStatus(reason instanceof Error?reason.message:'Não foi possível confirmar o salvamento. Seus campos continuam nesta tela.');
@@ -196,6 +199,27 @@ export function ConfigurableRegistration({ onSuccess, onCancel, previewStudio }:
     draftQueue.current=operation.then(()=>undefined);
     return operation;
   };
+  const refreshContactChecks=async()=>{
+    try{
+      const draft=await apiClient.getRegistrationDraft();
+      setContactChecks(draft?.contactChecks||{});
+    }catch{
+      setError('Não foi possível atualizar as confirmações de e-mail.');
+    }
+  };
+  const requestContactCheck=(field:RegistrationContactField,email:string)=>void runBusy('Solicitando confirmação de e-mail…',async()=>{
+    if(!await queueSave()){
+      setError('Salve o rascunho antes de solicitar a confirmação do e-mail.');
+      return;
+    }
+    try{
+      const result=await apiClient.requestRegistrationContactCheck(field,email.trim().toLowerCase());
+      setContactChecks(result.contactChecks);
+    }catch(reason){
+      await refreshContactChecks();
+      setError(reason instanceof Error?reason.message:'Não foi possível solicitar a confirmação de e-mail.');
+    }
+  });
   const check=(all:boolean)=>{
     for(const field of all?visible:selected){const value=normalizeRegistrationValue(field.fieldKey,field.fieldType,answers[field.fieldKey]);
       if (field.fieldKey === 'TITULO' && hasUppercaseTitlePassage(String(value ?? ''))) return UPPERCASE_TCC_TITLE_MESSAGE;
@@ -315,7 +339,9 @@ export function ConfigurableRegistration({ onSuccess, onCancel, previewStudio }:
     {draftReview&&<aside role="alert" className="portal-card p-4"><p>O Master publicou uma nova versão do formulário. Confira os campos recuperados; perguntas removidas não entrarão no cadastro.</p><button type="button" className="portal-action mt-3" onClick={()=>{paused.current=false;setDraftReview(false);}}>Conferi e vou usar a versão atual</button></aside>}
     {error&&<div role="alert" className="rounded-xl border border-red-300 bg-red-50 p-4 text-red-900"><p>{error}</p>{draftConflict&&<button type="button" disabled={busy} className="portal-action mt-3" onClick={()=>setLoadAttempt(value=>value+1)}>Conferir rascunho do servidor</button>}</div>}
     <fieldset disabled={busy||!!pendingRegistration} className={`portal-card grid gap-5 p-5 ${isReservationStep?'lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]':'sm:grid-cols-2'}`}><legend className="sr-only">{sections[currentSection]}</legend><h2 className="portal-registration-section-title col-span-full">{sections[currentSection]==='Segundo autor'?'Autoria nos documentos':sections[currentSection]}</h2>{renderRegistrationSection()}</fieldset>
-    {currentSection===sections.length-1&&<RegistrationReview fields={visible} valueFor={reviewValue} findings={findings} institutionName={installationProfile.institutionName}/>}
+    {currentSection===sections.length-1&&<RegistrationReview fields={visible} valueFor={reviewValue} findings={findings} institutionName={installationProfile.institutionName}
+      contactVerification={!previewStudio&&!isMasterAdmin?{checks:contactChecks,ownerEmail:userEmail,disabled:busy||Boolean(pendingRegistration),request:requestContactCheck,
+        refresh:()=>void runBusy('Consultando confirmações…',refreshContactChecks)}:undefined}/>}
     <footer className="flex flex-wrap justify-between gap-3"><button type="button" className="portal-action" disabled={busy} onClick={async()=>{if(pendingRegistration){onCancel();return;}if(previewStudio){if(currentSection)setSection(currentSection-1);else onCancel();return;}await runBusy('Salvando rascunho…',async()=>{const saved=await queueSave(Math.max(0,currentSection-1));if(!saved)setError('Não foi possível confirmar o salvamento. Seus campos continuam nesta tela. Aguarde alguns segundos e tente novamente.');else if(currentSection)setSection(currentSection-1);else onCancel();});}}>{pendingRegistration?'Fechar cadastro':currentSection?'Voltar':isMasterAdmin?'Voltar':'Salvar e sair'}</button><button type="submit" className="portal-action portal-action-primary" disabled={busy}>{pendingRegistration?(busy?'Verificando…':'Verificar cadastro'):busy?(currentSection<sections.length-1?'Salvando…':'Cadastrando…'):currentSection<sections.length-1?'Continuar':(studio?.formDesigns?.['form-reserva-aluno']?.submitLabel||'Cadastrar e solicitar reserva')}</button></footer>
   </form>;
 }

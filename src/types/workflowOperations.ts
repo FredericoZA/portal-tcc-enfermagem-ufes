@@ -1,7 +1,9 @@
 import type { RegistrationAnswers } from './operationalConfig';
+import type { RegistrationContactChecks } from '../utils/registrationContactVerification';
 export interface RegistrationDraft {
   ownerEmail: string; answers: RegistrationAnswers; section: number; revision: number;
   schemaRevision: number; updatedAt: string; expiresAt: string;
+  contactChecks?: RegistrationContactChecks;
 }
 export type WaitingMilestone = 'LOCATION' | 'EVALUATION' | 'ATA' | 'FINAL_DELIVERY' | 'TERM' | 'DECLARATION';
 export interface StageDeadline {

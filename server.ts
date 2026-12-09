@@ -132,6 +132,8 @@ import { buildRecoveryQueue } from './server/workflow/recovery';
 import { renderReminder } from './server/workflow/reminders';
 import { buildInstitutionalReport, institutionalReportTheme } from './server/institutionalReport';
 import { saveRegistrationDraft, pruneDrafts, DraftConflict } from './server/workflow/drafts';
+import {CONTACT_CONFIRMATION_PATH, CONTACT_RESEND_INTERVAL_MS, contactConfirmationDigest, contactConfirmationPage, findContactCheck, prepareContactCheck} from './server/workflow/registrationContactVerification';
+import {REGISTRATION_CONTACT_FIELDS, draftContactAddresses, processContactAddresses, retainContactChecks, type RegistrationContactField} from './src/utils/registrationContactVerification';
 import { workflowPolicy } from './src/utils/workflowOperations';
 import { buildPublicRepository, publicCalendarView, publicLegacyProcessView, publicRepositoryView } from './server/publicViews';
 import { buildPublicIndicatorsFromState } from './server/publicIndicators';
@@ -3619,6 +3621,108 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
     catch(error){finishDraftCommit?.();res.status(error instanceof DraftConflict?409:400).json({error:error instanceof Error?error.message:'Rascunho inválido.'});}
   });
   app.delete('/api/registration/draft',requireAuthenticated,requireRegistrationApplicant,async(req,res)=>{const email=getPortalIdentity(req)!.email;delete registrationDraftsStore[email];await persistPortalStateDurably();res.json({deleted:true});});
+  app.post('/api/registration/contact-check', requireAuthenticated, rateLimit({
+    windowMs:15*60_000, limit:12, keyGenerator:req=>getPortalIdentity(req)!.email,
+    standardHeaders:'draft-8', legacyHeaders:false,
+    message:{error:'Muitas solicitações de confirmação. Tente novamente em alguns minutos.'},
+  }), async (req,res)=>{
+    res.setHeader('Cache-Control','private, no-store');
+    const owner=getPortalIdentity(req)!.email;
+    const field=req.body?.fieldKey as RegistrationContactField;
+    if(!REGISTRATION_CONTACT_FIELDS.includes(field)) return res.status(400).json({error:'Selecione um participante válido.'});
+    if(res.locals.viewingAccount)return res.status(403).json({error:'Saia da visualização de conta para solicitar a confirmação.'});
+
+    const processId=req.body?.processId;
+    let record:RegistrationDraft|ProcessData;
+    if(processId!==undefined){
+      const process=processesStore.find(item=>item.id===processId);
+      const allowed=process&&canAccessProcess(owner,process.id)&&(hasFullAdministration(owner)||
+        getActiveProcessRoles(owner,process.id).some(role=>role==='STUDENT'||role==='ADVISOR'));
+      if(!process || !allowed || process.legacyRecord) return res.status(404).json({error:'Processo não encontrado.'});
+      if(process.status==='CONCLUIDO') return res.status(409).json({error:'Este TCC já foi concluído.'});
+      record=process;
+    }else{
+      if(!canRegisterProcess(owner))return res.status(403).json({error:'O cadastro está disponível para alunos autorizados.'});
+      const draft=registrationDraftsStore[owner];
+      if(!draft || Date.parse(draft.expiresAt)<=Date.now() || draft.schemaRevision!==Number(currentSettings.integrationStudio?.revision||0)){
+        return res.status(409).json({error:'Salve o rascunho atualizado antes de confirmar o e-mail.'});
+      }
+      record=draft;
+    }
+    const addresses='answers' in record ? draftContactAddresses(record.answers) : processContactAddresses(record);
+    const email=addresses[field];
+    if(!email || email!==req.body?.email || !isEmailHeaderAddress(email)){
+      return res.status(400).json({error:'Confira o endereço informado antes de solicitar a confirmação.'});
+    }
+    if(Object.values(addresses).filter(address=>email===address).length>1){
+      return res.status(409).json({error:'Confira os e-mails repetidos antes de solicitar a confirmação.'});
+    }
+    const previous=record.contactChecks;
+    const previousCheck=previous?.[field];
+    if(email===owner || (previousCheck?.email===email && previousCheck.confirmedAt)){
+      return res.status(409).json({error:'Este endereço já foi confirmado para o cadastro.'});
+    }
+    if(previousCheck && Date.parse(previousCheck.requestedAt)>Date.now()-CONTACT_RESEND_INTERVAL_MS){
+      return res.status(429).json({error:'Aguarde cinco minutos entre as solicitações para este e-mail.'});
+    }
+    const base=publicPortalBaseUrl();
+    if(!base) return res.status(503).json({error:'O envio de confirmações está indisponível no momento.'});
+    const {token,check}=prepareContactCheck(email);
+    const updated={...previous,[field]:check};
+    record.contactChecks=updated;
+    try{await persistPortalStateDurably();}catch{
+      if(record.contactChecks===updated)record.contactChecks=previous;
+      return res.status(503).json({error:'Não foi possível registrar a confirmação. Tente novamente.'});
+    }
+    try{
+      await sendGmailMessage({to:email,subject:'Confirme seu e-mail no Portal TCC',text:[
+        'O seu endereço foi informado no cadastro de um TCC.',
+        'Se você participa desse TCC, abra o link e clique em Confirmar meu e-mail.',
+        `${base}${CONTACT_CONFIRMATION_PATH}${token}`,
+        'O link vale por 24 horas. Se você não reconhece o cadastro, ignore esta mensagem.',
+      ].join('\n\n')});
+      return res.json({contactChecks:record.contactChecks});
+    }catch{
+      if(record.contactChecks===updated){
+        const failed={...updated,[field]:{...check,deliveryFailed:true}};
+        record.contactChecks=failed;
+        try{await persistPortalStateDurably();}catch{if(record.contactChecks===failed)record.contactChecks=updated;}
+      }
+      return res.status(503).json({error:'O Gmail não confirmou o envio do link. Confira o endereço ou tente de novo mais tarde.'});
+    }
+  });
+
+  const addressConfirmationRate=rateLimit({windowMs:60_000,limit:30,standardHeaders:'draft-8',legacyHeaders:false});
+  const confirmRegistrationContact:express.RequestHandler=async(req,res)=>{
+    // Same-site form submissions need an Origin header. Send only the origin as referrer, never the token path.
+    res.set({'Cache-Control':'private, no-store','Referrer-Policy':'origin','X-Robots-Tag':'noindex, nofollow'});
+    const token=req.params.token;
+    const digest=contactConfirmationDigest(token);
+    if(digest){
+      const drafts=Object.values(registrationDraftsStore).filter(draft=>draft.contactChecks&&Date.parse(draft.expiresAt)>Date.now());
+      const processes=processesStore.filter(process=>process.contactChecks);
+      for(const record of [...drafts,...processes]){
+        const addresses='answers' in record ? draftContactAddresses(record.answers) : processContactAddresses(record);
+        const match=findContactCheck(record.contactChecks,addresses,digest);
+        if(!match)continue;
+        const action=CONTACT_CONFIRMATION_PATH+token;
+        if(match.check.confirmedAt)return res.send(contactConfirmationPage(action,'O e-mail já está confirmado.'));
+        if(req.method!=='POST')return res.send(contactConfirmationPage(action));
+        const previous=record.contactChecks;
+        const updated={...previous,[match.field]:{...match.check,confirmedAt:new Date().toISOString()}};
+        record.contactChecks=updated;
+        try{await persistPortalStateDurably();}catch{
+          if(record.contactChecks===updated)record.contactChecks=previous;
+          return res.status(503).send(contactConfirmationPage(action,'Não foi possível registrar a confirmação. Reabra o link e tente novamente.'));
+        }
+        return res.send(contactConfirmationPage(action,'E-mail confirmado no Portal TCC.'));
+      }
+    }
+    return res.status(404).send(contactConfirmationPage('','Este link expirou ou o endereço foi atualizado. Solicite um novo link a quem fez o cadastro.'));
+  };
+  app.get(CONTACT_CONFIRMATION_PATH+':token',addressConfirmationRate,confirmRegistrationContact);
+  app.post(CONTACT_CONFIRMATION_PATH+':token',addressConfirmationRate,confirmRegistrationContact);
+
   function registrationSchemaFor(email:string){
     const applicant=authorizedStudentsStore.find(entry=>entry.active&&normalizeEmail(entry.email)===normalizeEmail(email));
     const applicantName=applicant?.nome?.trim()||undefined;
@@ -4916,6 +5020,11 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
       updatedAt: nowISO
     };
 
+    newProcess.contactChecks=retainContactChecks(registrationDraftsStore[actorEmail]?.contactChecks,processContactAddresses(newProcess));
+    const registrationIdentity=getPortalIdentity(req)!;
+    if(actorEmail===aluno1Email&&['EMAIL_OTP','GOOGLE_SIGN_IN'].includes(registrationIdentity.method)&&!res.locals.viewingAccount){
+      newProcess.contactChecks={...newProcess.contactChecks,ALUNO_1_EMAIL:{email:aluno1Email,requestedAt:nowISO,expiresAt:nowISO,confirmedAt:nowISO}};
+    }
     processesStore.push(newProcess);
     processProtocolCountersStore=protocolReservation.counters;
     upsertAuthorizedAccess({nome:newProcess.aluno1.nome,email:newProcess.aluno1.email,processId:newId,role:'STUDENT',origin:'TCC_FORM',actor:operator.email});
@@ -5438,6 +5547,7 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
       status:'PENDING',revision:updated.dataRevision,updatedAt:updated.updatedAt,fileId:existing.driveDataSync?.fileId,
     };
     processesStore[procIndex] = updated;
+    updated.contactChecks=retainContactChecks(existing.contactChecks,processContactAddresses(updated));
     synchronizeProcessParticipants(updated,operator.email);
 
     if(overriddenConflicts.length)auditLogsStore.push({id:`log-${randomBytes(12).toString('hex')}-conflict`,processId:updated.id,actorEmail,actorRoles:globalRoles,action:'SOBRESCRITA_CONFLITO_DEFESA',entityType:'defense_schedule',entityId:updated.id,after:{reason:conflictOverrideReason,conflicts:overriddenConflicts},timestamp:updated.updatedAt});

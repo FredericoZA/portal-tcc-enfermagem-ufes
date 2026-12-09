@@ -3,6 +3,7 @@ import type { RegistrationAnswers } from '../../src/types/operationalConfig';
 import type { IntegrationStudioSettings } from '../../src/types/integrationStudio';
 import { isRegistrationIdentifierField, registrationQuestions, registrationAnswersWithoutIdentifiers } from '../../src/utils/operationalConfig';
 import { workflowPolicy } from '../../src/utils/workflowOperations';
+import {draftContactAddresses, retainContactChecks} from '../../src/utils/registrationContactVerification';
 export class DraftConflict extends Error { status = 409; }
 export function saveRegistrationDraft(previous: RegistrationDraft|undefined, input: any, owner: string, studio?: Partial<IntegrationStudioSettings>, now = new Date()): RegistrationDraft {
   const existing = previous && Date.parse(previous.expiresAt)>now.getTime() ? previous : undefined;
@@ -26,7 +27,8 @@ export function saveRegistrationDraft(previous: RegistrationDraft|undefined, inp
   answers.ALUNO_1_EMAIL=owner;
   if(Buffer.byteLength(JSON.stringify(answers),'utf8')>150000)throw new Error('O rascunho excede o tamanho permitido.');
   const days = workflowPolicy(studio).draftExpiryDays;
-  return {ownerEmail:owner,answers,section:Math.max(0,Math.min(30,Math.floor(Number(input.section)||0))),revision:(existing?.revision||0)+1,schemaRevision:Number(studio?.revision||0),updatedAt:now.toISOString(),expiresAt:new Date(now.getTime()+days*86400000).toISOString()};
+  const contactChecks=retainContactChecks(existing?.contactChecks,draftContactAddresses(answers));
+  return {ownerEmail:owner,answers,...(contactChecks?{contactChecks}:{}),section:Math.max(0,Math.min(30,Math.floor(Number(input.section)||0))),revision:(existing?.revision||0)+1,schemaRevision:Number(studio?.revision||0),updatedAt:now.toISOString(),expiresAt:new Date(now.getTime()+days*86400000).toISOString()};
 }
 export function pruneDrafts(drafts: Record<string,RegistrationDraft>, now = new Date()): Record<string,RegistrationDraft> {
   return Object.fromEntries(Object.entries(drafts).filter(([,draft])=>Date.parse(draft.expiresAt)>now.getTime()).map(([key,draft])=>[key,{...draft,answers:registrationAnswersWithoutIdentifiers(draft.answers||{})}]));
