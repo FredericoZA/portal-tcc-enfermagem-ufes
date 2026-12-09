@@ -2836,7 +2836,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
                     </div>
                         <ul className="space-y-1 pl-5 list-disc text-slate-600 text-[11px]">
                           <li><strong>Quem pode entrar:</strong> alunos autorizados pela secretaria e participantes vinculados a um TCC. Pedir um código não cria um cadastro.</li>
-                          <li><strong>Qual e-mail usar:</strong> o endereço ativo na lista de acesso ou informado no cadastro do TCC. Para novos cadastros, o orientador usa seu e-mail institucional de docente.</li>
+                          <li><strong>Qual e-mail usar:</strong> o endereço ativo na lista de acesso ou registrado pelo autor no seu vínculo com o TCC. Para novos cadastros, o orientador usa seu e-mail institucional de docente.</li>
                           <li><strong>Como entrar:</strong> use a conta Google do e-mail cadastrado ou solicite um código de uso único.</li>
                         </ul>
                   </div>

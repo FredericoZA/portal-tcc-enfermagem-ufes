@@ -12,6 +12,7 @@ test('login público usa orientação única e exemplo de e-mail neutro',async()
   assert.ok(home.includes('Pedir um código não cria um cadastro.'));
   assert.ok(home.includes('Qual e-mail usar:'));
   assert.ok(home.includes('o endereço ativo na lista de acesso ou registrado pelo autor no seu vínculo com o TCC'));
+  assert.ok(home.includes('Para novos cadastros, o orientador usa seu e-mail institucional de docente.'));
   assert.ok(!home.includes('Discentes:</strong> utilize seu e-mail institucional'));
   assert.ok(!home.includes('Master, Presidência'));
   assert.ok(!home.includes('>Acesso sem senha<'));
