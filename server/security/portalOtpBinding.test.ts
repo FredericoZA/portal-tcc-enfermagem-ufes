@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {GmailDeliveryError} from '../integrations/gmailDeliveryError';
 import assert from 'node:assert/strict';
 import {OtpResendCooldownError, requestPortalOtp, verifyPortalOtp, setOtpChallengeCookie, readOtpChallengeCookie} from './portalOtp';
 test('tentativas de outro navegador não consomem o desafio legítimo; uso único permanece',async(t)=>{
@@ -51,13 +52,17 @@ test('HTTP OTP: ACK sem recebimento não autentica; inválido, expirado e falha 
   const codes=new Map<string,string>();console.info=(value:string)=>{const match=String(value).match(/\] ([^:]+): (\d{6})$/);if(match)codes.set(match[1],match[2]);};
   const source=readFileSync('server.ts','utf8');const start=source.indexOf("  app.post('/api/auth/request-code'");const end=source.indexOf("  app.post('/api/auth/logout'",start);assert.ok(start>0&&end>start);
   const verifyStart=source.indexOf("  app.post('/api/auth/verify-code'");
-  const verifyEnd=source.indexOf('  const showSavedReservationDecision=',verifyStart);
+  const verifyEnd=source.indexOf('\n  });',verifyStart)+6;
   assert.ok(verifyStart>0&&verifyEnd>verifyStart);
   const emailStart=source.indexOf('function isValidPortalEmail(');const emailValidator=source.slice(emailStart,source.indexOf('\n}',emailStart)+2);
   const isValidPortalEmail=runInNewContext(ts.transpileModule('('+emailValidator+')',{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText,{normalizeEmail});
   const context={app,Date,Error,normalizeEmail,isValidPortalEmail,allowOtpRequestFromIp:()=>true,canRequestPortalAccess:(email:string)=>email.endsWith('@example.invalid'),
    enforceMinimumResponseTime:async()=>{},currentSettings:{},resolveInstallationProfile:()=>({portalName:'Portal fictício'}),readOtpChallengeCookie,setOtpChallengeCookie,OtpResendCooldownError,verifyPortalOtp,assertPortalSessionConfigured,setPortalSessionCookie,
-   requestAuditedPortalOtp:async(input:Parameters<typeof requestPortalOtp>[0])=>{if(input.email==='delivery-failure@example.invalid')throw Error('Entrega sintética recusada');return requestPortalOtp(input);},
+   GmailDeliveryError,requestAuditedPortalOtp:async(input:Parameters<typeof requestPortalOtp>[0])=>{
+    if(input.email==='delivery-failure@example.invalid')throw Error('Entrega sintética recusada');
+    if(input.email==='quota@example.invalid')throw new GmailDeliveryError('Daily sending limit exceeded','REJECTED',403);
+    return requestPortalOtp(input);
+   },
    getUserRolesForEmail:()=>({globalRoles:[],memberships:[]}),readAccountViewCookie,getSupabaseRuntimeStatus:()=>({durablePersistenceReady:false}),
   };
   runInNewContext(ts.transpileModule(source.slice(start,end)+source.slice(verifyStart,verifyEnd),{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText,context);
@@ -74,6 +79,8 @@ test('HTTP OTP: ACK sem recebimento não autentica; inválido, expirado e falha 
   t.mock.timers.enable({apis:['Date'],now:Date.now()});t.mock.timers.tick(601_000);
   const expired=await post('/api/auth/verify-code',{email:expiryEmail,code:expiryCode},expiryCookie);assert.equal(expired.status,401);noSession(expired);
   const failure=await post('/api/auth/request-code',{email:'delivery-failure@example.invalid'});assert.equal(failure.status,503);assert.equal((await failure.json()).error,'Entrega sintética recusada');noSession(failure);assert.equal(failure.headers.get('set-cookie'),null);
+  const limited=await post('/api/auth/request-code',{email:'quota@example.invalid'});
+  assert.equal(limited.status,503);assert.equal((await limited.json()).code,'EMAIL_DELIVERY_LIMIT');noSession(limited);assert.equal(limited.headers.get('set-cookie'),null);
   const withoutChallenge=await post('/api/auth/verify-code',{email:'delivery-failure@example.invalid',code:'123456'});assert.equal(withoutChallenge.status,401);noSession(withoutChallenge);
  }finally{
   if(listener)await new Promise<void>((resolve,reject)=>listener!.close(error=>error?reject(error):resolve()));

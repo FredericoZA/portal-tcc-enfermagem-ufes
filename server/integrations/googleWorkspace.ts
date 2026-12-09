@@ -4,7 +4,7 @@ import {defenseEndAt} from '../../src/utils/defenseSchedule';
 import {isEmailHeaderAddress} from '../../src/utils/emailAddress';
 import {DocumentModelError} from '../../src/utils/documentModelErrors';
 import {isReferenceDocumentModel, type ReferenceDocumentModelType} from '../../src/utils/referenceDocumentModels';
-import { createHash, createHmac, randomUUID, timingSafeEqual } from 'crypto';
+import { createHash, createHmac, createPublicKey, randomBytes, randomUUID, timingSafeEqual, verify } from 'crypto';
 import { loadIntegrationSecret, saveIntegrationSecret } from './integrationSecrets';
 import { GmailDeliveryError } from './gmailDeliveryError';
 import {isUnsafePrivateContainerPermission,listDriveFilePermissions} from './googleDriveArchive';
@@ -54,6 +54,7 @@ export const DRIVE_FOLDER_NAMES = {
 
 interface GoogleTokenResponse {
   access_token: string;
+  id_token?: string;
   expires_in?: number;
   refresh_token?: string;
   scope?: string;
@@ -144,16 +145,16 @@ function oauthStateSecretSeparated(): boolean {
   return Boolean(secret) && !otherSecrets.includes(secret);
 }
 
-export function safeGoogleReturnTo(value: unknown): string {
+export function safeGoogleReturnTo(value: unknown, fallback = DEFAULT_GOOGLE_RETURN_TO): string {
   const candidate = String(value || '').trim();
-  if (!candidate || candidate.length > 1024 || /[\\\x00-\x20\x7f]/.test(candidate)) return DEFAULT_GOOGLE_RETURN_TO;
-  if (!candidate.startsWith('/') || candidate.startsWith('//')) return DEFAULT_GOOGLE_RETURN_TO;
+  if (!candidate || candidate.length > 1024 || /[\\\x00-\x20\x7f]/.test(candidate)) return fallback;
+  if (!candidate.startsWith('/') || candidate.startsWith('//')) return fallback;
   const base = 'https://portal.invalid';
   try {
     const target = new URL(candidate, base);
-    if (target.origin !== base || target.pathname.startsWith('//')) return DEFAULT_GOOGLE_RETURN_TO;
+    if (target.origin !== base || target.pathname.startsWith('//')) return fallback;
     return target.pathname + target.search + target.hash;
-  } catch { return DEFAULT_GOOGLE_RETURN_TO; }
+  } catch { return fallback; }
 }
 
 export function getGoogleOAuthSecurityPreflight() {
@@ -182,17 +183,23 @@ function encodeState(payload: Record<string, unknown>): string {
   return `${body}.${signature}`;
 }
 
-export function decodeGoogleOAuthState(value: string): { email?: string; bootstrap: boolean; returnTo: string; exp: number } {
+function decodeSignedGoogleState(value: string) {
   assertGoogleOAuthSecurityPreflight();
   const rawState = String(value || '');
   if (!rawState || rawState.length > MAX_OAUTH_STATE_LENGTH) throw new Error('Estado OAuth inválido.');
-  const [body, supplied] = rawState.split('.');
-  if (!body || !supplied) throw new Error('Estado OAuth inválido.');
+  const [body, supplied, extra] = rawState.split('.');
+  if (!body || !supplied || extra !== undefined) throw new Error('Estado OAuth inválido.');
   const expected = createHmac('sha256', stateSecret()).update(body).digest();
   const received = Buffer.from(supplied, 'base64url');
   if (received.length !== expected.length || !timingSafeEqual(received, expected)) throw new Error('Estado OAuth adulterado.');
   const parsed = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
   if (!parsed?.exp || Number(parsed.exp) <= Date.now()) throw new Error('A autorização Google expirou.');
+  return parsed;
+}
+
+export function decodeGoogleOAuthState(value: string): { email?: string; bootstrap: boolean; returnTo: string; exp: number } {
+  const parsed = decodeSignedGoogleState(value);
+  if (parsed.purpose !== undefined) throw new Error('Estado inválido para a integração Google.');
   return {
     email: parsed.email ? String(parsed.email).toLowerCase() : undefined,
     bootstrap: Boolean(parsed.bootstrap),
@@ -263,6 +270,72 @@ async function tokenRequest(params: URLSearchParams): Promise<GoogleTokenRespons
     throw new Error(`Não foi possível concluir a autorização Google (HTTP ${response.status}).`);
   }
   return payload as GoogleTokenResponse;
+}
+
+export const GOOGLE_PORTAL_LOGIN_PREFIX = 'portal-login.';
+export const GOOGLE_PORTAL_LOGIN_TTL_MS = 10 * 60_000;
+export const googlePortalLoginAvailable = () => Boolean(clientId() && clientSecret() && getGoogleOAuthSecurityPreflight().ready);
+
+export function startGooglePortalLogin(returnTo: unknown, requestedEmail?: string) {
+  if (!googlePortalLoginAvailable()) throw new Error('A entrada pelo Google está indisponível.');
+  const state = GOOGLE_PORTAL_LOGIN_PREFIX + randomBytes(32).toString('base64url');
+  const nonce = randomBytes(32).toString('base64url');
+  const verifier = randomBytes(32).toString('base64url');
+  const destination = new URL(safeGoogleReturnTo(returnTo, '/'), 'https://portal.invalid');
+  const context = encodeState({
+    purpose:'portal-login', state, nonce, verifier, requestedEmail,
+    returnTo:destination.pathname === '/' ? `/${destination.search}${destination.hash}` : '/',
+    issuedAt:Math.floor(Date.now() / 1000),
+    exp:Date.now() + GOOGLE_PORTAL_LOGIN_TTL_MS
+  });
+  const params = new URLSearchParams({
+    client_id:clientId(), redirect_uri:redirectUri(), response_type:'code', scope:'openid email',
+    state, nonce, prompt:'select_account',
+    code_challenge:createHash('sha256').update(verifier).digest('base64url'), code_challenge_method:'S256'
+  });
+  return {url:`${GOOGLE_AUTH_URL}?${params}`, context};
+}
+
+export function readGooglePortalLogin(state: string, cookie: string) {
+  const context = decodeSignedGoogleState(cookie);
+  if (context.purpose !== 'portal-login' || context.state !== state || !state.startsWith(GOOGLE_PORTAL_LOGIN_PREFIX)) {
+    throw new Error('A solicitação de entrada pelo Google é inválida.');
+  }
+  return context as {nonce:string; verifier:string; returnTo:string; issuedAt:number; requestedEmail?:string};
+}
+
+export async function exchangeGooglePortalLogin(code: string, context: ReturnType<typeof readGooglePortalLogin>): Promise<string> {
+  if (!googlePortalLoginAvailable() || !code || code.length > 4096) throw new Error('Solicitação de entrada inválida.');
+  const tokens = await tokenRequest(new URLSearchParams({
+    client_id:clientId(), client_secret:clientSecret(), redirect_uri:redirectUri(),
+    grant_type:'authorization_code', code, code_verifier:context.verifier
+  }));
+  const parts = tokens.id_token?.split('.') || [];
+  if (parts.length !== 3 || parts.some(part => !/^[A-Za-z0-9_-]{1,16384}$/.test(part))) throw new Error('Identidade Google inválida.');
+  const [headerPart, claimsPart, signaturePart] = parts;
+  const header = JSON.parse(Buffer.from(headerPart, 'base64url').toString('utf8'));
+  if (header.alg !== 'RS256' || typeof header.kid !== 'string') throw new Error('Assinatura Google inválida.');
+  const response = await fetch('https://www.googleapis.com/oauth2/v3/certs', {
+    redirect:'error', signal:AbortSignal.timeout(5_000), headers:{Accept:'application/json'}
+  });
+  if (!response.ok) throw new Error('Não foi possível verificar a identidade Google.');
+  const {keys} = await response.json() as {keys?: Array<import('crypto').JsonWebKey & {kid:string}>};
+  const publicKey = Array.isArray(keys) && keys.find(key => key.kid === header.kid && key.kty === 'RSA');
+  if (!publicKey || !verify('RSA-SHA256', Buffer.from(`${headerPart}.${claimsPart}`), createPublicKey({format:'jwk',key:publicKey}), Buffer.from(signaturePart,'base64url'))) {
+    throw new Error('Assinatura Google inválida.');
+  }
+  const claims = JSON.parse(Buffer.from(claimsPart, 'base64url').toString('utf8'));
+  const now = Math.floor(Date.now() / 1000);
+  const email = typeof claims.email === 'string' ? claims.email.trim().toLowerCase() : '';
+  const googleManagesAddress = email.endsWith('@gmail.com') || (typeof claims.hd === 'string' && Boolean(claims.hd));
+  if (!['accounts.google.com', 'https://accounts.google.com'].includes(claims.iss) || claims.aud !== clientId()
+    || (claims.azp && claims.azp !== clientId()) || claims.nonce !== context.nonce
+    || !Number.isSafeInteger(claims.exp) || claims.exp <= now || !Number.isSafeInteger(claims.iat) || claims.iat > now + 60
+    || claims.iat < context.issuedAt - 60 || typeof claims.sub !== 'string' || !claims.sub
+    || claims.email_verified !== true || !isEmailHeaderAddress(email) || !googleManagesAddress) {
+    throw new Error('A conta Google não pôde ser confirmada.');
+  }
+  return email;
 }
 
 export async function exchangeGoogleAuthorizationCode(code: string): Promise<{ email: string; refreshToken: string; accessToken: string; scopes: string[] }> {

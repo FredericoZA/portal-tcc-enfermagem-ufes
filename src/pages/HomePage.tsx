@@ -759,7 +759,17 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
     return()=>{window.removeEventListener('portal:request-login',request);};
   },[authLoading,isAuthenticated]);
 
-  const [bootstrapStatus,setBootstrapStatus]=useState<{google:{oauthConfigured:boolean;connected:boolean};bootstrapMasterConfigured:boolean}|null>(null);
+  const [bootstrapStatus,setBootstrapStatus]=useState<Awaited<ReturnType<typeof apiClient.getAuthStatus>>|null>(null);
+  useEffect(()=>{
+    if(authLoading||isAuthenticated)return;
+    const current=new URL(window.location.href);
+    const result=current.searchParams.get('loginGoogle');
+    if(result!=='falhou')return;
+    current.searchParams.delete('loginGoogle');
+    window.history.replaceState(window.history.state,'',current.pathname+current.search+current.hash);
+    setLoginMessage('Use a conta Google do e-mail cadastrado no Portal ou entre com o código.');
+    setShowLoginModal(true);
+  },[authLoading,isAuthenticated]);
 
   useEffect(()=>{if(!showLoginModal)return;const close=(event:KeyboardEvent)=>{if(event.key==='Escape')setShowLoginModal(false);};window.addEventListener('keydown',close);return()=>window.removeEventListener('keydown',close);},[showLoginModal]);
   useEffect(()=>{if(!showLoginModal)return;void apiClient.getAuthStatus().then(status=>setBootstrapStatus(status)).catch(()=>setBootstrapStatus(null));},[showLoginModal]);
@@ -1053,7 +1063,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
       setLoginCodeInput('');
       setLoginResendSeconds(60);
       setLoginResendAt(Date.now()+60_000);
-      setLoginMessage('Código enviado. Consulte seu e-mail. Ele expira em 10 minutos.');
+      setLoginMessage('Pedido de código registrado. Consulte seu e-mail. O código vale por 10 minutos.');
     } catch(error) {
       if(error instanceof ApiRequestError&&error.code==='OTP_CHALLENGE_ACTIVE'){
         const remaining=error.retryAfterSeconds??60;
@@ -1062,6 +1072,24 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
         setLoginResendAt(Date.now()+remaining*1000);
       }
       setLoginMessage(error instanceof Error?error.message:'Não foi possível solicitar o código.');
+    } finally {
+      loginRequestInFlight.current=false;
+      setLoginWorking(false);
+    }
+  };
+
+  const handleGoogleLogin = async () => {
+    const email=loginEmailInput.trim().toLowerCase();
+    if(loginRequestInFlight.current || (email && !loginEmailField.current?.reportValidity()))return;
+    loginRequestInFlight.current=true;
+    setLoginWorking(true);
+    setLoginMessage('');
+    try {
+      const {pathname,search,hash}=window.location;
+      const {url}=await apiClient.startGoogleLogin(pathname+search+hash,email);
+      window.location.assign(url);
+    } catch(error) {
+      setLoginMessage(error instanceof Error?error.message:'A entrada pelo Google está indisponível.');
     } finally {
       loginRequestInFlight.current=false;
       setLoginWorking(false);
@@ -2809,18 +2837,20 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
                         <ul className="space-y-1 pl-5 list-disc text-slate-600 text-[11px]">
                           <li><strong>Quem pode entrar:</strong> alunos autorizados pela secretaria e participantes vinculados a um TCC. Pedir um código não cria um cadastro.</li>
                           <li><strong>Qual e-mail usar:</strong> o endereço ativo na lista de acesso ou registrado pelo autor no seu vínculo com o TCC. Orientadores e examinadores podem usar o e-mail institucional ou pessoal informado no processo.</li>
-                          <li><strong>Como entrar:</strong> informe esse e-mail e solicite o código de uso único. O acesso libera somente as funções permitidas ao seu papel.</li>
+                          <li><strong>Como entrar:</strong> use a conta Google do e-mail cadastrado ou solicite um código de uso único.</li>
                         </ul>
                   </div>
                 )}
 
                 <form onSubmit={handleLoginSubmit} className="space-y-4 pt-1">
-                  {readProcessLink(window.location.search)&&<p className="text-sm text-slate-700">Entre para abrir o TCC deste link. Após a confirmação do código, você será encaminhado à seção indicada.</p>}
+                  {readProcessLink(window.location.search)&&<p className="text-sm text-slate-700">Após entrar, o Portal abrirá a seção do TCC indicada neste link.</p>}
                   {loginStep==='email'&&bootstrapStatus?.bootstrapMasterConfigured&&bootstrapStatus.google.oauthConfigured&&!bootstrapStatus.google.connected&&<div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-900"><strong>Primeira ativação do portal</strong><p className="mt-1 leading-5">Antes do primeiro código, o Master definido na implantação precisa autorizar a conta Google que enviará os e-mails.</p><button type="button" onClick={()=>{window.location.href='/api/integrations/google/oauth/start?returnTo=/?google=connected';}} className="mt-2 rounded-lg bg-slate-700 px-3 py-2 font-black text-white hover:bg-slate-800">Autorizar Google e continuar</button></div>}
+                  {bootstrapStatus?.google.signInAvailable&&<button type="button" disabled={loginWorking} className="portal-popup-secondary-action w-full" onClick={()=>void handleGoogleLogin()}>Entrar com Google</button>}
 
                   <label className="block text-xs font-bold text-slate-800">E-mail
                     <input ref={loginEmailField} type="email" required disabled={loginStep==='code'||loginWorking} value={loginEmailInput} onChange={event=>setLoginEmailInput(event.target.value)} autoComplete="email" className="mt-1.5 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm disabled:bg-slate-100" placeholder="nome@exemplo.com"/>
                   </label>
+                  {bootstrapStatus?.google.signInAvailable&&loginStep==='email'&&<p className="text-xs text-slate-600">Se o endereço cadastrado tiver um alias com +, informe-o antes de entrar com Google.</p>}
                   {loginStep==='email'&&<button type="button" className="portal-popup-secondary-action" disabled={loginWorking} onClick={()=>{
                     if(!loginEmailField.current?.reportValidity())return;
                     setLoginMessage('');setLoginCodeInput('');setLoginStep('code');

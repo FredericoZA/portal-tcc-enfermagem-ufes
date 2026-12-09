@@ -15,7 +15,7 @@ O estado da assinatura, da organização por pastas e do piloto separado em 15/1
 ## Regras centrais
 
 - O Master administra o Portal. A Presidência acompanha e assina as declarações aptas na sua área. Outros dados privados dependem de vínculo com o TCC.
-- O login usa código de uso único enviado por e-mail, sem senha local.
+- O acesso usa a conta Google do e-mail já cadastrado no Portal ou um código de uso único por e-mail. Para entrar com um alias Gmail que tenha `+`, informe o endereço cadastrado antes de escolher a conta Google principal.
 - O Master pré-autoriza os alunos. Ao salvar o primeiro formulário, os e-mails válidos dos autores, orientador, coorientador e banca passam a ter acesso ao processo.
 - Cada aluno pode criar somente um TCC de graduação, mas pode participar sem limite como orientador, coorientador ou examinador em outros processos.
 - Calendário, tutorial e repositório público dispensam login. Dados privados, arquivos e downloads usam autorização por processo.

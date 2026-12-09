@@ -148,6 +148,8 @@ import {signatureAuditMetadata,recordSignatureAudit} from './server/workflow/sig
 import {captureSignaturePolicySnapshot,signatureSignersFromSnapshot,deriveSignatureSigners as registeredSignatureSigners,assertSignatureEligibility as assertRegisteredSignatureEligibility,canInitiateSignature as registeredSignaturePermission,assertDocumentSignatureOpen,publicationRequested,repositoryDataComplete} from './server/workflow/signaturePolicy';
 import {finalDocumentFilesLocked,publicFileAuthorized} from './server/workflow/publicationAccess';
 import {assertCurrentGoogleOAuthActor,googleAccountMatchesAuthorizedActor} from './server/security/googleOAuthPolicy';
+import {GmailDeliveryError} from './server/integrations/gmailDeliveryError';
+import {GOOGLE_PORTAL_LOGIN_PREFIX, GOOGLE_PORTAL_LOGIN_TTL_MS, exchangeGooglePortalLogin, googlePortalLoginAvailable, readGooglePortalLogin, startGooglePortalLogin} from './server/integrations/googleWorkspace';
 import {mergeOperationalMetadata} from './server/backup/operationalMetadata';
 import {createVerifiedPortalBackup} from './server/backup/verifiedBackup';
 import { operationalConfig, presentVariables, registrationQuestions, isRegistrationIdentifierField, registrationAnswersWithoutIdentifiers } from './src/utils/operationalConfig';
@@ -2689,6 +2691,63 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
     }
   });
 
+  const googleLoginCookie = productionRuntime ? '__Host-portal_google_login' : 'portal_google_login';
+  const googleLoginCookieOptions = {httpOnly:true, secure:productionRuntime, sameSite:'lax' as const, path:'/'};
+  const googleLoginLimitOptions = {windowMs:60_000,limit:60,standardHeaders:'draft-8' as const,legacyHeaders:false};
+
+  app.post('/api/auth/google/start', rateLimit(googleLoginLimitOptions), (req,res)=>{
+    res.setHeader('Cache-Control','private, no-store');
+    res.setHeader('Referrer-Policy','no-referrer');
+    if (readAccountViewCookie(req,null)!==undefined) return res.status(403).json({error:'Saia da visualização de conta para entrar.'});
+    try {
+      const email = normalizeEmail(typeof req.body?.email === 'string' ? req.body.email : '');
+      if (email && !isValidPortalEmail(email)) return res.status(400).json({error:'Informe um e-mail válido.'});
+      const login = startGooglePortalLogin(req.body?.returnTo,email||undefined);
+      res.cookie(googleLoginCookie,login.context,{...googleLoginCookieOptions,maxAge:GOOGLE_PORTAL_LOGIN_TTL_MS});
+      return res.json({url:login.url});
+    } catch {
+      return res.status(503).json({error:'A entrada pelo Google está indisponível.'});
+    }
+  });
+
+  // Reuse Google's registered redirect URI with a separate state and browser cookie.
+  app.get('/api/integrations/google/oauth/callback', rateLimit({
+    ...googleLoginLimitOptions,
+    skip:req=>typeof req.query.state !== 'string' || !req.query.state.startsWith(GOOGLE_PORTAL_LOGIN_PREFIX)
+  }), async(req,res,next)=>{
+    const state = req.query.state;
+    if (typeof state !== 'string' || !state.startsWith(GOOGLE_PORTAL_LOGIN_PREFIX)) return next();
+    res.setHeader('Cache-Control','private, no-store');
+    res.setHeader('Referrer-Policy','no-referrer');
+    let returnTo = '/';
+    try {
+      const cookies = String(req.get('cookie') || '').split(';').map(value=>value.trim());
+      const context = readGooglePortalLogin(state,cookies.find(value=>value.startsWith(`${googleLoginCookie}=`))?.slice(googleLoginCookie.length+1)||'');
+      returnTo = context.returnTo;
+      if (readAccountViewCookie(req,null)!==undefined || typeof req.query.code !== 'string') throw new Error('Entrada cancelada.');
+      const verifiedEmail = await exchangeGooglePortalLogin(req.query.code, context);
+      const email = context.requestedEmail || verifiedEmail;
+      if (!googleAccountMatchesAuthorizedActor(verifiedEmail,email)) throw new Error('Conta diferente da solicitada.');
+      let current:PersistedPortalState|undefined;
+      if (getSupabaseRuntimeStatus().durablePersistenceReady) {
+        current = await refreshPortalRuntimeLiteState<PersistedPortalState>(false) ?? undefined;
+        if (!current?.settings) throw new Error('Permissões indisponíveis.');
+      }
+      const settings = current?.settings ?? currentSettings;
+      if (context.issuedAt < Number(settings.sessionValidAfter||0) || !canRequestPortalAccess(email,current)) {
+        throw new Error('Conta não autorizada no Portal.');
+      }
+      setPortalSessionCookie(res,email,'GOOGLE_SIGN_IN');
+      res.clearCookie(googleLoginCookie,googleLoginCookieOptions);
+      return res.redirect(returnTo);
+    } catch {
+      res.clearCookie(googleLoginCookie,googleLoginCookieOptions);
+      const destination = new URL(returnTo,'https://portal.invalid');
+      destination.searchParams.set('loginGoogle','falhou');
+      return res.redirect(destination.pathname+destination.search+destination.hash);
+    }
+  });
+
   const showSavedReservationDecision=async(req:express.Request,res:express.Response)=>{
     if(req.method!=='GET'&&req.method!=='POST')return false;
     const saved=await readSavedReservationDecision(req.path,reservationSecret,()=>loadPortalCalendarSnapshot(2_000));
@@ -3473,6 +3532,10 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
           error:error.canVerifyExistingCode?'Use o código já enviado para este e-mail.':`Aguarde ${error.retryAfterSeconds} segundos antes de solicitar outro código neste navegador.`
         });
       }
+      if (error instanceof GmailDeliveryError && error.deliveryOutcome === 'REJECTED'
+        && (error.providerStatus === 429 || /sending limit|rate limit|quota/i.test(error.message))) {
+        return res.status(503).json({code:'EMAIL_DELIVERY_LIMIT',error:'O Gmail limitou o envio de códigos. Se a sua conta cadastrada usa Google, escolha Entrar com Google.'});
+      }
       return res.status(503).json({error:error instanceof Error?error.message:'Não foi possível enviar o código. Tente novamente mais tarde.'});
     }
   });
@@ -3489,10 +3552,10 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
     res.json({sent:true,message:'Se o e-mail estiver cadastrado para recuperação, o código será enviado.'});
   });
 
-  app.get('/api/setup/status',async(_req,res)=>{
+  app.get('/api/setup/status',rateLimit({windowMs:60_000,limit:120,standardHeaders:'draft-8',legacyHeaders:false}),async(_req,res)=>{
     const google=await getGoogleWorkspaceStatus();
     const otp=getOtpRuntimeStatus();
-    res.json({otp:{configured:otp.configured},google:{oauthConfigured:google.oauthConfigured,connected:google.connected},bootstrapMasterConfigured:Boolean(process.env.PORTAL_BOOTSTRAP_MASTER_EMAIL)});
+    res.json({otp:{configured:otp.configured},google:{oauthConfigured:google.oauthConfigured,connected:google.connected,signInAvailable:googlePortalLoginAvailable()},bootstrapMasterConfigured:Boolean(process.env.PORTAL_BOOTSTRAP_MASTER_EMAIL)});
   });
 
   app.get('/api/integrations/google/oauth/start',rateLimit({windowMs:60*1000,limit:10,standardHeaders:'draft-8',legacyHeaders:false}),async(req,res)=>{
