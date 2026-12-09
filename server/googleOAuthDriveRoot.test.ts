@@ -43,7 +43,8 @@ function callback(initialSettings:Record<string,unknown>){
     getUserRolesForEmail:()=>({globalRoles:['MASTER']}),persistPortalStateDurably:async()=>{persistedState++;},
     safeGoogleReturnTo,escapeHtml:(value:string)=>value
   };
-  const server=readFileSync('server.ts','utf8'),start=server.indexOf("  app.get('/api/integrations/google/oauth/callback'");
+  // The integration callback follows the separate Portal sign-in handler on the same URL.
+  const server=readFileSync('server.ts','utf8'),start=server.lastIndexOf("  app.get('/api/integrations/google/oauth/callback'");
   assert.ok(start>=0);
   const source=server.slice(start,server.indexOf('\n  });',start)+6);
   runInNewContext(ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText,ports);

@@ -2693,8 +2693,7 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
 
   const googleLoginCookie = productionRuntime ? '__Host-portal_google_login' : 'portal_google_login';
   const googleLoginCookieOptions = {httpOnly:true, secure:productionRuntime, sameSite:'lax' as const, path:'/'};
-  const googleLoginLimitOptions = {windowMs:60_000,limit:20,standardHeaders:'draft-8' as const,legacyHeaders:false};
-  const googleLoginCallbackLimit = rateLimit(googleLoginLimitOptions);
+  const googleLoginLimitOptions = {windowMs:60_000,limit:60,standardHeaders:'draft-8' as const,legacyHeaders:false};
 
   app.post('/api/auth/google/start', rateLimit(googleLoginLimitOptions), (req,res)=>{
     res.setHeader('Cache-Control','private, no-store');
@@ -2712,12 +2711,10 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
   });
 
   // Reuse Google's registered redirect URI with a separate state and browser cookie.
-  const googleLoginCallback = (req:express.Request,res:express.Response,next:express.NextFunction) => {
-    const state = req.query.state;
-    if (typeof state !== 'string' || !state.startsWith(GOOGLE_PORTAL_LOGIN_PREFIX)) return next();
-    return googleLoginCallbackLimit(req,res,next);
-  };
-  app.get('/api/integrations/google/oauth/callback', googleLoginCallback, async(req,res,next)=>{
+  app.get('/api/integrations/google/oauth/callback', rateLimit({
+    ...googleLoginLimitOptions,
+    skip:req=>typeof req.query.state !== 'string' || !req.query.state.startsWith(GOOGLE_PORTAL_LOGIN_PREFIX)
+  }), async(req,res,next)=>{
     const state = req.query.state;
     if (typeof state !== 'string' || !state.startsWith(GOOGLE_PORTAL_LOGIN_PREFIX)) return next();
     res.setHeader('Cache-Control','private, no-store');
@@ -3555,7 +3552,7 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
     res.json({sent:true,message:'Se o e-mail estiver cadastrado para recuperação, o código será enviado.'});
   });
 
-  app.get('/api/setup/status',async(_req,res)=>{
+  app.get('/api/setup/status',rateLimit({windowMs:60_000,limit:120,standardHeaders:'draft-8',legacyHeaders:false}),async(_req,res)=>{
     const google=await getGoogleWorkspaceStatus();
     const otp=getOtpRuntimeStatus();
     res.json({otp:{configured:otp.configured},google:{oauthConfigured:google.oauthConfigured,connected:google.connected,signInAvailable:googlePortalLoginAvailable()},bootstrapMasterConfigured:Boolean(process.env.PORTAL_BOOTSTRAP_MASTER_EMAIL)});
