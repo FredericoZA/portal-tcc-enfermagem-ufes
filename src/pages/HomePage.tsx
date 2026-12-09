@@ -55,7 +55,6 @@ import {
   Building2,
   User,
   Lightbulb,
-  Info,
   Car,
   BookOpen,
   HelpCircle,
@@ -724,6 +723,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
   const [loginEmailInput, setLoginEmailInput] = useState('');
   const [loginCodeInput,setLoginCodeInput]=useState('');
   const [loginStep,setLoginStep]=useState<'email'|'code'>('email');
+  const [loginCodeExpanded, setLoginCodeExpanded] = useState(false);
   const [loginWorking,setLoginWorking]=useState(false);
   const [loginMessage,setLoginMessage]=useState('');
   const [loginResendAt,setLoginResendAt]=useState(0);
@@ -759,7 +759,9 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
     return()=>{window.removeEventListener('portal:request-login',request);};
   },[authLoading,isAuthenticated]);
 
-  const [bootstrapStatus,setBootstrapStatus]=useState<Awaited<ReturnType<typeof apiClient.getAuthStatus>>|null>(null);
+  const [bootstrapStatus,setBootstrapStatus]=useState<Awaited<ReturnType<typeof apiClient.getAuthStatus>>|null>();
+  const googleLoginAvailable = Boolean(bootstrapStatus?.google.signInAvailable);
+  const showCodeLogin = loginCodeExpanded || (bootstrapStatus !== undefined && !googleLoginAvailable);
   useEffect(()=>{
     if(authLoading||isAuthenticated)return;
     const current=new URL(window.location.href);
@@ -772,7 +774,19 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
   },[authLoading,isAuthenticated]);
 
   useEffect(()=>{if(!showLoginModal)return;const close=(event:KeyboardEvent)=>{if(event.key==='Escape')setShowLoginModal(false);};window.addEventListener('keydown',close);return()=>window.removeEventListener('keydown',close);},[showLoginModal]);
-  useEffect(()=>{if(!showLoginModal)return;void apiClient.getAuthStatus().then(status=>setBootstrapStatus(status)).catch(()=>setBootstrapStatus(null));},[showLoginModal]);
+  useEffect(() => {
+    if (!showLoginModal && loginStep === 'email') setLoginCodeExpanded(false);
+  }, [showLoginModal, loginStep]);
+  useEffect(() => {
+    if (!showLoginModal) return;
+    let active = true;
+    void apiClient.getAuthStatus().then(status => {
+      if (active) setBootstrapStatus(status);
+    }).catch(() => {
+      if (active) setBootstrapStatus(null);
+    });
+    return () => { active = false; };
+  }, [showLoginModal]);
   const [showDirections, setShowDirections] = useState(false);
   const [showMonthPickerPopup, setShowMonthPickerPopup] = useState(false);
   const [pickerYear, setPickerYear] = useState<number>(2026);
@@ -1052,6 +1066,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
   const requestLoginCode = async () => {
     if(loginRequestInFlight.current)return;
     loginRequestInFlight.current=true;
+    setLoginCodeExpanded(true);
     setLoginWorking(true);setLoginMessage('');
     try {
       const response=await apiClient.requestLoginCode(loginEmailInput.trim().toLowerCase());
@@ -1078,12 +1093,13 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
     }
   };
 
-  const handleGoogleLogin = async () => {
-    const email=loginEmailInput.trim().toLowerCase();
-    if(loginRequestInFlight.current || (email && !loginEmailField.current?.reportValidity()))return;
-    loginRequestInFlight.current=true;
+  const handleGoogleLogin = async (address = '') => {
+    if (loginRequestInFlight.current) return;
+    loginRequestInFlight.current = true;
+    setLoginCodeExpanded(false);
     setLoginWorking(true);
     setLoginMessage('');
+    const email = address.trim().toLowerCase();
     try {
       const {pathname,search,hash}=window.location;
       const {url}=await apiClient.startGoogleLogin(pathname+search+hash,email);
@@ -2811,85 +2827,109 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
 
 
 
-      {/* LOGIN MODAL FOR STUDENTS AND PROFESSORS */}
-      {showLoginModal && (() => {
-        return (
-          <div className="portal-modal-backdrop fixed inset-0 z-[1000003] flex items-center justify-center p-4 animate-fadeIn" onMouseDown={(event) => { if (event.target === event.currentTarget) setShowLoginModal(false); }}>
-            <div data-portal-login-modal role="dialog" aria-modal="true" aria-label="Acesso ao Portal" className={`portal-standard-modal portal-modal-surface ${loginPopupConfig.borderRadius || 'rounded-2xl'} max-w-lg w-full overflow-hidden animate-in zoom-in-95 duration-150`} style={{ backgroundColor: 'var(--portal-surface-page)' }} onMouseDown={(event) => event.stopPropagation()}>
-              {/* Header with Institutional Identity */}
-              <div className="portal-modal-header border-b px-5 py-3.5 flex items-center justify-between">
-                <h3 className="flex items-center gap-3 font-black text-sm leading-tight text-white">
-                  <Lock className="h-[1em] w-[1em] shrink-0 text-white" aria-hidden="true" />
-                  <span>{loginPopupConfig.title || 'Acesso ao Portal do TCC'}</span>
-                </h3>
-              </div>
-              <div className="portal-modal-divider" aria-hidden="true" />
+      {showLoginModal && (
+        <div className="portal-modal-backdrop fixed inset-0 z-[1000003] flex items-center justify-center p-4 animate-fadeIn" onMouseDown={event => { if (event.target === event.currentTarget) setShowLoginModal(false); }}>
+          <div data-portal-login-modal role="dialog" aria-modal="true" aria-label="Acesso ao Portal" className={`portal-standard-modal portal-modal-surface ${loginPopupConfig.borderRadius || 'rounded-2xl'} max-w-lg w-full max-h-[calc(100dvh-2rem)] flex flex-col overflow-hidden animate-in zoom-in-95 duration-150`} style={{ backgroundColor: 'var(--portal-surface-page)' }} onMouseDown={event => event.stopPropagation()}>
+            <div className="portal-modal-header border-b shrink-0 px-5 py-3.5 flex items-center justify-between">
+              <h3 className="flex items-center gap-3 font-black text-sm leading-tight text-white">
+                <Lock className="h-[1em] w-[1em] shrink-0 text-white" aria-hidden="true" />
+                <span>{loginPopupConfig.title || 'Acesso ao Portal do TCC'}</span>
+              </h3>
+            </div>
+            <div className="portal-modal-divider shrink-0" aria-hidden="true" />
 
-              <div className="space-y-3 p-4">
+            <div className="min-h-0 overflow-y-auto space-y-4 p-4">
+              {googleLoginAvailable && (
+                <div className="space-y-2">
+                  <button type="button" disabled={loginWorking} className="portal-popup-action w-full min-h-11" onClick={() => void handleGoogleLogin()}>
+                    Entrar com Google <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              )}
+              {bootstrapStatus === undefined && <p role="status" className="text-sm text-slate-600">Carregando opções de acesso…</p>}
 
-                {/* Informative helper box */}
-                {loginPopupConfig.showTipsBox && (
-                  <div className="portal-instruction p-3 space-y-1.5 text-[11px]">
-                    <div className="font-semibold text-slate-900 flex items-center gap-1.5">
-                      <Info className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                      <span>Orientações para identificação:</span>
+              {googleLoginAvailable && <div className="flex items-center gap-3 text-xs text-slate-600">
+                <span className="h-px flex-1 bg-slate-200" aria-hidden="true" />ou<span className="h-px flex-1 bg-slate-200" aria-hidden="true" />
+              </div>}
+              {(googleLoginAvailable || bootstrapStatus === undefined) && (
+                <button type="button" aria-expanded={showCodeLogin} aria-controls="portal-login-code" disabled={loginWorking} className="portal-popup-secondary-action w-full" onClick={() => setLoginCodeExpanded(open => !open)}>
+                  Entrar com código por e-mail <ChevronDown className={`w-3.5 h-3.5 ${showCodeLogin ? 'rotate-180' : ''}`} aria-hidden="true" />
+                </button>
+              )}
+
+              <div id="portal-login-code" hidden={!showCodeLogin}>
+                {showCodeLogin && (
+                  <form onSubmit={handleLoginSubmit} className="space-y-3">
+                    {loginStep === 'email' && bootstrapStatus?.bootstrapMasterConfigured && bootstrapStatus.google.oauthConfigured && !bootstrapStatus.google.connected && (
+                      <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-900">
+                        <strong>Primeira ativação do portal</strong>
+                        <p className="mt-1 leading-5">Antes do primeiro código, o Master definido na implantação precisa autorizar a conta Google que enviará os e-mails.</p>
+                        <a href="/api/integrations/google/oauth/start?returnTo=/?google=connected" className="portal-popup-secondary-action mt-2">Autorizar Google e continuar</a>
+                      </div>
+                    )}
+                    <label className="block text-xs font-bold text-slate-800">E-mail
+                      <input ref={loginEmailField} type="email" required disabled={loginStep === 'code' || loginWorking} value={loginEmailInput} onChange={event => setLoginEmailInput(event.target.value)} autoComplete="email" className="portal-input mt-1.5 disabled:opacity-60" placeholder="nome@exemplo.com" />
+                    </label>
+                    {loginStep === 'code' && <>
+                      <label className="block text-xs font-bold text-slate-800">Código de confirmação
+                        <input autoFocus type="text" required inputMode="numeric" pattern="[0-9]{6}" maxLength={6} value={loginCodeInput} onChange={event => setLoginCodeInput(event.target.value.replace(/\D/g, '').slice(0, 6))} autoComplete="one-time-code" className="portal-input mt-1.5 text-center font-black tracking-[0.35em]" placeholder="000000" />
+                      </label>
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
+                        <button type="button" className="portal-popup-secondary-action disabled:opacity-50" disabled={loginWorking || loginResendSeconds > 0} onClick={() => void requestLoginCode()}>Reenviar código</button>
+                        {loginResendSeconds > 0 && <span>Disponível em {loginResendSeconds} s</span>}
+                      </div>
+                    </>}
+                    <div className="flex flex-wrap items-center justify-end gap-2">
+                      {googleLoginAvailable && loginStep === 'email' && loginEmailInput.includes('+') && (
+                        <button type="button" className="portal-popup-secondary-action" disabled={loginWorking} onClick={() => {
+                          if (loginEmailField.current?.reportValidity()) void handleGoogleLogin(loginEmailInput);
+                        }}>Continuar com Google</button>
+                      )}
+                      {loginStep === 'email' ? (
+                        <button type="button" className="portal-popup-secondary-action" disabled={loginWorking} onClick={() => {
+                          if (!loginEmailField.current?.reportValidity()) return;
+                          setLoginCodeExpanded(true);
+                          setLoginMessage('');
+                          setLoginCodeInput('');
+                          setLoginStep('code');
+                        }}>Já tenho um código</button>
+                      ) : (
+                        <button type="button" className="portal-popup-secondary-action" disabled={loginWorking} onClick={() => {
+                          setLoginStep('email');
+                          setLoginCodeInput('');
+                          setLoginMessage('');
+                          setLoginResendAt(0);
+                          setLoginResendSeconds(0);
+                        }}>Trocar e-mail</button>
+                      )}
+                      <button type="submit" disabled={loginWorking} className="portal-popup-action min-w-[96px]">
+                        {loginWorking ? 'Aguarde…' : loginStep === 'email' ? 'Enviar código' : 'Entrar'}
+                      </button>
                     </div>
-                        <ul className="space-y-1 pl-5 list-disc text-slate-600 text-[11px]">
-                          <li><strong>Quem pode entrar:</strong> alunos autorizados pela secretaria e participantes vinculados a um TCC. Pedir um código não cria um cadastro.</li>
-                          <li><strong>Qual e-mail usar:</strong> o endereço ativo na lista de acesso ou registrado pelo autor no seu vínculo com o TCC. Para novos cadastros, o orientador usa seu e-mail institucional de docente.</li>
-                          <li><strong>Como entrar:</strong> use a conta Google do e-mail cadastrado ou solicite um código de uso único.</li>
-                        </ul>
-                  </div>
+                  </form>
                 )}
+              </div>
 
-                <form onSubmit={handleLoginSubmit} className="space-y-4 pt-1">
-                  {readProcessLink(window.location.search)&&<p className="text-sm text-slate-700">Após entrar, o Portal abrirá a seção do TCC indicada neste link.</p>}
-                  {loginStep==='email'&&bootstrapStatus?.bootstrapMasterConfigured&&bootstrapStatus.google.oauthConfigured&&!bootstrapStatus.google.connected&&<div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-900"><strong>Primeira ativação do portal</strong><p className="mt-1 leading-5">Antes do primeiro código, o Master definido na implantação precisa autorizar a conta Google que enviará os e-mails.</p><button type="button" onClick={()=>{window.location.href='/api/integrations/google/oauth/start?returnTo=/?google=connected';}} className="mt-2 rounded-lg bg-slate-700 px-3 py-2 font-black text-white hover:bg-slate-800">Autorizar Google e continuar</button></div>}
-                  {bootstrapStatus?.google.signInAvailable&&<button type="button" disabled={loginWorking} className="portal-popup-secondary-action w-full" onClick={()=>void handleGoogleLogin()}>Entrar com Google</button>}
+              {loginMessage && <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-center text-xs text-amber-900">{loginMessage}</p>}
+              {readProcessLink(window.location.search) && <p className="text-xs text-slate-700">Após entrar, o Portal abrirá a seção do TCC indicada neste link.</p>}
 
-                  <label className="block text-xs font-bold text-slate-800">E-mail
-                    <input ref={loginEmailField} type="email" required disabled={loginStep==='code'||loginWorking} value={loginEmailInput} onChange={event=>setLoginEmailInput(event.target.value)} autoComplete="email" className="mt-1.5 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm disabled:bg-slate-100" placeholder="nome@exemplo.com"/>
-                  </label>
-                  {bootstrapStatus?.google.signInAvailable&&loginStep==='email'&&<p className="text-xs text-slate-600">Se o endereço cadastrado tiver um alias com +, informe-o antes de entrar com Google.</p>}
-                  {loginStep==='email'&&<button type="button" className="portal-popup-secondary-action" disabled={loginWorking} onClick={()=>{
-                    if(!loginEmailField.current?.reportValidity())return;
-                    setLoginMessage('');setLoginCodeInput('');setLoginStep('code');
-                  }}>Já tenho um código</button>}
-                  {loginStep==='code'&&<label className="block text-xs font-bold text-slate-800">Código de confirmação
-                    <input autoFocus type="text" required inputMode="numeric" pattern="[0-9]{6}" maxLength={6} value={loginCodeInput} onChange={event=>setLoginCodeInput(event.target.value.replace(/\D/g,'').slice(0,6))} autoComplete="one-time-code" className="mt-1.5 w-full rounded-xl border border-slate-300 px-3 py-3 text-center text-xl font-black tracking-[0.35em]" placeholder="000000"/>
-                  </label>}
-                  {loginStep==='code'&&(
-                    <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
-                      <button type="button" className="portal-popup-secondary-action disabled:opacity-50" disabled={loginWorking||loginResendSeconds>0} onClick={()=>void requestLoginCode()}>Reenviar código</button>
-                      {loginResendSeconds>0&&<span>Disponível em {loginResendSeconds} s</span>}
-                    </div>
-                  )}
-                  {loginMessage&&<p role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-center text-xs text-amber-900">{loginMessage}</p>}
-
-                  <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
-                    <button
-                      type="button"
-                      disabled={loginWorking}
-                      onClick={() => {if(loginStep==='code'){setLoginStep('email');setLoginCodeInput('');setLoginMessage('');setLoginResendAt(0);setLoginResendSeconds(0);}else setShowLoginModal(false);}}
-                      className="portal-popup-secondary-action min-w-[96px]"
-                    >
-                      {loginStep==='code'?'Trocar e-mail':'Cancelar'}
-                    </button>
-                    <button
-                      type="submit"
-                      disabled={loginWorking}
-                      className="portal-popup-action min-w-[96px]"
-                    >
-                      <span>{loginWorking?'Aguarde…':loginStep==='email'?'Enviar código':'Entrar'}</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </form>
+              {loginPopupConfig.showTipsBox && (
+                <section className="portal-instruction space-y-1.5 p-3 text-xs text-slate-700" aria-labelledby="portal-login-guidance">
+                  <h4 id="portal-login-guidance" className="font-semibold text-slate-900">Orientações para identificação</h4>
+                  <ul className="space-y-1 pl-5 list-disc">
+                    <li><strong>Quem pode entrar:</strong> alunos autorizados pela secretaria e participantes vinculados a um TCC. Pedir um código não cria um cadastro.</li>
+                    <li><strong>Qual e-mail usar:</strong> orientadores devem usar o e-mail institucional de docente (<strong>{installationProfile.internalEmailDomains.map(domain => '@' + domain).join(' ou ')}</strong>). Alunos devem usar o e-mail institucional de estudante (<strong>{installationProfile.studentEmailDomains.map(domain => '@' + domain).join(' ou ')}</strong>). Os demais participantes usam o endereço ativo na lista de acesso ou registrado no TCC.</li>
+                    <li><strong>Como entrar:</strong> use a conta Google do e-mail cadastrado ou solicite um código de uso único.</li>
+                  </ul>
+                </section>
+              )}
+              <div className="flex justify-end border-t border-slate-100 pt-2">
+                <button type="button" className="portal-popup-secondary-action min-w-[96px]" disabled={loginWorking} onClick={() => setShowLoginModal(false)}>Cancelar</button>
               </div>
             </div>
           </div>
-        );
-      })()}
+        </div>
+      )}
 
     </div>
   );

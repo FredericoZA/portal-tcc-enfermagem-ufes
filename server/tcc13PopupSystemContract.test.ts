@@ -103,7 +103,11 @@ test('login ativo preserva configurações publicadas e acesso por e-mail e cód
   assert.match(source,/setLoginPopupConfig\(newConfig\)/);
   const start=source.indexOf('<div data-portal-login-modal');
   assert.ok(start>=0);
-  const login=source.slice(start,source.indexOf('</form>',start));
+  const end=source.indexOf('\n      )}',start);
+  assert.ok(end>start);
+  const login=source.slice(start,end);
+  assert.match(login,/Entrar com Google/);
+  assert.match(login,/aria-expanded=\{showCodeLogin\} aria-controls="portal-login-code"/);
   assert.match(login,/type="email"/);
   assert.match(login,/autoComplete="one-time-code"/);
   assert.doesNotMatch(login,/type="password"|<X\b/);
