@@ -36,7 +36,7 @@ test('HTTP: novo cadastro não coleta registros; edição preserva apenas identi
   assert.equal((await fetch(attemptPath,{headers})).status,404);
   const request={registrationAttempt,registrationAnswers:{
    ALUNO_1_NOME:'Ana Silva Costa',ALUNO_1_EMAIL:'nova@example.invalid',TEM_ALUNO_2:'Não',TEM_COORIENTADOR:'Não',
-   ORIENTADOR_NOME:'Maria Souza Lima',ORIENTADOR_EMAIL:'orientadora@example.invalid',
+   ORIENTADOR_NOME:'Maria Souza Lima',ORIENTADOR_EMAIL:'qa-orientadora-cadastro@ufes.br',
    EXAMINADOR_2_NOME:'Carlos Pereira Souza',EXAMINADOR_2_EMAIL:'examinador@example.invalid',EXAMINADOR_2_INSTITUICAO:'UFES',
    EXAMINADOR_3_NOME:'Beatriz Mendes Lima',EXAMINADOR_3_EMAIL:'examinadora@example.invalid',EXAMINADOR_3_INSTITUICAO:'UFES',
    TITULO:'Acesso ao SUS no projeto ABCE',DEFESA_DATA_HORA:'2026-12-11T10:00',DEFESA_LOCAL:'Auditório do Prédio do Departamento de Enfermagem - CCS/UFES',
@@ -70,7 +70,7 @@ test('HTTP: novo cadastro não coleta registros; edição preserva apenas identi
   assert.equal(archive.registrationSnapshot.protocol,created.protocolo);
   assert.equal(archive.artifactBase64,'');
   assert.equal(committed.processes.some((process:any)=>process.id===created.id),true);
-  assert.equal(created.orientador.instituicao,'Universidade Federal do Espírito Santo','orientador pertence à instituição do Portal mesmo com e-mail pessoal e sem campo de instituição');
+  assert.equal(created.orientador.instituicao,'Universidade Federal do Espírito Santo','orientador pertence à instituição do Portal mesmo sem campo de instituição');
   assert.equal(created.aluno1.matricula,'');assert.equal(created.orientador.siape,undefined);assert.doesNotMatch(JSON.stringify(created),/NOVO-DESCARTAR/);
   // Complete the normal registration handler with two authors and a coadvisor.
   const pairedAccess=await send('/api/admin/access-list',{nome:'Autora em Dupla',email:'paired-author@example.invalid'});
@@ -78,7 +78,7 @@ test('HTTP: novo cadastro não coleta registros; edição preserva apenas identi
   const pairedResponse=await send('/api/processes',{registrationAnswers:{
    ALUNO_1_NOME:'Autora em Dupla',ALUNO_1_EMAIL:'paired-author@example.invalid',TEM_ALUNO_2:'Sim',
    ALUNO_2_NOME:'Segundo Autor da Dupla',ALUNO_2_EMAIL:'paired-second@example.invalid',TEM_COORIENTADOR:'Sim',
-   ORIENTADOR_NOME:'Orientadora da Dupla',ORIENTADOR_EMAIL:'paired-advisor@example.invalid',
+   ORIENTADOR_NOME:'Orientadora da Dupla',ORIENTADOR_EMAIL:'qa-orientador-dupla@ufes.br',
    COORIENTADOR_NOME:'Coorientadora da Dupla',COORIENTADOR_EMAIL:'paired-coadvisor@example.invalid',COORIENTADOR_INSTITUICAO:'UFES',
    EXAMINADOR_2_NOME:'Primeira Examinadora',EXAMINADOR_2_EMAIL:'paired-examiner-one@example.invalid',EXAMINADOR_2_INSTITUICAO:'UFES',
    EXAMINADOR_3_NOME:'Segunda Examinadora',EXAMINADOR_3_EMAIL:'paired-examiner-two@example.invalid',EXAMINADOR_3_INSTITUICAO:'UFES',
@@ -87,7 +87,7 @@ test('HTTP: novo cadastro não coleta registros; edição preserva apenas identi
   assert.ok([201,202].includes(pairedResponse.status),await pairedResponse.clone().text());
   const paired=await pairedResponse.json();
   assert.equal(paired.aluno1.email,'paired-author@example.invalid');assert.equal(paired.aluno2.email,'paired-second@example.invalid');
-  assert.equal(paired.coorientador.email,'paired-coadvisor@example.invalid');assert.equal(paired.orientador.email,'paired-advisor@example.invalid');
+  assert.equal(paired.coorientador.email,'paired-coadvisor@example.invalid');assert.equal(paired.orientador.email,'qa-orientador-dupla@ufes.br');
   const pairedDetail=await (await fetch(base+`/api/processes/${paired.id}`,{headers:{'x-demo-user-email':'paired-second@example.invalid'}})).json();
   assert.equal(pairedDetail.id,paired.id,'second author receives only their own normal process access');
   const foreign=await fetch(base+`/api/processes/${historical.id}`,{headers:{'x-demo-user-email':'paired-second@example.invalid'}});assert.equal(foreign.status,404,'foreign process stays undisclosed');

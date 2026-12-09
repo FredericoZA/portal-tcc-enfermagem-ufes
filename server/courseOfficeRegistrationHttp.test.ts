@@ -44,7 +44,15 @@ test('HTTP registration accepts any registered email domain and preserves login,
   const send=(studentEmail:string,authenticated=true,actor=email)=>{const answers=validAnswers();answers.ALUNO_1_EMAIL=studentEmail;answers.DEFESA_DATA_HORA=studentEmail===personal?'2030-10-30T16:00':studentEmail===larissa?'2030-10-30T11:40':studentEmail===frederico?'2030-10-30T10:00':'2030-10-30T08:10';return fetch(base+'/api/processes',{method:'POST',headers:{'content-type':'application/json',...(authenticated?{'x-demo-user-email':actor}:{})},body:JSON.stringify({registrationAnswers:answers})});};
   assert.equal((await send(email,false)).status,401);
   const denied=await send('email-invalido');assert.equal(denied.status,400,await denied.clone().text());assert.ok((await denied.json()).error);
-  const created=await send(email);assert.ok([201,202].includes(created.status),await created.clone().text());const process=await created.json();assert.equal(process.aluno1.email,email);assert.equal(process.createdByEmail,email);
+  for (const advisorEmail of ['qa-orientador@gmail.com','qa-orientador@edu.ufes.br','qa-orientador@ufes.br.example.invalid']) {
+   const response=await fetch(base+'/api/processes',{method:'POST',headers:{'content-type':'application/json','x-demo-user-email':email},body:JSON.stringify({registrationAnswers:{...validAnswers(),ALUNO_1_EMAIL:email,ORIENTADOR_EMAIL:advisorEmail}})});
+   assert.equal(response.status,400);
+   const issue=await response.json();
+   assert.equal(issue.code,'ADVISOR_EMAIL_NOT_ALLOWED');
+   assert.equal(issue.fieldKey,'ORIENTADOR_EMAIL');
+   assert.match(issue.error,/@ufes\.br/);
+  }
+  const created=await send(email);assert.ok([201,202].includes(created.status),await created.clone().text());const process=await created.json();assert.equal(process.aluno1.email,email);assert.equal(process.createdByEmail,email);assert.equal(process.orientador.email,'joao@ufes.br');
   const duplicate=await send(email);assert.equal(duplicate.status,409);
   assert.equal((await send(frederico,false)).status,401);
   assert.equal((await send('naocadastrado@gmail.com',true,'naocadastrado@gmail.com')).status,403);

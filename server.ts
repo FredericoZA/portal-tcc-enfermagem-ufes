@@ -82,6 +82,7 @@ import { reservationToken, readReservationToken, reservationAlreadyAnsweredPage,
 import {RESERVATION_RESCHEDULED,reservationScheduleChanged,canRestartReservation,restartReservation,rescheduledReservationStudio} from './server/workflow/reservationReschedule';
 import {normalizePersonName} from './src/utils/personNameCase';
 import {studentRegistrationEmailAllowed} from './src/utils/studentRegistrationEmail';
+import {advisorRegistrationEmailRule} from './src/utils/advisorRegistrationEmail';
 import {publishReviewedModel} from './server/documents/reviewedModelPublication';
 import {inspectDefenseConflicts} from './server/defenseConflicts';
 import {DEFENSE_WEEKDAY_MESSAGE, defenseEndAt, isDefenseWeekday} from './src/utils/defenseSchedule';
@@ -4727,6 +4728,10 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
 
     if (!orientador || !orientador.nome || !orientador.email) {
       return res.status(400).json({ error: 'Dados do Orientador são obrigatórios.' });
+    }
+    const advisorEmailRule = advisorRegistrationEmailRule(installationProfile);
+    if (!advisorEmailRule.accepts(orientador.email)) {
+      return res.status(400).json({error:advisorEmailRule.hint,code:'ADVISOR_EMAIL_NOT_ALLOWED',fieldKey:'ORIENTADOR_EMAIL'});
     }
     if (!titulo) {
       return res.status(400).json({ error: 'Título do trabalho é obrigatório.' });
