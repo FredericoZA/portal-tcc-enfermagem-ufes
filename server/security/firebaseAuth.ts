@@ -11,7 +11,7 @@ export interface PortalIdentity {
   issuedAt: number;
   expiresAt: number;
   isDemo: boolean;
-  method: 'EMAIL_OTP' | 'GOOGLE_BOOTSTRAP' | 'DEVELOPMENT_DEMO';
+  method: 'EMAIL_OTP' | 'GOOGLE_SIGN_IN' | 'GOOGLE_BOOTSTRAP' | 'DEVELOPMENT_DEMO';
 }
 
 const LEGACY_COOKIE_NAME = 'portal_tcc_session';
@@ -80,7 +80,7 @@ function decodeSession(value: string): PortalIdentity {
   if (received.length !== expected.length || !timingSafeEqual(received, expected)) throw new Error('Sessão adulterada.');
   const identity = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as PortalIdentity;
   const now = Math.floor(Date.now() / 1000);
-  const validMethod = ['EMAIL_OTP', 'GOOGLE_BOOTSTRAP', 'DEVELOPMENT_DEMO'].includes(String(identity?.method || ''));
+  const validMethod = ['EMAIL_OTP', 'GOOGLE_SIGN_IN', 'GOOGLE_BOOTSTRAP', 'DEVELOPMENT_DEMO'].includes(String(identity?.method || ''));
   const absoluteExpiry = Number(identity?.issuedAt || 0) + SESSION_ABSOLUTE_TTL_SECONDS;
   if (
     !identity?.email
