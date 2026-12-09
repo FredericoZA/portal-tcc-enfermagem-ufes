@@ -2914,13 +2914,14 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
               {readProcessLink(window.location.search) && <p className="text-xs text-slate-700">Após entrar, o Portal abrirá a seção do TCC indicada neste link.</p>}
 
               {loginPopupConfig.showTipsBox && (
-                <details className="text-xs text-slate-700">
-                  <summary className="w-fit cursor-pointer py-1">Orientações para identificação</summary>
-                  <ul className="mt-2 space-y-1 pl-5 list-disc">
+                <section className="portal-instruction space-y-1.5 p-3 text-xs text-slate-700" aria-labelledby="portal-login-guidance">
+                  <h4 id="portal-login-guidance" className="font-semibold text-slate-900">Orientações para identificação</h4>
+                  <ul className="space-y-1 pl-5 list-disc">
                     <li><strong>Quem pode entrar:</strong> alunos autorizados pela secretaria e participantes vinculados a um TCC. Pedir um código não cria um cadastro.</li>
-                    <li><strong>Qual e-mail usar:</strong> o endereço ativo na lista de acesso ou registrado pelo autor no seu vínculo com o TCC. Para novos cadastros, o orientador usa seu e-mail institucional de docente.</li>
+                    <li><strong>Qual e-mail usar:</strong> orientadores devem usar o e-mail institucional de docente (<strong>{installationProfile.internalEmailDomains.map(domain => '@' + domain).join(' ou ')}</strong>). Alunos devem usar o e-mail institucional de estudante (<strong>{installationProfile.studentEmailDomains.map(domain => '@' + domain).join(' ou ')}</strong>). Os demais participantes usam o endereço ativo na lista de acesso ou registrado no TCC.</li>
+                    <li><strong>Como entrar:</strong> use a conta Google do e-mail cadastrado ou solicite um código de uso único.</li>
                   </ul>
-                </details>
+                </section>
               )}
               <div className="flex justify-end border-t border-slate-100 pt-2">
                 <button type="button" className="portal-popup-secondary-action min-w-[96px]" disabled={loginWorking} onClick={() => setShowLoginModal(false)}>Cancelar</button>

@@ -47,6 +47,8 @@ try{
  assert.equal(await login.getByRole('button',{name:'Enviar código',exact:true}).count(),0);
  assert.equal(await login.getByRole('button',{name:'Já tenho um código',exact:true}).count(),0);
  assert.equal(await login.getByText('Meu e-mail cadastrado tem +',{exact:true}).count(),0);
+ const guidance=login.getByRole('region',{name:'Orientações para identificação',exact:true});
+ assert.match(await guidance.innerText(),/docente \(@ufes\.br\).*estudante \(@edu\.ufes\.br\)/);
  await login.screenshot({path:path.join(output,'google-first-login.png')});
  await codeOption.click();
  await emailField.fill('nao-usar@example.invalid');
