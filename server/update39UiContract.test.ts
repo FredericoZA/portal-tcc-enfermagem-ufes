@@ -25,13 +25,14 @@ test('identidade centraliza Master, Presidência, Secretaria e Comissão com aut
   assert.ok(!panel.includes('Alterações salvas automaticamente'));
 });
 
-test('update 39 abre cadastro individual e envio de lista em popups compactos', async () => {
+test('Acesso abre cadastro, edição e importação em popups compactos', async () => {
   const panel = await source('src/components/AuthorizedStudentsPanel.tsx');
-  assert.ok(panel.includes('Adicionar acesso'));
-  assert.ok(panel.includes('Envio de lista'));
-  assert.ok(panel.includes('CompactModal'));
-  assert.ok(panel.includes("setModal('add')"));
+  assert.match(panel, /<CompactModal title="Adicionar acesso"/);
+  assert.match(panel, /<CompactModal title="Editar acesso"/);
+  assert.match(panel, /<CompactModal title="Envio de lista"/);
+  assert.match(panel, /setModal\(entry \? 'edit' : 'add'\)/);
   assert.ok(panel.includes("setModal('list')"));
+  assert.match(panel, /key: 'actions', label: 'Atividades'/);
 });
 
 test('integrações mantêm Asten visível e exibem infraestrutura diretamente', async () => {
