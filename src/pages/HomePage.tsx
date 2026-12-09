@@ -2830,7 +2830,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
       {showLoginModal && (
         <div className="portal-modal-backdrop fixed inset-0 z-[1000003] flex items-center justify-center p-4 animate-fadeIn" onMouseDown={event => { if (event.target === event.currentTarget) setShowLoginModal(false); }}>
           <div data-portal-login-modal role="dialog" aria-modal="true" aria-label="Acesso ao Portal" className={`portal-standard-modal portal-modal-surface ${loginPopupConfig.borderRadius || 'rounded-2xl'} max-w-lg w-full max-h-[calc(100dvh-2rem)] flex flex-col overflow-hidden animate-in zoom-in-95 duration-150`} style={{ backgroundColor: 'var(--portal-surface-page)' }} onMouseDown={event => event.stopPropagation()}>
-            <div className="portal-modal-header shrink-0 border-b px-5 py-3.5 flex items-center justify-between">
+            <div className="portal-modal-header border-b shrink-0 px-5 py-3.5 flex items-center justify-between">
               <h3 className="flex items-center gap-3 font-black text-sm leading-tight text-white">
                 <Lock className="h-[1em] w-[1em] shrink-0 text-white" aria-hidden="true" />
                 <span>{loginPopupConfig.title || 'Acesso ao Portal do TCC'}</span>
