@@ -2,6 +2,7 @@ import {withPortalOperation,requestOperationLabel} from './portalOperations';
 import {waitForAuditLogRetry} from '../utils/auditLogPageState';
 import { ProcessData, ProcessDocument, GlobalSettings, AuditLog, DocumentCorrectionRequest, GoogleCalendarSyncedEvent, SignatureJob, AstenIntegrationStatus } from '../types';
 import type { IntegrationStudioSettings } from '../types/integrationStudio';
+import type { AuthorizedStudent, ProcessRole } from '../types';
 import type {ProcessDataReviewInput} from '../types/processDataReview';
 import type {AtaClosingWording, AtaNarrative} from '../utils/ataEditorialWording';
 import type { WorkflowSimulationResult, WorkflowSimulationScenario, WorkflowTraceEntry } from '../types/automation';
@@ -498,11 +499,12 @@ export const apiClient = {
   reconcileSignatureJob:(id:string)=>fetchApi<SignatureJob>(`/api/signatures/jobs/${id}/reconcile`,{method:'POST'}),
   previewReceipt:(decision:'CONFIRMED'|'UNAVAILABLE',receiptDesign:IntegrationStudioSettings['receiptDesign'],usePublishedModel=false)=>fetchApi<{contentBase64?:string;downloadUrl?:string;fileName:string}>('/api/admin/receipts/preview',{method:'POST',timeoutMs:usePublishedModel?LONG_REQUEST_TIMEOUT_MS:undefined,body:JSON.stringify({decision,receiptDesign,usePublishedModel})}),
   previewDocumentModel:(type:'CONVITE'|'ATA'|'TERMO'|'DECLARACAO',studio:any)=>fetchApi<{analysis:unknown;fileName:string;downloadUrl?:string;contentBase64?:string}>(`/api/admin/models/${type}/preview`,{method:'POST',timeoutMs:LONG_REQUEST_TIMEOUT_MS,body:JSON.stringify({studio})}),
-  getAuthorizedStudents:()=>fetchApi<any[]>('/api/admin/access-list'),
+  getAuthorizedStudents:()=>fetchApi<AuthorizedStudent[]>('/api/admin/access-list'),
   getAccessListGoogleTemplate:()=>fetchApi<{url:string}>('/api/admin/access-list/google-template',{method:'POST'}),
   getLocalDocumentModelFile:(type:string)=>downloadApiFile(`/api/admin/models/${encodeURIComponent(type)}/local-source`),
   addAuthorizedStudent:(data:{nome:string;email:string;role?:'STUDENT'|'ADVISOR'|'CO_ADVISOR'|'EXAMINER';memberType?:'INTERNAL'|'EXTERNAL'})=>fetchApi<any>('/api/admin/access-list',{method:'POST',body:JSON.stringify(data)}),
-  updateAuthorizedStudent:(id:string,data:any)=>fetchApi<any>(`/api/admin/access-list/${id}`,{method:'PATCH',body:JSON.stringify(data)}),
+  updateAuthorizedStudent:(id:string,data:Partial<Pick<AuthorizedStudent,'nome'|'email'|'active'|'memberType'>> & {role?:ProcessRole;replaceRole?:boolean;reason?:string;expectedUpdatedAt?:string})=>
+    fetchApi<AuthorizedStudent>(`/api/admin/access-list/${encodeURIComponent(id)}`,{method:'PATCH',body:JSON.stringify(data)}),
   deleteAuthorizedStudent:(id:string)=>fetchApi<{deleted:boolean}>(`/api/admin/access-list/${id}`,{method:'DELETE'}),
   importAuthorizedStudents:(records:Array<{nome:string;email:string}>)=>fetchApi<{batchHash:string;created:number;updated:number;preservedRevocations:number;reused:boolean}>('/api/admin/access-list/import',{method:'POST',body:JSON.stringify({records})}),
   getInstallationProfile:()=>fetchApi<any>('/api/admin/installation-profile'),
