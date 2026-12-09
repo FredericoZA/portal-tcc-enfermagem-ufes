@@ -8,6 +8,7 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {DEMO_PROCESSES,INITIAL_SETTINGS} from '../src/services/demoSeed';
 import type {ProcessData} from '../src/types';
+import {DEFAULT_INSTALLATION_PROFILE} from '../src/constants/installation';
 
 const master='master@protocol.invalid';
 const authors=Array.from({length:4},(_,index)=>`author-${index+1}@protocol.invalid`);
@@ -20,7 +21,7 @@ const reference=(sequence:number)=>encodeURIComponent(code(sequence));
 function initialState(processes:ProcessData[]=[],extra:Record<string,unknown>={}){
   const now=new Date().toISOString();
   return {
-    settings:{...structuredClone(INITIAL_SETTINGS),masterEmail:master,ownerEmail:master,commissionPresidentEmail:'',academicCycles:[],calendarId:'',documentModels:{}},
+    settings:{...structuredClone(INITIAL_SETTINGS),masterEmail:master,ownerEmail:master,commissionPresidentEmail:'',academicCycles:[],calendarId:'',documentModels:{},installationProfile:{...DEFAULT_INSTALLATION_PROFILE,internalEmailDomains:['protocol.invalid']}},
     processes,memberships:[],signatureJobs:[],legacyAcademicRecords:[],auditLogs:[],
     authorizedStudents:authors.map((email,index)=>({id:`access-${index}`,email,nome:`Autora de Teste ${index+1}`,active:true,roles:['STUDENT'],accessType:'STUDENT',processIds:[],origin:'MASTER_LIST',createdBy:master,createdAt:now,updatedAt:now})),
     ...extra,

@@ -10,7 +10,7 @@ import { DEMO_PROCESSES, INITIAL_SETTINGS } from '../../src/services/demoSeed';
 
 const master = 'master@boundaries.invalid';
 const student = 'author@boundaries.invalid';
-const advisor = 'advisor@boundaries.invalid';
+const advisor = 'qa-orientador-boundaries@ufes.br';
 const sessionSecret = randomBytes(40).toString('hex');
 const now = () => new Date().toISOString();
 

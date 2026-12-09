@@ -7,6 +7,7 @@ import { PORTAL_REPOSITORY_CHANGED_EVENT } from '../utils/portalLiveEvents';
 import {studioSampleProcess} from '../utils/studioRuntimePreview';
 import {INSTITUTION_ACRONYM_HELP,renderInstitutionName} from '../utils/institutionName';
 import {registrationFieldHelpText} from '../utils/registrationFieldHelpText';
+import {advisorRegistrationEmailRule} from '../utils/advisorRegistrationEmail';
 import {identityField,readRegistrationMemory,saveRegistrationMemory,registrationFieldHistory,matchingRegistrationSuggestions} from '../utils/registrationHistory';
 import {ReservationSchedulingNotice} from './ReservationSchedulingNotice';
 import {RegistrationReview} from './RegistrationReview';
@@ -48,7 +49,7 @@ function registrationAuthorPreview(answers:RegistrationAnswers){
  const student=(n:number):StudentInfo=>({nome:normalizePersonName(String(answers[`ALUNO_${n}_NOME`]||'')),email:'',matricula:'',tratamento:answers[`ALUNO_${n}_TRATAMENTO`]==='Aluna'?'Aluna':answers[`ALUNO_${n}_TRATAMENTO`]==='Aluno'?'Aluno':undefined});
  return authorIntroduction({aluno1:student(1),aluno2:answers.TEM_ALUNO_2==='Sim'?student(2):null,authorOrder:'ALUNO_1_FIRST'});
 }
-function Question({ field, value, readOnly, onChange,optionLabels,recent=[], preview=false,suspended=false,confirmedCase,onConfirmCase }: { field: RegistrationQuestion; value: unknown; readOnly: boolean;optionLabels?:Record<string,string>; recent?:string[]; preview?:boolean;suspended?:boolean; confirmedCase?:string;onConfirmCase:(value:string)=>void; onChange: (value: string|boolean)=>void }) {
+function Question({ field, value, readOnly, onChange,optionLabels,recent=[], preview=false,suspended=false,confirmedCase,onConfirmCase,advisorEmailRule }: { advisorEmailRule?:ReturnType<typeof advisorRegistrationEmailRule>; field: RegistrationQuestion; value: unknown; readOnly: boolean;optionLabels?:Record<string,string>; recent?:string[]; preview?:boolean;suspended?:boolean; confirmedCase?:string;onConfirmCase:(value:string)=>void; onChange: (value: string|boolean)=>void }) {
   const previewKind = registrationPreviewKind(field.fieldKey, field.label, field.fieldType);
   const helpText = registrationFieldHelpText(field.fieldKey, field.helpText);
   const [touched,setTouched]=useState(false);
@@ -64,10 +65,13 @@ function Question({ field, value, readOnly, onChange,optionLabels,recent=[], pre
     const timer=setTimeout(()=>{apiClient.getRegistrationSuggestions(lookupField,lookupQuery,{signal:controller.signal}).then(values=>{if(!controller.signal.aborted)setDirectory(values);}).catch(()=>{});},300);
     return()=>{clearTimeout(timer);controller.abort();};
   },[lookupField,lookupQuery,normalizedLookupValue,readOnly,preview,suspended]);
-  const suggestions=matchingRegistrationSuggestions([...recent,...directory],String(value||''));
+  const suggestions=matchingRegistrationSuggestions([...recent,...directory],String(value||''))
+    .filter(item=>!advisorEmailRule||advisorEmailRule.accepts(item));
 
   const normalized=normalizeRegistrationValue(field.fieldKey,field.fieldType,value);
-  const issue=touched?(field.required&&!String(normalized??'').trim()?'Preencha este campo.':field.fieldType==='email'&&normalized&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(normalized))?'Confira o e-mail. Use nome@domínio, sem espaços.':validateStudioAnswer(normalized,field.validation)):null;
+  const advisorEmailIssue = advisorEmailRule && normalized && !advisorEmailRule.accepts(String(normalized))
+    ? advisorEmailRule.hint : null;
+  const issue=touched?(advisorEmailIssue||(field.required&&!String(normalized??'').trim()?'Preencha este campo.':field.fieldType==='email'&&normalized&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(normalized))?'Confira o e-mail. Use nome@domínio, sem espaços.':validateStudioAnswer(normalized,field.validation))):null;
   return <label className={`block ${field.fieldType==='textarea'||['DEFESA_LOCAL','LOCAL_ALTERNATIVO','DEFESA_DATA_HORA'].includes(field.fieldKey)?'sm:col-span-2':''}`}>
     <span className="mb-2 block text-sm font-semibold">{({DEFESA_LOCAL:'Local da defesa',LOCAL_ALTERNATIVO:'Local alternativo',DEFESA_DATA_HORA:'Data e horário da defesa'} as Record<string,string>)[field.fieldKey]||field.label.replace(/\b(?:Aluno|avaliador) [123]\b/gi, match => /^aluno/i.test(match)?'aluno autor':'examinador')}{field.required?' *':''}</span>
     {field.fieldType==='datetime-local'?<span className="portal-registration-date-time grid grid-cols-2 gap-3"><input aria-label="Data da defesa" className="portal-input" type="date" value={String(value??'').split('T')[0]||''} onChange={e=>onChange(`${e.target.value}T${String(value??'').split('T')[1]||'14:00'}`)}/><input aria-label="Horário da defesa" className="portal-input" type="time" step={60} value={String(value??'').split('T')[1]||''} onChange={e=>onChange(`${String(value??'').split('T')[0]||''}T${e.target.value}`)}/></span>:field.fieldType==='checkbox'?<input type="checkbox" className="h-6 w-6" checked={value===true} onChange={e=>onChange(e.target.checked)}/>:
@@ -81,7 +85,8 @@ function Question({ field, value, readOnly, onChange,optionLabels,recent=[], pre
     {identityField(field.fieldKey)&&<datalist id={`registration-${field.fieldKey}`}>{suggestions.map(item=><option key={item} value={item}/>)}</datalist>}
     {issue&&<span role="alert" className="mt-1 block text-xs text-red-800">{issue}</span>}
     {(field.fieldKey==='TITULO'||/_INSTITUICAO$/.test(field.fieldKey))&&<span className="mt-1 block text-sm opacity-80">{INSTITUTION_ACRONYM_HELP}</span>}
-    {helpText&&field.fieldKey!=='DEFESA_LOCAL_PERSONALIZADO'&&<span className="mt-1 block text-sm opacity-80">{field.fieldKey==='ALUNO_1_EMAIL'?'Use o e-mail cadastrado na lista de acesso.':helpText.replace(/depois do Aluno 1/gi,'após o primeiro nome informado')}</span>}
+    {advisorEmailRule&&!issue&&<span className="mt-1 block text-sm opacity-80">{advisorEmailRule.hint}</span>}
+    {!advisorEmailRule&&helpText&&field.fieldKey!=='DEFESA_LOCAL_PERSONALIZADO'&&<span className="mt-1 block text-sm opacity-80">{field.fieldKey==='ALUNO_1_EMAIL'?'Use o e-mail cadastrado na lista de acesso.':helpText.replace(/depois do Aluno 1/gi,'após o primeiro nome informado')}</span>}
     {allowsCapitalizationChoice(field.fieldKey)&&!readOnly&&<CapitalizationReview value={String(value??'')} kind={field.fieldKey==='TITULO'?'title':'institution'} confirmed={confirmedCase} onApply={suggestion=>{onChange(suggestion);onConfirmCase(suggestion);}} onKeep={onConfirmCase}/> }
     {previewKind && <RegistrationFieldPreview kind={previewKind} value={String(value ?? '')} />}
   </label>;
@@ -90,6 +95,7 @@ export function ConfigurableRegistration({ onSuccess, onCancel, previewStudio }:
   const { userEmail, settings, isMasterAdmin }=useAuth();
   const installationProfile = resolveInstallationProfile(settings);
   const institutionAcronym = installationProfile.institutionAcronym;
+  const advisorEmailRule = advisorRegistrationEmailRule(installationProfile);
   const [studio,setStudio]=useState<Partial<IntegrationStudioSettings>|undefined>(previewStudio||settings?.integrationStudio);
   const [answers,setAnswers]=useState<RegistrationAnswers>({ALUNO_1_EMAIL:userEmail,TEM_ALUNO_2:'Não',TEM_COORIENTADOR:'Não'});
   const [section,setSection]=useState(0);
@@ -125,7 +131,7 @@ export function ConfigurableRegistration({ onSuccess, onCancel, previewStudio }:
   const selected=visible.filter(f=>(f.section||'Trabalho')===sections[currentSection]);
   const reviewValue=(field:RegistrationQuestion)=>registrationReviewValue(field,answers[field.fieldKey]);
   const changeAnswer=(key:string,value:string|boolean)=>setAnswers(current=>key==='TEM_ALUNO_2'?{...current,[key]:value,AUTORIA_REFERENCIA:''}:{...current,[key]:value});
-  const renderQuestion=(field:RegistrationQuestion)=><Question confirmedCase={confirmedCases[field.fieldKey]} onConfirmCase={value=>setConfirmedCases(current=>({...current,[field.fieldKey]:value}))} suspended={busy} preview={Boolean(previewStudio)} recent={registrationFieldHistory(recent,field.fieldKey)} field={field} value={answers[field.fieldKey]} readOnly={field.fieldKey==='ALUNO_1_EMAIL'&&(!isMasterAdmin||Boolean(previewStudio))} onChange={value=>changeAnswer(field.fieldKey,value)}/>;
+  const renderQuestion=(field:RegistrationQuestion)=><Question advisorEmailRule={field.fieldKey==='ORIENTADOR_EMAIL'?advisorEmailRule:undefined} confirmedCase={confirmedCases[field.fieldKey]} onConfirmCase={value=>setConfirmedCases(current=>({...current,[field.fieldKey]:value}))} suspended={busy} preview={Boolean(previewStudio)} recent={registrationFieldHistory(recent,field.fieldKey)} field={field} value={answers[field.fieldKey]} readOnly={field.fieldKey==='ALUNO_1_EMAIL'&&(!isMasterAdmin||Boolean(previewStudio))} onChange={value=>changeAnswer(field.fieldKey,value)}/>;
 
   const findings=registrationFindings(Object.fromEntries(visible.map(f=>[f.fieldKey,answers[f.fieldKey]??''])),workflowPolicy(studio));
   useEffect(()=>{
@@ -197,6 +203,10 @@ export function ConfigurableRegistration({ onSuccess, onCancel, previewStudio }:
       if(field.required&&(!String(value??'').trim()||field.fieldType==='checkbox'&&value!==true))return `Preencha: ${field.label}.`;
       if(field.fieldKey==='DEFESA_DATA_HORA'&&value&&!isDefenseWeekday(String(value).split('T')[0]))return DEFENSE_WEEKDAY_MESSAGE;
       if(value&&field.fieldType==='email'&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(value)))return `Revise o e-mail: ${field.label}.`;
+      if(field.fieldKey==='ORIENTADOR_EMAIL'&&value&&!advisorEmailRule.accepts(String(value))){
+        setSection(sections.indexOf(field.section||'Trabalho'));
+        return advisorEmailRule.hint;
+      }
       if(value&&field.options?.length&&!field.options.includes(String(value)))return `Selecione uma opção válida: ${field.label}.`;
       const issue=value!==undefined&&value!==''?validateStudioAnswer(value,field.validation):null;if(issue)return `${field.label}: ${issue}`;
     }return '';
@@ -244,6 +254,10 @@ export function ConfigurableRegistration({ onSuccess, onCancel, previewStudio }:
           setPendingRegistration({attempt,answers:accepted});
           await verifyRegistration(attempt,accepted);
           return;
+        }
+        if(error.code==='ADVISOR_EMAIL_NOT_ALLOWED'){
+          const advisorSection=visible.find(field=>field.fieldKey==='ORIENTADOR_EMAIL')?.section;
+          if(advisorSection&&sections.includes(advisorSection))setSection(sections.indexOf(advisorSection));
         }
         setError(error.message);
         paused.current=false;
