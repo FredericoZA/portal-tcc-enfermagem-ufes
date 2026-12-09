@@ -46,6 +46,7 @@ try{
  assert.equal(await emailField.count(),0);
  assert.equal(await login.getByRole('button',{name:'Enviar código',exact:true}).count(),0);
  assert.equal(await login.getByRole('button',{name:'Já tenho um código',exact:true}).count(),0);
+ assert.equal(await login.getByText('Meu e-mail cadastrado tem +',{exact:true}).count(),0);
  await login.screenshot({path:path.join(output,'google-first-login.png')});
  await codeOption.click();
  await emailField.fill('nao-usar@example.invalid');
@@ -59,9 +60,8 @@ try{
  await login.getByPlaceholder('000000').waitFor();
  assert.equal(loginRequests,0);
  await login.getByRole('button',{name:'Trocar e-mail',exact:true}).click();
- await codeOption.click();
- await login.getByText('Meu e-mail cadastrado tem +',{exact:true}).click();
- await login.getByPlaceholder('nome+identificador@exemplo.com').fill('portal+master@example.invalid');
+ assert.equal(await login.getByRole('button',{name:'Continuar com Google',exact:true}).count(),0);
+ await emailField.fill('portal+master@example.invalid');
  await login.getByRole('button',{name:'Continuar com Google',exact:true}).click();
  await login.getByText('Use a conta Google do e-mail cadastrado no Portal ou entre com o código.').waitFor();
  assert.deepEqual(googleAttempts[1],{returnTo:'/',email:'portal+master@example.invalid'});

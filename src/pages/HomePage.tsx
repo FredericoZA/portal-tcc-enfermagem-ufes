@@ -2844,19 +2844,6 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
                   <button type="button" disabled={loginWorking} className="portal-popup-action w-full min-h-11" onClick={() => void handleGoogleLogin()}>
                     Entrar com Google <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
                   </button>
-                  <details className="text-xs text-slate-700">
-                    <summary className="w-fit cursor-pointer py-1 underline underline-offset-2">Meu e-mail cadastrado tem +</summary>
-                    <form className="mt-2 space-y-2" onSubmit={event => {
-                      event.preventDefault();
-                      const address = new FormData(event.currentTarget).get('googleAddress');
-                      if (typeof address === 'string') void handleGoogleLogin(address);
-                    }}>
-                      <label className="block text-xs font-bold text-slate-800">E-mail cadastrado com +
-                        <input type="email" name="googleAddress" required disabled={loginWorking} autoComplete="email" placeholder="nome+identificador@exemplo.com" className="portal-input mt-1.5" />
-                      </label>
-                      <button type="submit" disabled={loginWorking} className="portal-popup-secondary-action">Continuar com Google</button>
-                    </form>
-                  </details>
                 </div>
               )}
               {bootstrapStatus === undefined && <p role="status" className="text-sm text-slate-600">Carregando opções de acesso…</p>}
@@ -2893,6 +2880,11 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
                       </div>
                     </>}
                     <div className="flex flex-wrap items-center justify-end gap-2">
+                      {googleLoginAvailable && loginStep === 'email' && loginEmailInput.includes('+') && (
+                        <button type="button" className="portal-popup-secondary-action" disabled={loginWorking} onClick={() => {
+                          if (loginEmailField.current?.reportValidity()) void handleGoogleLogin(loginEmailInput);
+                        }}>Continuar com Google</button>
+                      )}
                       {loginStep === 'email' ? (
                         <button type="button" className="portal-popup-secondary-action" disabled={loginWorking} onClick={() => {
                           if (!loginEmailField.current?.reportValidity()) return;
