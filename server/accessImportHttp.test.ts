@@ -47,6 +47,50 @@ test('HTTP: Master importa acesso externo; rejeita lote inválido integralmente 
   const list=await fetch(base+'/api/admin/access-list',{headers:{'x-demo-user-email':'master@portal.local'}});const entries=await list.json();const person=entries.find((entry:any)=>entry.email===records[0].email);assert.ok(person);
   const revoke=await fetch(base+'/api/admin/access-list/'+person.id,{method:'PATCH',headers:{'content-type':'application/json','x-demo-user-email':'master@portal.local'},body:JSON.stringify({active:false})});assert.equal(revoke.status,200);
   const update=await post([{...records[0],nome:'Pessoa Atualizada'}]);assert.equal(update.status,201);assert.equal((await update.json()).preservedRevocations,1);
-  const after=await fetch(base+'/api/admin/access-list',{headers:{'x-demo-user-email':'master@portal.local'}});assert.equal((await after.json()).find((entry:any)=>entry.id===person.id).active,false);
+  const after=await fetch(base+'/api/admin/access-list',{headers:masterHeaders});
+  const updatedList=await after.json();
+  const revoked=updatedList.find((entry:any)=>entry.id===person.id);
+  assert.equal(revoked.active,false);
+
+  const patch=(id:string,body:unknown,actor='master@portal.local')=>fetch(base+'/api/admin/access-list/'+encodeURIComponent(id),{
+    method:'PATCH',headers:{'content-type':'application/json','x-demo-user-email':actor},body:JSON.stringify(body),
+  });
+  const editorFields={nome:'Pessoa Corrigida',email:'  CORRIGIDA@EXAMPLE.INVALID  ',expectedUpdatedAt:revoked.updatedAt};
+  assert.equal((await patch(person.id,editorFields,'aluno@edu.ufes.br')).status,403);
+  assert.equal((await patch(person.id,{nome:'   '})).status,400);
+  assert.equal((await patch(person.id,{email:'inválido'})).status,400);
+  const duplicate=await patch(person.id,{email:legacyAccess.email});
+  assert.equal(duplicate.status,409);
+  assert.equal((await duplicate.json()).code,'ACCESS_EMAIL_EXISTS');
+  const linked=updatedList.find((entry:any)=>entry.email===legacyProcess.aluno1.email);
+  assert.ok(linked);
+  const linkedEmail=await patch(linked.id,{email:'outra@example.invalid'});
+  assert.equal(linkedEmail.status,409);
+  assert.equal((await linkedEmail.json()).code,'ACCESS_EMAIL_LINKED');
+  const linkedName=await patch(linked.id,{nome:'Nome corrigido na lista'});
+  assert.equal(linkedName.status,200);
+  assert.equal((await linkedName.json()).nome,'Nome corrigido na lista');
+  const edition=await patch(person.id,editorFields);
+  assert.equal(edition.status,200,await edition.clone().text());
+  const edited=await edition.json();
+  assert.equal(edited.nome,editorFields.nome);
+  assert.equal(edited.email,'corrigida@example.invalid');
+  assert.equal(edited.active,false);
+  assert.equal(edited.revokedAt,revoked.revokedAt);
+  assert.equal(edited.manualRevocation,true);
+  const stale=await patch(person.id,{nome:'Alteração em outra sessão',expectedUpdatedAt:'2020-01-01T00:00:00.000Z'});
+  assert.equal(stale.status,409);
+  assert.equal((await stale.json()).code,'STALE_ACCESS');
+  assert.equal((await patch(person.id,{active:true})).status,200);
+  const registrationAccess=(address:string)=>fetch(base+'/api/registration/bootstrap',{headers:{'x-demo-user-email':address}});
+  assert.equal((await registrationAccess(edited.email)).status,200);
+  assert.equal((await registrationAccess(person.email)).status,403);
+  const editedState=JSON.parse(await readFile(path.join(dir,'portal-state.json'),'utf8'));
+  assert.equal(editedState.processes.find((item:any)=>item.id===legacyProcess.id).aluno1.email,legacyProcess.aluno1.email);
+  assert.equal(editedState.processes.find((item:any)=>item.id===legacyProcess.id).aluno1.nome,legacyProcess.aluno1.nome);
+  assert.equal(editedState.authorizedStudents.find((item:any)=>item.id===linked.id).nameEditedManually,true);
+  const audit=editedState.auditLogs.find((item:any)=>item.action==='ALTERACAO_ACESSO_AUTORIZADO'&&item.after.emailHash);
+  assert.ok(audit?.before.emailHash&&audit.after.nameChanged);
+  assert.doesNotMatch(JSON.stringify(audit),/corrigida@example\.invalid|pessoa@example\.invalid/);
  }finally{if(child.exitCode===null){const done=new Promise(r=>child.once('exit',r));child.kill('SIGTERM');await done;}await rm(dir,{recursive:true,force:true});}
 });

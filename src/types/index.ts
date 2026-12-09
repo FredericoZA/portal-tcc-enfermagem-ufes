@@ -238,6 +238,7 @@ export interface ProcessAcervoInfo {
 export interface AuthorizedStudent {
   id: string;
   nome: string;
+  nameEditedManually?: boolean;
   email: string;
   active: boolean;
   processIds: string[];

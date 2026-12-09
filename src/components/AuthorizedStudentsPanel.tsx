@@ -6,6 +6,7 @@ import {
   FileSpreadsheet,
   Loader2,
   Plus,
+  Pencil,
   Trash2,
   Upload,
   UserCheck,
@@ -19,6 +20,7 @@ import {
   type StudentImportRow,
 } from '../utils/studentImport';
 import { accessImportIssues } from '../utils/accessImportValidation';
+import { ACCESS_EMAIL_LINKED_MESSAGE, canEditAccessListEmail } from '../utils/accessListEdit';
 import { portalConfirm, portalNotice } from '../services/portalDialogs';
 import { SearchPopover } from './SearchPopover';
 import { HeaderSettingsPopover } from './HeaderSettingsPopover';
@@ -45,9 +47,9 @@ const ACCESS_COLUMNS: ColumnDef[] = [
   { key: 'email', label: 'E-mail' },
   { key: 'origin', label: 'Origem' },
   { key: 'active', label: 'Acesso' },
-  { key: 'actions', label: 'Excluir' },
+  { key: 'actions', label: 'Atividades' },
 ];
-const MOBILE_CELLS: Record<string, string> = { nome: 'summary', active: 'status', actions: 'delete' };
+const MOBILE_CELLS: Record<string, string> = { nome: 'summary', active: 'status', actions: 'actions' };
 const ACCESS_STATUS = { active: 'Ativo', inactive: 'Inativo' } as const;
 const DEFAULT_ORDER = ACCESS_COLUMNS.map((column) => column.key);
 const DEFAULT_VISIBLE = Object.fromEntries(ACCESS_COLUMNS.map((column) => [column.key, true]));
@@ -87,7 +89,18 @@ export const AuthorizedStudentsPanel: React.FC<{ canManage: boolean; embedded?: 
   const issues=useMemo(()=>accessImportIssues(importRows),[importRows]);
   const sourceChanged=()=>{importRevision.current++;setReading(false);setImportRows([]);setImportError('');};
   const [dragging,setDragging]=useState(false);
-  const [modal, setModal] = useState<'add' | 'list' | null>(null);
+  const [modal, setModal] = useState<'add' | 'edit' | 'list' | null>(null);
+  const [editingAccess, setEditingAccess] = useState<AuthorizedStudent | null>(null);
+  const [editError, setEditError] = useState('');
+  const canEditEmail = !editingAccess || canEditAccessListEmail(editingAccess);
+
+  const openAccessEditor = (entry?: AuthorizedStudent) => {
+    setEditingAccess(entry ?? null);
+    setNome(entry?.nome ?? '');
+    setEmail(entry?.email ?? '');
+    setEditError('');
+    setModal(entry ? 'edit' : 'add');
+  };
 
   const load = async () => {
     setLoading(true);
@@ -104,6 +117,27 @@ export const AuthorizedStudentsPanel: React.FC<{ canManage: boolean; embedded?: 
       setNome(''); setEmail(''); setRole('STUDENT'); setModal(null); await load();
     } catch (error) { portalNotice(error instanceof Error ? error.message : 'Falha ao cadastrar acesso.'); }
     finally { setSaving(false); }
+  };
+
+  const saveEdit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!editingAccess || saving) return;
+    setSaving(true);
+    setEditError('');
+    try {
+      const updated = await apiClient.updateAuthorizedStudent(editingAccess.id, {
+        nome,
+        ...(canEditEmail ? { email } : {}),
+        expectedUpdatedAt: editingAccess.updatedAt,
+      });
+      setEntries(current => current.map(entry => entry.id === updated.id ? updated : entry));
+      setModal(null);
+    } catch (error) {
+      setEditError(error instanceof Error ? error.message : 'Falha ao salvar o acesso.');
+      if (error instanceof ApiRequestError && error.code === 'STALE_ACCESS') void load();
+    } finally {
+      setSaving(false);
+    }
   };
 
   const toggle = async (entry: AuthorizedStudent) => {
@@ -202,14 +236,21 @@ export const AuthorizedStudentsPanel: React.FC<{ canManage: boolean; embedded?: 
       ? <button type="button" onClick={() => void toggle(entry)} className={`inline-flex min-h-7 items-center gap-1 rounded-md border px-2 py-1 text-[8px] font-black normal-case ${entry.active ? 'border-emerald-300 bg-emerald-50 text-emerald-800' : 'border-slate-300 bg-slate-100 text-slate-700'}`}>{entry.active ? <UserCheck className="h-3 w-3" /> : <UserX className="h-3 w-3" />}{entry.active ? ACCESS_STATUS.active : ACCESS_STATUS.inactive}</button>
       : <span className="text-[9px]">{entry.active ? ACCESS_STATUS.active : ACCESS_STATUS.inactive}</span>;
     if (key === 'actions') return canManage
-      ? <button type="button" onClick={() => void remove(entry)} className="rounded-md border border-slate-200 bg-white p-1.5 text-rose-700 hover:bg-rose-50" title="Excluir da lista de acesso" aria-label={`Excluir ${entry.nome}`}><Trash2 className="h-3.5 w-3.5" /></button>
+      ? <div className="portal-record-actions flex items-center justify-center gap-1.5">
+          <button type="button" onClick={() => openAccessEditor(entry)} className="portal-toolbar-icon-button" title="Editar acesso" aria-label={`Editar acesso de ${entry.nome}`}>
+            <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+          <button type="button" onClick={() => void remove(entry)} className="portal-toolbar-icon-button" title="Excluir da lista de acesso" aria-label={`Excluir ${entry.nome}`}>
+            <Trash2 className="h-3.5 w-3.5 text-rose-700" aria-hidden="true" />
+          </button>
+        </div>
       : <span className="text-slate-300">—</span>;
     return '—';
   };
 
   const toolbar = <div className="flex flex-wrap items-center justify-end gap-1.5">
     {canManage && <>
-      <button type="button" onClick={() => setModal('add')} className="portal-toolbar-icon-button" title="Adicionar acesso" aria-label="Adicionar acesso"><Plus className="h-3.5 w-3.5" /></button>
+      <button type="button" onClick={() => openAccessEditor()} className="portal-toolbar-icon-button" title="Adicionar acesso" aria-label="Adicionar acesso"><Plus className="h-3.5 w-3.5" /></button>
       <button type="button" onClick={() => {sourceChanged();setModal('list');}} className="portal-toolbar-icon-button" title="Enviar lista de acessos" aria-label="Enviar lista de acessos"><FileSpreadsheet className="h-3.5 w-3.5" /></button>
     </>}
     {canManage && <span className="portal-toolbar-group-divider" role="separator" aria-orientation="vertical" />}
@@ -230,6 +271,29 @@ export const AuthorizedStudentsPanel: React.FC<{ canManage: boolean; embedded?: 
     </div>
 
     {modal === 'add' && <CompactModal title="Adicionar acesso" onClose={() => setModal(null)}><form onSubmit={add} className="space-y-2"><div className="grid gap-2 sm:grid-cols-2"><label><span className="mb-1 block text-[9px] font-black normal-case text-slate-600">Nome completo</span><input required value={nome} onChange={(event) => setNome(event.target.value)} className={inputClass} /></label><label><span className="mb-1 block text-[9px] font-black normal-case text-slate-600">E-mail</span><input required type="email" value={email} onChange={(event) => setEmail(event.target.value)} className={inputClass} placeholder="usuario@gmail.com" /></label></div><p className="text-[10px] leading-4 text-slate-600">O acesso é definido por esta lista. O e-mail não precisa pertencer a um domínio institucional.</p><div className="flex justify-end pt-1"><button disabled={saving} className={popupActionButton}>{saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}Adicionar</button></div></form></CompactModal>}
+
+    {modal === 'edit' && editingAccess && (
+      <CompactModal title="Editar acesso" onClose={() => { if (!saving) setModal(null); }}>
+        <form onSubmit={saveEdit} className="space-y-3">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="text-xs font-semibold">
+              Nome completo
+              <input required value={nome} onChange={event => setNome(event.target.value)} className={`${inputClass} mt-1`} disabled={saving} />
+            </label>
+            <label className="text-xs font-semibold">
+              E-mail
+              <input type="email" required value={email} onChange={event => setEmail(event.target.value)} className={`${inputClass} mt-1 read-only:bg-slate-100`} readOnly={!canEditEmail} disabled={saving} aria-describedby={canEditEmail ? undefined : 'access-email-linked'} />
+            </label>
+          </div>
+          {!canEditEmail && <p id="access-email-linked" className="text-xs text-slate-600">{ACCESS_EMAIL_LINKED_MESSAGE}</p>}
+          {editError && <p role="alert" className="text-xs text-rose-700">{editError}</p>}
+          <div className="flex justify-end gap-2">
+            <button type="button" className={whiteButton} onClick={() => setModal(null)} disabled={saving}>Cancelar</button>
+            <button type="submit" className={popupActionButton} disabled={saving || !nome.trim()}>{saving ? 'Salvando…' : 'Salvar'}</button>
+          </div>
+        </form>
+      </CompactModal>
+    )}
 
     {modal === 'list' && <CompactModal title="Envio de lista" onClose={() => {if(!saving){sourceChanged();setModal(null);}}}><div className="space-y-4" data-access-import="true">
       <div className="flex flex-wrap gap-2">

@@ -82,6 +82,7 @@ import { reservationToken, readReservationToken, reservationAlreadyAnsweredPage,
 import {RESERVATION_RESCHEDULED,reservationScheduleChanged,canRestartReservation,restartReservation,rescheduledReservationStudio} from './server/workflow/reservationReschedule';
 import {normalizePersonName} from './src/utils/personNameCase';
 import {studentRegistrationEmailAllowed} from './src/utils/studentRegistrationEmail';
+import {ACCESS_EMAIL_LINKED_MESSAGE, canEditAccessListEmail} from './src/utils/accessListEdit';
 import {advisorRegistrationEmailRule} from './src/utils/advisorRegistrationEmail';
 import {publishReviewedModel} from './server/documents/reviewedModelPublication';
 import {inspectDefenseConflicts} from './server/defenseConflicts';
@@ -595,7 +596,7 @@ function upsertAuthorizedAccess(input:{nome:string;email:string;processId?:strin
   if(index>=0){
     const current=authorizedStudentsStore[index];
     const shouldRemainRevoked=Boolean(current.manualRevocation&&input.active===undefined);
-    const updated:AuthorizedStudent={...current,nome:input.nome||current.nome,active:shouldRemainRevoked?false:(input.active??(input.processId?true:current.active)),processIds:Array.from(new Set([...current.processIds,...(input.processId?[input.processId]:[])])),roles:Array.from(new Set([...(current.roles||[current.accessType||'STUDENT']),input.role])) as ProcessRole[],accessType:current.accessType||accessType,origin:current.origin==='MASTER_LIST'?'MASTER_LIST':input.origin,updatedAt:now};
+    const updated:AuthorizedStudent={...current,nome:current.nameEditedManually&&input.origin==='TCC_FORM'?current.nome:input.nome||current.nome,active:shouldRemainRevoked?false:(input.active??(input.processId?true:current.active)),processIds:Array.from(new Set([...current.processIds,...(input.processId?[input.processId]:[])])),roles:Array.from(new Set([...(current.roles||[current.accessType||'STUDENT']),input.role])) as ProcessRole[],accessType:current.accessType||accessType,origin:current.origin==='MASTER_LIST'?'MASTER_LIST':input.origin,updatedAt:now};
     authorizedStudentsStore[index]=updated;return updated;
   }
   const entry:AuthorizedStudent={id:`access-${Date.now()}-${Math.random().toString(36).slice(2,8)}`,nome:input.nome,email,active:input.active??true,processIds:input.processId?[input.processId]:[],createdAt:now,createdBy:input.actor,updatedAt:now,accessType,origin:input.origin,roles:[input.role]};
@@ -4322,9 +4323,33 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
     persistPortalState();res.status(existed?200:201).json(entry);
   });
   app.patch(['/api/admin/access-list/:id','/api/admin/students/:id'],requireAuthenticated,requireAdministrator,async(req,res)=>{
-    const identity=getPortalIdentity(req)!;const index=authorizedStudentsStore.findIndex(entry=>entry.id===req.params.id);
+    const identity=getPortalIdentity(req)!;
+    const index=authorizedStudentsStore.findIndex(entry=>entry.id===req.params.id);
     if(index<0)return res.status(404).json({error:'Acesso não encontrado.'});
-    const before={...authorizedStudentsStore[index],roles:[...(authorizedStudentsStore[index].roles||[])]};
+    const before=authorizedStudentsStore[index];
+    if(req.body?.expectedUpdatedAt!==undefined&&req.body.expectedUpdatedAt!==before.updatedAt){
+      return res.status(409).json({error:'Esse acesso mudou em outra sessão. Reabra a edição para carregar os dados atuais.',code:'STALE_ACCESS'});
+    }
+    const nome=req.body?.nome===undefined?before.nome:typeof req.body.nome==='string'?req.body.nome.trim():'';
+    if(req.body?.nome!==undefined&&!nome)return res.status(400).json({error:'Informe o nome completo.'});
+
+    const email=req.body?.email===undefined?before.email:typeof req.body.email==='string'?normalizeEmail(req.body.email):'';
+    if(req.body?.email!==undefined&&!isValidPortalEmail(email))return res.status(400).json({error:'Informe um e-mail válido.'});
+    const emailChanged=req.body?.email!==undefined&&email!==normalizeEmail(before.email);
+    if(emailChanged){
+      if(authorizedStudentsStore.some(entry=>entry.id!==before.id&&normalizeEmail(entry.email)===email)){
+        return res.status(409).json({error:'Esse e-mail já está na lista de acesso.',code:'ACCESS_EMAIL_EXISTS'});
+      }
+      const addresses=new Set([normalizeEmail(before.email),email]);
+      const linkedToProcess=!canEditAccessListEmail(before)||
+        membershipsStore.some(membership=>addresses.has(normalizeEmail(membership.email)))||
+        processesStore.some(process=>participantEmails(process).some(address=>addresses.has(address)))||
+        legacyAcademicRecordsStore.some(record=>Array.from(addresses).some(address=>legacyEvaluationParticipantRole(record,address,{
+          isTrustedVerifier:verifier=>hasFullAdministration(verifier),
+        })));
+      if(linkedToProcess)return res.status(409).json({error:ACCESS_EMAIL_LINKED_MESSAGE,code:'ACCESS_EMAIL_LINKED'});
+    }
+
     const active=req.body?.active!==undefined?Boolean(req.body.active):before.active;
     const updatedAt=new Date().toISOString();
     const requestedRole=req.body?.role?String(req.body.role).toUpperCase() as ProcessRole:undefined;
@@ -4332,11 +4357,52 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
     const roles=requestedRole?Array.from(new Set([...(before.roles||[before.accessType||'STUDENT']),requestedRole])) as ProcessRole[]:(before.roles||[before.accessType||'STUDENT']);
     const accessType=requestedRole&&req.body?.replaceRole===true?requestedRole:(before.accessType||roles[0]);
     const memberType=req.body?.memberType!==undefined?(String(req.body.memberType).toUpperCase()==='EXTERNAL'?'EXTERNAL':'INTERNAL'):before.memberType;
-    const updated:AuthorizedStudent={...before,...(req.body?.nome!==undefined?{nome:String(req.body.nome).trim()}:{}),roles,accessType,memberType,active,manualRevocation:req.body?.active!==undefined?!active:before.manualRevocation,revokedAt:!active?updatedAt:undefined,revokedBy:!active?identity.email:undefined,revocationReason:!active?String(req.body?.reason||'Acesso revogado pelo administrador.').trim():undefined,updatedAt};
+    const nameChanged=nome!==before.nome;
+    const updated:AuthorizedStudent={
+      ...before,nome,email:emailChanged?email:before.email,roles,accessType,memberType,active,updatedAt,
+      ...(nameChanged?{nameEditedManually:true}:{}),
+      ...(req.body?.active!==undefined?{
+        manualRevocation:!active,
+        revokedAt:active?undefined:updatedAt,
+        revokedBy:active?undefined:identity.email,
+        revocationReason:active?undefined:String(req.body?.reason||'Acesso revogado pelo administrador.').trim(),
+      }:{}),
+    };
+    const oldHistoryKey=accessHistoryKey(before);
+    const newHistoryKey=accessHistoryKey(updated);
+    const historicalIdentifiers=emailChanged?historicalAccessIdentifiers.get(oldHistoryKey):undefined;
+    if(historicalIdentifiers){
+      historicalAccessIdentifiers.delete(oldHistoryKey);
+      historicalAccessIdentifiers.set(newHistoryKey,historicalIdentifiers);
+    }
     authorizedStudentsStore[index]=updated;
-    if(req.body?.active===true)for(const process of processesStore)removedAccessProcessKeys.delete(accessProcessKey(updated.email,process.id));
-    auditLogsStore.push({id:`log-${Date.now()}-access-update`,actorEmail:identity.email,actorRoles:getUserRolesForEmail(identity.email).globalRoles,action:'ALTERACAO_ACESSO_AUTORIZADO',entityType:'authorized_access',entityId:updated.id,before:{active:before.active,roles:before.roles,memberType:before.memberType},after:{active:updated.active,roles:updated.roles,memberType:updated.memberType},timestamp:updated.updatedAt});
-    await persistPortalStateDurably();res.json(updated);
+    const restoredAccessKeys=req.body?.active===true
+      ? processesStore.map(process=>accessProcessKey(updated.email,process.id)).filter(key=>removedAccessProcessKeys.delete(key))
+      : [];
+    const audit:AuditLog={
+      id:`log-${randomBytes(12).toString('hex')}-access-update`,actorEmail:identity.email,actorRoles:getUserRolesForEmail(identity.email).globalRoles,
+      action:'ALTERACAO_ACESSO_AUTORIZADO',entityType:'authorized_access',entityId:updated.id,
+      before:{active:before.active,roles:before.roles,memberType:before.memberType,...(emailChanged?{emailHash:createHash('sha256').update(before.email).digest('hex')}:{})},
+      after:{active:updated.active,roles:updated.roles,memberType:updated.memberType,nameChanged,...(emailChanged?{emailHash:createHash('sha256').update(updated.email).digest('hex')}:{})},
+      timestamp:updated.updatedAt,
+    };
+    auditLogsStore.push(audit);
+    try {
+      await persistPortalStateDurably();
+    } catch (error) {
+      if(authorizedStudentsStore[index]===updated){
+        authorizedStudentsStore[index]=before;
+        for(const key of restoredAccessKeys)removedAccessProcessKeys.add(key);
+        if(historicalIdentifiers){
+          historicalAccessIdentifiers.delete(newHistoryKey);
+          historicalAccessIdentifiers.set(oldHistoryKey,historicalIdentifiers);
+        }
+      }
+      const auditIndex=auditLogsStore.indexOf(audit);
+      if(auditIndex!==-1)auditLogsStore.splice(auditIndex,1);
+      throw error;
+    }
+    res.json(updated);
   });
   app.delete(['/api/admin/access-list/:id','/api/admin/students/:id'],requireAuthenticated,requireAdministrator,async(req,res)=>{
     const identity=getPortalIdentity(req)!;const index=authorizedStudentsStore.findIndex(entry=>entry.id===req.params.id);
