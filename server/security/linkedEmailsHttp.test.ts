@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -160,10 +160,9 @@ test('verified linked addresses share TCCs while preserving process permissions 
     assert.equal(wrongSession.status, 401, await wrongSession.clone().text());
     assert.equal((await request('/auth/request-code', '', { email: alias }).then(response => response.json())).sent, false);
     assert.equal((await request('/me/linked-emails/confirm', studentSession, aliasDetail)).status, 200);
-    const saved = JSON.parse(await readFile(stateFile,'utf8'));
-    const currentEntry = saved.authorizedStudents.find((entry: AuthorizedStudent) => entry.email === alias);
-    assert.ok(currentEntry.linkedLoginOnly);
-    assert.equal(saved.processes.find((item: ProcessData) => item.id === second.id).orientador.email, advisor);
+    const beforeRestart = await request('/processes/' + second.id, studentSession);
+    assert.equal(beforeRestart.status, 200);
+    assert.equal((await beforeRestart.json() as ProcessData).orientador.email, advisor);
     await stop();
     await start();
     const aliasSession = await signIn(alias);
@@ -173,7 +172,11 @@ test('verified linked addresses share TCCs while preserving process permissions 
     assert.equal((await request('/admin/access-list/advisor', masterSession, { active: false }, 'PATCH')).status, 200);
     assert.deepEqual(await visible(aliasSession), [first.id]);
     assert.deepEqual(await visible(advisorSession), []);
-    assert.equal((await request(`/admin/access-list/${currentEntry.id}/unlink-email`, masterSession, {})).status, 200);
+    const accessList = await request('/admin/access-list', masterSession);
+    assert.equal(accessList.status, 200);
+    const linkedEntry = ((await accessList.json()) as AuthorizedStudent[]).find(entry => entry.email === alias);
+    assert.ok(linkedEntry?.linkedLoginOnly);
+    assert.equal((await request(`/admin/access-list/${encodeURIComponent(linkedEntry.id)}/unlink-email`, masterSession, {})).status, 200);
     assert.deepEqual(await visible(aliasSession), []);
     assert.equal((await request('/me/linked-emails/request-code', aliasSession, { email: 'unrelated@example.invalid' })).status, 403);
   } finally {

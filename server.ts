@@ -3699,7 +3699,9 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
     const email=getPortalIdentity(req)!.email;registrationDraftsStore=pruneDrafts(registrationDraftsStore);
     res.setHeader('Cache-Control','private, no-store');res.json(registrationDraftsStore[email]||null);
   });
-  app.put('/api/registration/draft',requireAuthenticated,requireRegistrationApplicant,async(req,res)=>{
+  app.put('/api/registration/draft',requireAuthenticated,requireRegistrationApplicant,rateLimit({
+    windowMs:60_000,limit:120,keyGenerator:req=>getPortalIdentity(req)!.email,standardHeaders:'draft-8',legacyHeaders:false,
+  }),async(req,res)=>{
     const email=getPortalIdentity(req)!.email;
     if(authoredProcess(email))return res.status(409).json({error:'Você já tem um TCC. Continue pelo processo existente.'});
     let finishDraftCommit:(()=>void)|undefined;
@@ -3836,7 +3838,9 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
   app.get('/api/forms/registration-schema',requireAuthenticated,requireRegistrationApplicant,(req,res)=>{
     res.setHeader('Cache-Control','private, no-store');res.json(registrationSchemaFor(getPortalIdentity(req)!.email));
   });
-  app.get('/api/registration/bootstrap',requireAuthenticated,requireRegistrationApplicant,(req,res)=>{
+  app.get('/api/registration/bootstrap',requireAuthenticated,requireRegistrationApplicant,rateLimit({
+    windowMs:60_000,limit:120,keyGenerator:req=>getPortalIdentity(req)!.email,standardHeaders:'draft-8',legacyHeaders:false,
+  }),(req,res)=>{
     const email=normalizeEmail(getPortalIdentity(req)!.email);
     const drafts=pruneDrafts(registrationDraftsStore);
     const hasExistingProcess=!hasFullAdministration(email)&&Boolean(authoredProcess(email));
@@ -4619,7 +4623,10 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
     res.json({ ...linkedEmailProfile(email), canLink: Boolean(sessionId && !isDemo && canManageOwnEmailLinks(email)) });
   });
 
-  app.post('/api/me/linked-emails/request-code', requireAuthenticated, requireEmailLinkAccount, async (req, res) => {
+  app.post('/api/me/linked-emails/request-code', requireAuthenticated, requireEmailLinkAccount, rateLimit({
+    windowMs:60_000,limit:10,keyGenerator:req=>getPortalIdentity(req)!.email,standardHeaders:'draft-8',legacyHeaders:false,
+    message:{error:'Limite de solicitações atingido. Aguarde alguns minutos.'},
+  }), async (req, res) => {
     const actor = getPortalIdentity(req)!;
     const target = typeof req.body?.email === 'string' ? normalizeEmail(req.body.email) : '';
     const error = validateUserEmailLink(actor.email, target);
