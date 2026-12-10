@@ -13,7 +13,7 @@ function functions(names:string[],ports:Record<string,unknown>){
   const declarations=parsed.statements.filter(ts.isFunctionDeclaration).filter(node=>node.name&&names.includes(node.name.text));
   assert.equal(declarations.length,names.length);
   const code=ts.transpileModule(declarations.map(node=>node.getText(parsed)).join('\n')+`\n({${names.join(',')}})`,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
-  return runInNewContext(code,{Date,createHash,buildDriveProcessDataMarkdown,buildDriveProcessFileName,processesStore:[],currentPublicationProcess:()=>true,currentPortalRuntimeRevision:()=>null,productionRuntime:false,...ports});
+  return runInNewContext(code,{Date,createHash,buildDriveProcessDataMarkdown,buildDriveProcessFileName,processesStore:[],currentPublicationProcess:()=>true,currentPortalRuntimeRevision:()=>null,currentSettings:{},productionRuntime:false,...ports});
 }
 test('persisted registration updates keep their revision and explicit pending state when Drive fails',async()=>{
   const process=structuredClone(DEMO_PROCESSES[0]);process.driveFolderId='original_process_folder';process.dataRevision=8;
