@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { GlobalSettings } from '../src/types';
-import { emailAuditMailbox, isEmailAuditEnabled } from '../src/utils/emailAuditSettings';
+import { emailAuditMailbox, emailAuditTypeForTemplate, isEmailAuditEnabled, sameEmailAuditMailbox, selectedEmailAuditTypes } from '../src/utils/emailAuditSettings';
 
 const settings = (emailConfig?: GlobalSettings['emailConfig'], masterEmail = 'master@example.invalid') => ({ masterEmail, emailConfig });
 
-test('auditoria existente da UFES acompanha o Master e permite desligamento explícito', () => {
-  assert.equal(isEmailAuditEnabled(settings()), true);
-  assert.equal(emailAuditMailbox(settings()), 'master@example.invalid');
+test('auditoria começa desativada e usa o endereço do Master quando ativada sem destino explícito', () => {
+  assert.equal(isEmailAuditEnabled(settings()), false);
+  assert.equal(emailAuditMailbox(settings()), undefined);
   assert.equal(emailAuditMailbox(settings({ auditEmailsEnabled: false })), undefined);
   assert.equal(emailAuditMailbox(settings({ auditEmailsEnabled: true }, ' NEW-MASTER@example.invalid ')), 'new-master@example.invalid');
 });
@@ -25,4 +25,21 @@ test('instalação replicada só habilita cópia após escolha explícita', () =
   assert.equal(isEmailAuditEnabled(replicated), false);
   assert.equal(emailAuditMailbox(replicated), undefined);
   assert.equal(emailAuditMailbox({ ...replicated, emailConfig: { auditEmailsEnabled: true } }), 'master@example.invalid');
+});
+
+test('tipos selecionados limitam as cópias e configuração antiga não inclui avisos de acesso',()=>{
+  const legacy=settings({auditEmailsEnabled:true});
+  assert.ok(selectedEmailAuditTypes(legacy).includes('signed-minutes'));
+  assert.equal(emailAuditMailbox(legacy,'access-code'),undefined);
+  const selective=settings({auditEmailsEnabled:true,auditEmailTypes:['committee-invitation','access-code']});
+  assert.equal(emailAuditMailbox(selective,emailAuditTypeForTemplate('email-convite')),'master@example.invalid');
+  assert.equal(emailAuditMailbox(selective,emailAuditTypeForTemplate('email-entrega-repositorio')),undefined);
+  assert.equal(emailAuditMailbox(selective,emailAuditTypeForTemplate('email-conclusao')),undefined);
+  assert.equal(emailAuditMailbox(selective,'access-code'),'master@example.invalid');
+  assert.equal(emailAuditMailbox(settings({auditEmailsEnabled:true,auditEmailTypes:[]}),'other'),undefined);
+});
+
+test('alias do Gmail identifica a mesma caixa, com nome exato para endereços institucionais',()=>{
+  assert.ok(sameEmailAuditMailbox('tcc.fixture+master@Gmail.com','tccfixture@googlemail.com'));
+  assert.equal(sameEmailAuditMailbox('teste+audit@ufes.br','teste@ufes.br'),false);
 });

@@ -83,7 +83,7 @@ import {RESERVATION_RESCHEDULED,reservationScheduleChanged,canRestartReservation
 import {normalizePersonName} from './src/utils/personNameCase';
 import {studentRegistrationEmailAllowed} from './src/utils/studentRegistrationEmail';
 import {ACCESS_EMAIL_LINKED_MESSAGE, canEditAccessListEmail} from './src/utils/accessListEdit';
-import {advisorRegistrationEmailRule} from './src/utils/advisorRegistrationEmail';
+import {registrationInstitutionalEmailRule} from './src/utils/registrationInstitutionalEmail';
 import {publishReviewedModel} from './server/documents/reviewedModelPublication';
 import {inspectDefenseConflicts} from './server/defenseConflicts';
 import {DEFENSE_WEEKDAY_MESSAGE, defenseEndAt, isDefenseWeekday} from './src/utils/defenseSchedule';
@@ -91,6 +91,7 @@ import {DocumentModelError} from './src/utils/documentModelErrors';
 import {isReferenceDocumentModel, REFERENCE_DOCUMENT_MODEL_LABELS} from './src/utils/referenceDocumentModels';
 import {assertCurrentSignatureRecipients,canReturnGovbrDocument,signatureJobMatchesCurrentRevision,hasCompetingSignatureArchive,type SignableDocumentType} from './server/workflow/signaturePolicy';
 import {signatureDocumentRevision} from './src/utils/documentSignatureState';
+import {unsignedAtaPreviewSource} from './src/utils/unsignedAtaPreview';
 import {inspectAstenDelivery} from './server/integrations/astenReadiness';
 import {documentVariables} from './src/utils/documentVariables';
 import {adaptDocumentLanguage} from './src/utils/documentLanguage';
@@ -172,7 +173,7 @@ import {selectReservationNoticeRecoveries} from './server/reservationNoticeRecov
 import path from 'path';
 import dotenv from 'dotenv';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'fs';
-import { createHash, randomBytes, timingSafeEqual } from 'crypto';
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'crypto';
 import JSZip from 'jszip';
 import * as QRCode from 'qrcode';
 import {
@@ -229,11 +230,11 @@ import { buildProcessVariables, compileWorkflow, executeWorkflowEvent, mergeWork
 import { buildAstenOperationalDashboard, isReconcileableAstenWebhookEvent, normalizeAstenWebhookEvent } from './server/integrations/astenEventLedger';
 import { buildPortalDriveFileName } from './src/services/googleDriveOrganizer';
 import { getOtpRuntimeStatus, requestPortalOtp, verifyPortalOtp, setOtpChallengeCookie, readOtpChallengeCookie, OtpResendCooldownError } from './server/security/portalOtp';
-import { ensurePortalRenderFolder, accessListGoogleSheetsTemplate, bootstrapGoogleDriveStructure, buildGoogleAuthorizationUrl, safeGoogleReturnTo, decodeGoogleOAuthState, exchangeGoogleAuthorizationCode, getGoogleOAuthSecurityPreflight, getGoogleWorkspaceAccessToken, getGoogleWorkspaceStatus, persistGoogleWorkspaceAuthorization, publishMasterDocumentModel, registerMasterDocumentModelFromDrive, sendGmailMessage, synchronizeDefenseCalendar, verifyMasterDocumentModelFingerprint, readDriveModelFingerprint, verifyPrivateDriveFolder, verifyDriveReferenceMetadata } from './server/integrations/googleWorkspace';
+import { ensurePortalRenderFolder, accessListGoogleSheetsTemplate, bootstrapGoogleDriveStructure, buildGoogleAuthorizationUrl, safeGoogleReturnTo, decodeGoogleOAuthState, exchangeGoogleAuthorizationCode, getGoogleOAuthSecurityPreflight, getGoogleWorkspaceAccessToken, getGoogleWorkspaceStatus, getGoogleWorkspaceSender, persistGoogleWorkspaceAuthorization, publishMasterDocumentModel, registerMasterDocumentModelFromDrive, sendGmailMessage, synchronizeDefenseCalendar, verifyMasterDocumentModelFingerprint, readDriveModelFingerprint, verifyPrivateDriveFolder, verifyDriveReferenceMetadata } from './server/integrations/googleWorkspace';
 import {resolveReferenceDocumentModelFolder, verifyReferenceDocumentModelVersion} from './server/integrations/googleWorkspace';
 import { deleteIntegrationSecret, getSecretStoreStatus } from './server/integrations/integrationSecrets';
 import { emailMatchesDomains, isPortalFeatureEnabled, resolveInstallationProfile } from './src/utils/installationProfile';
-import { emailAuditMailbox, isEmailAuditEnabled } from './src/utils/emailAuditSettings';
+import { emailAuditMailbox, emailAuditTypeForTemplate, isEmailAuditEnabled, isEmailAuditType, sameEmailAuditMailbox, type EmailAuditType } from './src/utils/emailAuditSettings';
 import { operationalDocumentType, validateCourseStudio } from './src/utils/courseStudioValidator';
 import { StagedUploadCapacityError, cleanupExpiredDownloadTransfers, cleanupExpiredStagedUploads, createDrivePreviewTransfer, createDriveStagedUpload, readDrivePreviewTransfer, getSupabaseStagingSecurityStatus, withDriveStagedUpload, type StagedUploadPurpose } from './server/integrations/supabaseStorageStaging';
 
@@ -561,12 +562,12 @@ async function enforceMinimumResponseTime(startedAt:number,milliseconds=800):Pro
 
 function sessionUploadBinding(identity:{uid:string;issuedAt:number}):string{return `session:${identity.uid}:${identity.issuedAt}`;}
 function safeDownloadFileName(value:string):string{return String(value||'documento.pdf').normalize('NFKC').replace(/[\u0000-\u001f\u007f\\/]/g,'_').trim().slice(0,180)||'documento.pdf';}
-async function deliverPortalDownload(input:{res:express.Response;bytes:Buffer;fileName:string;mimeType:'application/pdf'|'application/zip';requesterBinding:string;cacheControl:string;processId?:string}):Promise<void>{
+async function deliverPortalDownload(input:{res:express.Response;bytes:Buffer;fileName:string;mimeType:'application/pdf'|'application/zip';requesterBinding:string;cacheControl:string;processId?:string;disposition?:'inline'|'attachment'}):Promise<void>{
   const fileName=safeDownloadFileName(input.fileName);
   input.res.setHeader('Cache-Control',input.cacheControl);
   input.res.setHeader('X-Content-Type-Options','nosniff');
   input.res.setHeader('Content-Type',input.mimeType);
-  input.res.setHeader('Content-Disposition',`attachment; filename="${fileName.replace(/[^ -~]|"/g,'_')}"; filename*=UTF-8''${encodeURIComponent(fileName)}`);
+  input.res.setHeader('Content-Disposition',`${input.disposition||'attachment'}; filename="${fileName.replace(/[^ -~]|"/g,'_')}"; filename*=UTF-8''${encodeURIComponent(fileName)}`);
   if (input.bytes.length <= 4 * 1024 * 1024) {
     input.res.send(input.bytes);
     return;
@@ -598,7 +599,7 @@ function upsertAuthorizedAccess(input:{nome:string;email:string;processId?:strin
   if(index>=0){
     const current=authorizedStudentsStore[index];
     const shouldRemainRevoked=Boolean(current.manualRevocation&&input.active===undefined);
-    const updated:AuthorizedStudent={...current,nome:current.nameEditedManually&&input.origin==='TCC_FORM'?current.nome:input.nome||current.nome,active:shouldRemainRevoked?false:(input.active??(input.processId?true:current.active)),processIds:Array.from(new Set([...current.processIds,...(input.processId?[input.processId]:[])])),roles:Array.from(new Set([...(current.roles||[current.accessType||'STUDENT']),input.role])) as ProcessRole[],accessType:current.accessType||accessType,origin:current.origin==='MASTER_LIST'?'MASTER_LIST':input.origin,updatedAt:now};
+    const updated:AuthorizedStudent={...current,linkedLoginOnly:undefined,nome:current.nameEditedManually&&input.origin==='TCC_FORM'?current.nome:input.nome||current.nome,active:shouldRemainRevoked?false:(input.active??(input.processId?true:current.active)),processIds:Array.from(new Set([...current.processIds,...(input.processId?[input.processId]:[])])),roles:Array.from(new Set([...(current.roles||[current.accessType||'STUDENT']),input.role])) as ProcessRole[],accessType:current.accessType||accessType,origin:current.origin==='MASTER_LIST'?'MASTER_LIST':input.origin,updatedAt:now};
     authorizedStudentsStore[index]=updated;return updated;
   }
   const entry:AuthorizedStudent={id:`access-${Date.now()}-${Math.random().toString(36).slice(2,8)}`,nome:input.nome,email,active:input.active??true,processIds:input.processId?[input.processId]:[],createdAt:now,createdBy:input.actor,updatedAt:now,accessType,origin:input.origin,roles:[input.role]};
@@ -797,17 +798,42 @@ function getGlobalRolesForEmail(norm: string, settings: GlobalSettings): GlobalR
   return globalRoles;
 }
 
+function canLinkAddress(email: string, settings = currentSettings): boolean {
+  return !getGlobalRolesForEmail(email, settings).length
+    && !(settings.masterRecoveryEmails ?? []).some(address => normalizeEmail(address) === email);
+}
+
+function activeLinkedAccess(email: string, state?: PersistedPortalState): AuthorizedStudent[] {
+  const entries = state ? state.authorizedStudents ?? [] : authorizedStudentsStore;
+  const settings = state?.settings ?? currentSettings;
+  const address = normalizeEmail(email);
+  const entry = entries.find(item => normalizeEmail(item.email) === address);
+  if (!entry?.active || entry.manualRevocation || !entry.linkedEmailGroup || !canLinkAddress(address, settings)) return [];
+  return entries.filter(item => item.active && !item.manualRevocation && item.linkedEmailGroup === entry.linkedEmailGroup
+    && canLinkAddress(normalizeEmail(item.email), settings));
+}
+
+function linkedIdentityAddresses(email: string, state?: PersistedPortalState): Set<string> {
+  return new Set([normalizeEmail(email), ...activeLinkedAccess(email, state).map(entry => normalizeEmail(entry.email))]);
+}
+
 function getUserRolesForEmail(email: string, state?: PersistedPortalState) {
   const norm = normalizeEmail(email);
   const globalRoles = getGlobalRolesForEmail(norm, state?.settings ?? currentSettings);
   const processes = state ? state.processes ?? [] : processesStore;
   const activeMemberships = state ? state.memberships ?? [] : membershipsStore;
-  const memberships = activeMemberships.filter(
-    (m) => m.active && normalizeEmail(m.email) === norm
-  ).map(membership => {
+  const linkedAddresses = new Set(activeLinkedAccess(norm, state).filter(entry => !entry.linkedLoginOnly).map(entry => normalizeEmail(entry.email)));
+  const accessRemovals = state ? new Set(state.removedAccessProcessKeys ?? []) : removedAccessProcessKeys;
+  const memberships = activeMemberships.filter(membership => {
+    if (!membership.active) return false;
+    const address = normalizeEmail(membership.email);
+    return address === norm || (linkedAddresses.has(address)
+      && !accessRemovals.has(accessProcessKey(norm, membership.processId))
+      && !accessRemovals.has(accessProcessKey(address, membership.processId)));
+  }).map(membership => {
     if (!membership.roles.includes('ADVISOR')) return membership;
     const process = processes.find(item => item.id === membership.processId);
-    const isAdvisor = Boolean(process && normalizeEmail(process.orientador.email) === norm);
+    const isAdvisor = Boolean(process && normalizeEmail(process.orientador.email) === normalizeEmail(membership.email));
     return isAdvisor ? membership : { ...membership, roles: membership.roles.filter(role => role !== 'ADVISOR') };
   }).filter(membership => membership.roles.length > 0);
 
@@ -962,17 +988,24 @@ function preserveCurrentDriveBindings(snapshot:any,current?:ProcessData):Process
   for(const key of ['trabalhoCompletoFileId','trabalhoCompletoFileName','trabalhoCompletoFileUrl','trabalhoCompletoSha256','trabalhoCompletoVersion','resumoExpandidoFileId','resumoExpandidoFileName','resumoExpandidoFileUrl','resumoExpandidoSha256','resumoExpandidoVersion'] as const){if((source as any)[key]!==undefined)(target as any)[key]=(source as any)[key];else delete (target as any)[key];}
   restored.acervo=target;return cleanProcessIdentifiers(restored as ProcessData);
 }
+function processAccountAddress(email: string, id: string): string | undefined {
+  const address = normalizeEmail(email);
+  if (removedAccessProcessKeys.has(accessProcessKey(address, id))) return;
+  const memberships = getUserRolesForEmail(address).memberships.filter(member => member.processId === id);
+  const allowed = new Set(authorizedStudentsStore.filter(entry => entry.active && !entry.linkedLoginOnly
+    && memberships.some(member => normalizeEmail(member.email) === normalizeEmail(entry.email))
+    && !removedAccessProcessKeys.has(accessProcessKey(entry.email, id))).map(entry => normalizeEmail(entry.email)));
+  if (allowed.has(address)) return address;
+  if (allowed.size === 1) return allowed.values().next().value;
+}
+
 function canAccessProcess(email:string,id:string):boolean{
-  const r=getUserRolesForEmail(email);
-  if(r.globalRoles.includes('MASTER_ADMIN'))return true;
-  // Re-enrollment elsewhere must not revive historical memberships removed by an administrator.
-  if(removedAccessProcessKeys.has(accessProcessKey(email,id)))return false;
-  const authorized=authorizedStudentsStore.some(entry=>entry.active&&normalizeEmail(entry.email)===normalizeEmail(email));
-  return authorized&&r.memberships.some(m=>m.processId===id&&m.active);
+  if (hasFullAdministration(email)) return true;
+  return Boolean(processAccountAddress(email,id));
 }
 function authorizedProcessDriveReaderEmails(process:ProcessData):string[]{return processDriveReaderEmails(process,email=>canAccessProcess(email,process.id));}
 function hasFullAdministration(email:string):boolean{return getUserRolesForEmail(email).globalRoles.includes('MASTER_ADMIN');}
-function legacyEvaluationRole(record:LegacyAcademicRecord,email:string,state?:PersistedPortalState){
+function directLegacyEvaluationRole(record:LegacyAcademicRecord,email:string,state?:PersistedPortalState){
   const students = state ? state.authorizedStudents ?? [] : authorizedStudentsStore;
   return legacyEvaluationParticipantRole(record,email,{
     isTrustedVerifier:address=>getGlobalRolesForEmail(normalizeEmail(address),state?.settings ?? currentSettings).includes('MASTER_ADMIN'),
@@ -982,6 +1015,18 @@ function legacyEvaluationRole(record:LegacyAcademicRecord,email:string,state?:Pe
         students.some(entry=>normalizeEmail(entry.email)===address&&entry.active===false);
     },
   });
+}
+function legacyEvaluationRole(record:LegacyAcademicRecord,email:string,state?:PersistedPortalState){
+  const direct = directLegacyEvaluationRole(record,email,state);
+  if (direct) return direct;
+  const key = accessProcessKey(email, record.id);
+  if (state ? state.removedAccessProcessKeys?.includes(key) : removedAccessProcessKeys.has(key)) return;
+  for (const entry of activeLinkedAccess(email,state)) {
+    const address = normalizeEmail(entry.email);
+    if (address === normalizeEmail(email)) continue;
+    const role = directLegacyEvaluationRole(record,address,state);
+    if (role) return role;
+  }
 }
 function isInPresidencyDeclarationQueue(process:ProcessData):boolean{
   if(process.status==='EM_RASCUNHO')return false;
@@ -994,7 +1039,10 @@ function canAccessPresidencyDeclaration(email:string,process:ProcessData):boolea
 function canAccessSignatureDocument(email:string,process:ProcessData,type:string):boolean{
   return canAccessProcess(email,process.id)||(type==='DECLARACAO'&&canAccessPresidencyDeclaration(email,process));
 }
-function getActiveProcessRoles(email:string,processId:string):ProcessRole[]{return getUserRolesForEmail(email).memberships.filter(m=>m.processId===processId&&m.active).flatMap(m=>m.roles);}
+function getActiveProcessRoles(email:string,processId:string):ProcessRole[]{
+  const address = activeLinkedAccess(email).length > 1 ? processAccountAddress(email, processId) : normalizeEmail(email);
+  return getUserRolesForEmail(email).memberships.filter(m=>m.processId===processId&&m.active&&normalizeEmail(m.email)===address).flatMap(m=>m.roles);
+}
 function isReservationAuthor(email:string,process:ProcessData):boolean{
   const authorEmails=[process.aluno1.email,process.aluno2?.email].filter(Boolean).map(value=>normalizeEmail(String(value)));
   return authorEmails.includes(normalizeEmail(email))&&getActiveProcessRoles(email,process.id).includes('STUDENT');
@@ -1029,6 +1077,11 @@ function validateDistinctProcessParticipants(input:{aluno1:any;aluno2?:any;orien
   const evaluators=[input.orientador?.email,input.coorientador?.email,...(Array.isArray(input.banca)?input.banca.map(member=>member?.email):[])].filter(Boolean).map(value=>normalizeEmail(String(value)));
   if(evaluators.some(email=>students.includes(email)))return'Um aluno autor não pode ser cadastrado como orientador, coorientador ou membro examinador do próprio TCC.';
   if(new Set(evaluators).size!==evaluators.length)return'Orientador, coorientador e membros da banca precisam usar e-mails distintos.';
+  const participants = new Set(rawParticipants.map(email => normalizeEmail(email)));
+  if ([...participants].some(email => [...linkedIdentityAddresses(email)].some(other => other !== email && participants.has(other)))) {
+    return 'Use apenas um e-mail de cada participante no mesmo TCC.';
+  }
+
   return null;
 }
 function canRequestPortalAccess(email:string,state?:PersistedPortalState):boolean{
@@ -1041,14 +1094,19 @@ function canRequestPortalAccess(email:string,state?:PersistedPortalState):boolea
     &&getGlobalRolesForEmail(normalizeEmail(transfer.requestedBy),settings).includes('MASTER_ADMIN')))return true;
   const students=state ? state.authorizedStudents ?? [] : authorizedStudentsStore;
   const legacyRecords=state ? state.legacyAcademicRecords ?? [] : legacyAcademicRecordsStore;
-  return students.some(entry=>entry.active&&normalizeEmail(entry.email)===normalized)||
+  return students.some(entry=>entry.active&&!entry.linkedLoginOnly&&normalizeEmail(entry.email)===normalized)||
+    activeLinkedAccess(normalized,state).some(entry=>!entry.linkedLoginOnly)||
     legacyRecords.some(record=>Boolean(legacyEvaluationRole(state ? canonicalLegacyRecord(record) : record,normalized,state)));
 }
 function canRegisterProcess(email:string):boolean{
   if(hasFullAdministration(email))return true;
   const normalized=normalizeEmail(email);
-  return authorizedStudentsStore.some(entry=>entry.active&&normalizeEmail(entry.email)===normalized&&
+  return authorizedStudentsStore.some(entry=>entry.active&&!entry.linkedLoginOnly&&normalizeEmail(entry.email)===normalized&&
     (entry.roles?.length ? entry.roles.includes('STUDENT') : (entry.accessType||'STUDENT')==='STUDENT'));
+}
+function authoredProcess(email: string): ProcessData | undefined {
+  const addresses = linkedIdentityAddresses(email);
+  return processesStore.find(process => [process.aluno1.email, process.aluno2?.email].some(candidate => addresses.has(normalizeEmail(candidate || ''))));
 }
 function requireFeature(key:PortalFeatureKey){return (_req:express.Request,res:express.Response,next:express.NextFunction)=>isPortalFeatureEnabled(currentSettings,key)?next():res.status(404).json({error:'Recurso não habilitado nesta instalação.'});}
 function currentAcademicCycle():AcademicCycle|undefined{return(currentSettings.academicCycles||[]).find(cycle=>cycle.active&&cycle.status==='OPEN');}
@@ -1335,6 +1393,28 @@ const emailDeliveryJournal={
     await persistPortalStateDurably();
   }
 };
+async function configuredAuditRecipient(type:EmailAuditType):Promise<string|undefined>{
+  const recipient=emailAuditMailbox(currentSettings,type);
+  if(!recipient)return;
+  const sender=await getGoogleWorkspaceSender();
+  if(!sender||sameEmailAuditMailbox(recipient,sender)||emailAuditMailbox(currentSettings,type)!==recipient)return;
+  return recipient;
+}
+
+function scheduleAccessCodeAudit(email:string):void{
+  if(getOtpRuntimeStatus().delivery!=='GMAIL'||!emailAuditMailbox(currentSettings,'access-code'))return;
+  const task=(async()=>{
+    const recipient=await configuredAuditRecipient('access-code');
+    if(!recipient||sameEmailAuditMailbox(recipient,email))return;
+    await sendGmailMessage({
+      to:recipient,
+      subject:'[Auditoria] Envio de código de acesso',
+      text:`O Gmail aceitou o envio de um código de acesso ao Portal para a conta ${email}.\n\nEste aviso é apenas um registro do envio.`,
+    });
+  })().catch(()=>console.warn('[Portal TCC] Não foi possível enviar o aviso de auditoria do código de acesso.'));
+  if(process.env.VERCEL)waitUntil(task);
+}
+
 async function requestAuditedPortalOtp(input: Parameters<typeof requestPortalOtp>[0], requestedBy?: string): Promise<string> {
   try {
     return await requestPortalOtp(input);
@@ -1420,7 +1500,8 @@ async function sendTrackedPortalEmail(input:{process?:ProcessData;requestedBy?:s
  if(process&&!processEmailApplicable(process,input.templateId))throw new Error('O Termo de Autorização não se aplica: nenhuma publicação foi autorizada.');
  if(process&&isConsolidatedEmailNotice(String(input.workflowEventCode||''),input.templateId))throw new Error('Este aviso foi reunido com outra mensagem da etapa e não será enviado separadamente.');
  if(input.templateId==='email-conclusao'&&process?.status!=='CONCLUIDO')throw new Error('O aviso final aguarda a conclusão das assinaturas e o arquivamento dos documentos.');
- if(!process)return dispatchTrackedEmail({...input,html:withEmailImages(currentSettings.integrationStudio,input.templateId,input.html,input.text,publicPortalBaseUrl()),attachments:[]},{send:sendGmailMessage,journal:emailDeliveryJournal,auditCopyEmail:emailAuditMailbox(currentSettings)});
+ const auditCopyEmail=await configuredAuditRecipient(emailAuditTypeForTemplate(input.templateId));
+ if(!process)return dispatchTrackedEmail({...input,html:withEmailImages(currentSettings.integrationStudio,input.templateId,input.html,input.text,publicPortalBaseUrl()),attachments:[]},{send:sendGmailMessage,journal:emailDeliveryJournal,auditCopyEmail});
  if(input.templateId==='email-reserva'&&![reservationApproverEmail(process),...(selectedEmailAudience(process,'email-reserva-autores')?.to??reservationCopies(process,''))].includes(normalizeEmail(input.recipient)))throw new Error('O destinatário não corresponde ao responsável pelo local nem aos autores deste pedido.');
  const personalReservation=input.templateId==='email-reserva'&&normalizeEmail(input.recipient)===reservationApproverEmail(process);
  const selectedTemplateId=input.templateId==='email-reserva'&&!personalReservation?'email-reserva-autores':input.templateId;
@@ -1444,13 +1525,12 @@ async function sendTrackedPortalEmail(input:{process?:ProcessData;requestedBy?:s
  const departmentLink=input.templateId==='email-reserva'&&normalizeEmail(input.recipient)===reservationApproverEmail(process);
  const reservationNotice=input.templateId==='email-reserva'&&!departmentLink;
  // Business participants are direct recipients; only the configured audit mailbox is copied.
- const auditMailbox=emailAuditMailbox(currentSettings);
- const auditAddresses=new Set([currentSettings.masterEmail,auditMailbox].filter(Boolean).map(email=>normalizeEmail(email!)));
+ const masterEmail=normalizeEmail(currentSettings.masterEmail);
  const businessRecipients=selected?.to??(input.templateId==='email-reserva'&&departmentLink?[]
    :reservationDecision?currentReservationReceiptRecipients(process):reservationNotice?reservationCopies(process,'')
    :invitation?examiners:input.workflowCc??input.cc??[]);
  const directRecipients=[...new Set((reservationDecision?businessRecipients:[input.recipient,...businessRecipients]).map(normalizeEmail))]
-   .filter(email=>Boolean(selected?.to)||email===normalizeEmail(input.recipient)||!auditAddresses.has(email));
+   .filter(email=>Boolean(selected?.to)||email===normalizeEmail(input.recipient)||email!==masterEmail);
  const message=processEmailMessage({process,recipient:input.recipient,subject:input.subject,text:input.text,templateId:input.templateId,eventCode:input.workflowEventCode,baseUrl:publicPortalBaseUrl(),courseName:resolveInstallationProfile(currentSettings).courseName,studio:emailStudioWithPublicImages(),reservationReceiptAttached:reservationDecision,templateVariables:buildProcessVariables({process,eventCode:input.workflowEventCode||'EMAIL_NOTICE',actorEmail:input.recipient,actorRoles:[],extraVariables:{...historicalStudioAnswers(process.id),...(input.workflowEventVariables||{}),DEPARTAMENTO_EMAIL:configuredRoomReservationDepartmentEmail()}}),advisorApproval:!isManagedDefenseLocation(process.defesa.local,operationalConfig(currentSettings.integrationStudio).reservation.locations),departmentUrl:departmentLink?departmentReservationUrl(process,input.recipient):undefined});
  let reply: {subject?:string;replyThreadId?:string;replyMessageId?:string}={};
  let attachments: NonNullable<typeof input.attachments>=[];
@@ -1473,7 +1553,7 @@ async function sendTrackedPortalEmail(input:{process?:ProcessData;requestedBy?:s
   const fileName=`${process.protocolo}-${recorded.decision==='CONFIRMED'?'comprovante-de-reserva':'comprovante-de-indisponibilidade'}.pdf`;
   attachments=[{fileName,mimeType:'application/pdf',content:await createReservationReceiptPdf(process,currentSettings)}];
  }
- const delivery=await dispatchTrackedEmail({...input,...message,...reply,sourceDataRevision:process.dataRevision,studioRevision:currentSettings.integrationStudio?.revision,auditCopyMode:input.templateId==='email-reserva'&&departmentLink?'sensitive':'operational',additionalRecipients:hasPersonalEmailAccess(message.text,message.html)?[]:directRecipients,cc:selected?.cc??(invitation?invitationCopies:[]),workflowCc:selected?.cc??(invitation?invitationCopies:[]),processId:process.id,protocol:process.protocolo,idempotencyKey:finalKey??(input.templateId===REPOSITORY_DELIVERY_EMAIL_ID?repositoryDeliveryEmailKey(process,input.recipient):input.idempotencyKey),attachments},{send:sendGmailMessage,journal:emailDeliveryJournal,auditCopyEmail:emailAuditMailbox(currentSettings)});
+ const delivery=await dispatchTrackedEmail({...input,...message,...reply,sourceDataRevision:process.dataRevision,studioRevision:currentSettings.integrationStudio?.revision,auditCopyMode:input.templateId==='email-reserva'&&departmentLink?'sensitive':'operational',additionalRecipients:hasPersonalEmailAccess(message.text,message.html)?[]:directRecipients,cc:selected?.cc??(invitation?invitationCopies:[]),workflowCc:selected?.cc??(invitation?invitationCopies:[]),processId:process.id,protocol:process.protocolo,idempotencyKey:finalKey??(input.templateId===REPOSITORY_DELIVERY_EMAIL_ID?repositoryDeliveryEmailKey(process,input.recipient):input.idempotencyKey),attachments},{send:sendGmailMessage,journal:emailDeliveryJournal,auditCopyEmail});
  if(input.templateId==='email-reserva'&&departmentLink){
   const copies=[];
   const recipients=selectedEmailAudience(process,'email-reserva-autores')?.to??reservationCopies(process,'');
@@ -2960,7 +3040,7 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
     /^\/(?:public\/)?processes\/[^/]+\/(?:documents\/[^/]+|files\/(?:trabalho-completo|resumo-expandido))\/download$/,
     /^\/public\/legacy-academic-records\/[^/]+\/documents\/\d+\/download$/,
     /^\/legacy-academic-records(?:\/[^/]+\/(?:files\/\d+\/download|evaluation-documents(?:\/\d+\/download)?))?$/,
-    /^\/processes\/[^/]+(?:\/(?:detail|documents|signatures|verifications|evaluation\/(?:schema|draft)|publication-choice|forms(?:\/[^/]+)?|form-submissions|data-review\/schema|audit-logs(?:\/pdf)?|location-proof\/download))?$/,
+    /^\/processes\/[^/]+(?:\/(?:detail|documents|signatures|verifications|evaluation\/(?:schema|draft|unsigned-ata\.pdf)|publication-choice|forms(?:\/[^/]+)?|form-submissions|data-review\/schema|audit-logs(?:\/pdf)?|location-proof\/download))?$/,
     /^\/(?:table-preferences|notifications)\/[^/]+$/,
     /^\/(?:president|coordinator)\/signature-queue$/,
     /^\/signatures\/jobs\/[^/]+\/govbr\/download$/,
@@ -2990,6 +3070,26 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
     res.locals.accountView = { targetName: target.name, masterEmail: actor.email };
     const effective = { ...actor, email: target.email, uid: `account-view:${actor.uid}:${target.email}`, authTime: 0 };
     (req as express.Request & { portalIdentity: typeof effective }).portalIdentity = effective;
+    next();
+  });
+  // Within a TCC, keep using the address registered for that participation.
+  // The signed session remains bound to the actual login and global roles are never inherited.
+  app.use('/api', (req, res, next) => {
+    const actor = getPortalIdentity(req);
+    if (!actor || res.locals.viewingAccount) return next();
+    const processPath = /^\/(?:public\/)?processes\/([^/]+)(?:\/|$)/.exec(req.path);
+    const jobPath = /^\/signatures\/jobs\/([^/]+)\/govbr\/(?:download|complete)$/.exec(req.path);
+    if (!processPath && !jobPath) return next();
+    if (activeLinkedAccess(actor.email).length < 2) return next();
+    const reference = processPath?.[1] ?? jobPath?.[1] ?? '';
+    let decoded: string;
+    try { decoded = decodeURIComponent(reference); } catch { return next(); }
+    const processId = processPath ? findProcessByReference(decoded)?.id : signatureJobsStore.find(job => job.id === decoded)?.processId;
+    const address = processId && processAccountAddress(actor.email, processId);
+    if (address && address !== actor.email) {
+      res.locals.linkedLoginEmail = actor.email;
+      (req as express.Request & { portalIdentity: typeof actor }).portalIdentity = { ...actor, email: address };
+    }
     next();
   });
   const requireGlobalRoles=(...roles:GlobalRole[])=>(req:express.Request,res:express.Response,next:express.NextFunction)=>{const identity=getPortalIdentity(req);if(!identity)return res.status(401).json({error:'Autenticação institucional obrigatória.'});const userRoles=getUserRolesForEmail(identity.email).globalRoles;if(!roles.some(role=>userRoles.includes(role)))return res.status(403).json({error:'Seu perfil não tem permissão para esta operação.'});next();};
@@ -3131,7 +3231,7 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
       if(!identity)return res.status(401).json({error:'Autenticação institucional obrigatória.'});
       processId=String(req.body?.processId||'').trim();
       const process=processesStore.find(item=>item.id===processId);
-      if(!process||!signatureJobsStore.some(job=>job.processId===process.id&&job.provider==='GOV_BR'&&signatureJobMatchesCurrentRevision(process,job)&&job.status==='READY_FOR_REVIEW'&&!job.govbrReview?.approvedAt&&canAccessSignatureDocument(identity.email,process,job.documentType)&&canReturnGovbrDocument(identity.email,process,job.documentType as 'ATA'|'TERMO'|'DECLARACAO',currentSettings,getUserRolesForEmail(identity.email).globalRoles)))return res.status(409).json({error:'Prepare o documento Gov.br atual antes de enviar o PDF.',code:'GOVBR_JOB_REQUIRED'});
+      if(!process||!signatureJobsStore.some(job=>job.processId===process.id&&job.provider==='GOV_BR'&&signatureJobMatchesCurrentRevision(process,job)&&job.status==='READY_FOR_REVIEW'&&!job.govbrReview?.approvedAt&&canAccessSignatureDocument(identity.email,process,job.documentType)&&canReturnGovbrDocument(processAccountAddress(identity.email,process.id) || identity.email,process,job.documentType as 'ATA'|'TERMO'|'DECLARACAO',currentSettings,getUserRolesForEmail(identity.email).globalRoles)))return res.status(409).json({error:'Prepare o documento Gov.br atual antes de enviar o PDF.',code:'GOVBR_JOB_REQUIRED'});
       requesterBinding=sessionUploadBinding(identity);
     }else if(purpose==='PROCESS_FULL_WORK'||purpose==='PROCESS_EXPANDED_ABSTRACT'){
       if(!identity)return res.status(401).json({error:'Autenticação institucional obrigatória.'});
@@ -3525,6 +3625,7 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
     try {
       const challengeId=await requestAuditedPortalOtp({email,ip:req.ip,portalName:resolveInstallationProfile(currentSettings).portalName,browserChallengeId:readOtpChallengeCookie(req)});
       setOtpChallengeCookie(res,challengeId);
+      scheduleAccessCodeAudit(email);
       await enforceMinimumResponseTime(startedAt);
       return res.json({sent:true,expiresInMinutes:10,message:'Código solicitado com sucesso. Confira sua caixa de entrada.'});
     }catch(error){
@@ -3598,9 +3699,11 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
     const email=getPortalIdentity(req)!.email;registrationDraftsStore=pruneDrafts(registrationDraftsStore);
     res.setHeader('Cache-Control','private, no-store');res.json(registrationDraftsStore[email]||null);
   });
-  app.put('/api/registration/draft',requireAuthenticated,requireRegistrationApplicant,async(req,res)=>{
+  app.put('/api/registration/draft',requireAuthenticated,requireRegistrationApplicant,rateLimit({
+    windowMs:60_000,limit:120,keyGenerator:req=>getPortalIdentity(req)!.email,standardHeaders:'draft-8',legacyHeaders:false,
+  }),async(req,res)=>{
     const email=getPortalIdentity(req)!.email;
-    if(processesStore.some(p=>[p.aluno1.email,p.aluno2?.email].includes(email)))return res.status(409).json({error:'Você já tem um TCC. Continue pelo processo existente.'});
+    if(authoredProcess(email))return res.status(409).json({error:'Você já tem um TCC. Continue pelo processo existente.'});
     let finishDraftCommit:(()=>void)|undefined;
     try{
       const draft=saveRegistrationDraft(registrationDraftsStore[email],req.body,email,currentSettings.integrationStudio);
@@ -3653,6 +3756,10 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
     const email=addresses[field];
     if(!email || email!==req.body?.email || !isEmailHeaderAddress(email)){
       return res.status(400).json({error:'Confira o endereço informado antes de solicitar a confirmação.'});
+    }
+    if('answers' in record){
+      const rule=registrationInstitutionalEmailRule(field,resolveInstallationProfile(currentSettings));
+      if(rule&&!rule.accepts(email))return res.status(400).json({error:rule.hint,code:rule.code,fieldKey:field});
     }
     if(Object.values(addresses).filter(address=>email===address).length>1){
       return res.status(409).json({error:'Confira os e-mails repetidos antes de solicitar a confirmação.'});
@@ -3731,10 +3838,12 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
   app.get('/api/forms/registration-schema',requireAuthenticated,requireRegistrationApplicant,(req,res)=>{
     res.setHeader('Cache-Control','private, no-store');res.json(registrationSchemaFor(getPortalIdentity(req)!.email));
   });
-  app.get('/api/registration/bootstrap',requireAuthenticated,requireRegistrationApplicant,(req,res)=>{
+  app.get('/api/registration/bootstrap',requireAuthenticated,requireRegistrationApplicant,rateLimit({
+    windowMs:60_000,limit:120,keyGenerator:req=>getPortalIdentity(req)!.email,standardHeaders:'draft-8',legacyHeaders:false,
+  }),(req,res)=>{
     const email=normalizeEmail(getPortalIdentity(req)!.email);
     const drafts=pruneDrafts(registrationDraftsStore);
-    const hasExistingProcess=!hasFullAdministration(email)&&processesStore.some(process=>[process.aluno1.email,process.aluno2?.email].some(author=>normalizeEmail(author||'')===email));
+    const hasExistingProcess=!hasFullAdministration(email)&&Boolean(authoredProcess(email));
     res.setHeader('Cache-Control','private, no-store');
     res.json({schema:registrationSchemaFor(email),draft:drafts[email]||null,hasExistingProcess});
   });
@@ -3932,6 +4041,7 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
   app.patch('/api/notification-preferences',requireAuthenticated,(req,res)=>{const identity=getPortalIdentity(req)!;const previous=notificationPreferencesStore[identity.email]||{} as NotificationPreferences;const next:NotificationPreferences={email:req.body?.email!==false,inPortal:req.body?.inPortal!==false,dailyDigest:Boolean(req.body?.dailyDigest),workflowEvents:req.body?.workflowEvents!==false,signatureEvents:req.body?.signatureEvents!==false,failureEvents:req.body?.failureEvents!==false,updatedAt:new Date().toISOString()};notificationPreferencesStore[identity.email]={...previous,...next};persistPortalState();res.json(notificationPreferencesStore[identity.email]);});
   function collectNotifications(email:string, requestedId?:string): Omit<PortalNotificationDetail,'read'>[] {
     const admin=hasFullAdministration(email);
+    const addresses = linkedIdentityAddresses(email);
     const processes=new Map(processesStore.map(item=>[item.id,item]));
     const processAccess=new Map<string,boolean>();
     const hasProcessAccess=(processId:string)=>{
@@ -3942,7 +4052,7 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
     const matches=(id:string)=>!requestedId||requestedId===id;
     const emailAlerts=emailDeliveriesStore.filter(item=>matches(`email-${item.id}`)&&item.status!=='ACCEPTED_BY_GMAIL'&&(admin||(
       item.processId&&
-      [item.requestedBy,item.recipient,...(item.additionalRecipients||[]),...(item.workflowCc||[])].some(address=>address&&normalizeEmail(address)===email)&&
+      [item.requestedBy,item.recipient,...(item.additionalRecipients||[]),...(item.workflowCc||[])].some(address=>address&&addresses.has(normalizeEmail(address)))&&
       hasProcessAccess(item.processId)
     )));
     for(const item of emailAlerts.slice(-50))notifications.push({
@@ -4111,6 +4221,13 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
         if (!globalRoles.includes('MASTER_ADMIN')) return res.status(403).json({ error: 'Somente o Master pode alterar o destino da auditoria de e-mails.' });
         if(typeof emailConfig.auditCopyEmail!=='string'||/[\u0000-\u001f\u007f]/.test(emailConfig.auditCopyEmail)||!isEmailHeaderAddress(normalizeEmail(emailConfig.auditCopyEmail)))return res.status(400).json({error:'Informe um único e-mail válido para a cópia de auditoria.'});
         emailConfig.auditCopyEmail=normalizeEmail(emailConfig.auditCopyEmail);
+      }
+      if (Object.prototype.hasOwnProperty.call(emailConfig, 'auditEmailTypes')) {
+        if (!globalRoles.includes('MASTER_ADMIN')) return res.status(403).json({error:'Somente o Master pode alterar os tipos de aviso de auditoria.'});
+        if(!Array.isArray(emailConfig.auditEmailTypes)||emailConfig.auditEmailTypes.length>20||!emailConfig.auditEmailTypes.every(isEmailAuditType)){
+          return res.status(400).json({error:'Selecione tipos válidos de aviso de auditoria.'});
+        }
+        emailConfig.auditEmailTypes=Array.from(new Set(emailConfig.auditEmailTypes));
       }
       if(Object.prototype.hasOwnProperty.call(emailConfig,'roomReservationDepartmentEnabled')&&typeof emailConfig.roomReservationDepartmentEnabled!=='boolean'){
         return res.status(400).json({error:'Informe se o contato responsável pelas reservas está ativado ou desativado.'});
@@ -4408,6 +4525,216 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
       res.setHeader('Cache-Control','private, no-store');res.json(result);
     }catch(error){res.status(409).json({code:'GOOGLE_TEMPLATE_UNAVAILABLE',error:error instanceof Error?error.message:'Não foi possível abrir o modelo no Google Planilhas.'});}
   });
+  const linkedEmailProfile = (email: string) => ({
+    email,
+    emails: [...linkedIdentityAddresses(email)],
+  });
+  const emailLinkEntry = (email: string) => authorizedStudentsStore.find(entry => normalizeEmail(entry.email) === email);
+  const activeEmailLinkEntry = (entry: AuthorizedStudent | undefined): entry is AuthorizedStudent =>
+    Boolean(entry?.active && !entry.manualRevocation && canLinkAddress(normalizeEmail(entry.email)));
+
+  const hasIndependentEmailAccess = (entry: AuthorizedStudent) => !entry.linkedLoginOnly
+    || legacyAcademicRecordsStore.some(record => directLegacyEvaluationRole(record,entry.email));
+  const canManageOwnEmailLinks = (email: string) => {
+    const entry = emailLinkEntry(email);
+    return canLinkAddress(email) && (!entry || activeEmailLinkEntry(entry)) && canRequestPortalAccess(email);
+  };
+
+  function emailLinkConflict(entries: AuthorizedStudent[], extra: string[] = []): string | undefined {
+    const emails = new Set([...entries.map(entry => normalizeEmail(entry.email)), ...extra]);
+    const seen = new Map<string, Set<string>>();
+    for (const member of membershipsStore) {
+      const address = normalizeEmail(member.email);
+      if (!member.active || !emails.has(address)) continue;
+      const addresses = seen.get(member.processId) ?? new Set<string>();
+      addresses.add(address);
+      seen.set(member.processId, addresses);
+    }
+    const processWithDifferentParticipants = processesStore.some(process =>
+      new Set([...(seen.get(process.id) ?? []), ...participantEmails(process).filter(email => emails.has(email))]).size > 1
+    );
+    const legacyWithDifferentParticipants = legacyAcademicRecordsStore.some(record => {
+      const people = verifiedLegacyParticipants(record,hasFullAdministration);
+      return people && [...people.authors, people.advisor].filter(person => emails.has(normalizeEmail(person.email))).length > 1;
+    });
+    if (processWithDifferentParticipants || legacyWithDifferentParticipants) {
+      return 'Esses endereços estão cadastrados como participantes distintos de um mesmo TCC. Confira o cadastro antes de vincular.';
+    }
+  }
+
+  async function commitEmailLinks(next: AuthorizedStudent[], actor: string, action: string, changed: AuthorizedStudent[]) {
+    const previous = authorizedStudentsStore;
+    const audit: AuditLog = {
+      id: `email-link-${randomUUID()}`, actorEmail: actor, actorRoles: getGlobalRolesForEmail(actor,currentSettings),
+      action, entityType: 'authorized_access', entityId: changed[0].id,
+      after: { entries: changed.map(entry => entry.id) }, timestamp: new Date().toISOString(),
+    };
+    authorizedStudentsStore = next;
+    auditLogsStore.push(audit);
+    try {
+      await persistPortalStateDurably();
+    } catch (error) {
+      if (authorizedStudentsStore === next) authorizedStudentsStore = previous;
+      const index = auditLogsStore.indexOf(audit);
+      if (index !== -1) auditLogsStore.splice(index, 1);
+      throw error;
+    }
+  }
+
+  const linkGroupEntries = (entry: AuthorizedStudent) => entry.linkedEmailGroup
+    ? authorizedStudentsStore.filter(candidate => candidate.linkedEmailGroup === entry.linkedEmailGroup)
+    : [entry];
+
+  const linkUpdatedEntries = (entries: AuthorizedStudent[], group: string) => {
+    const updates = new Map(entries.map(entry => [entry.id, { ...entry, linkedEmailGroup: group, updatedAt: new Date().toISOString() }]));
+    const next = authorizedStudentsStore.map(entry => {
+      const update = updates.get(entry.id);
+      updates.delete(entry.id);
+      return update ?? entry;
+    });
+    return [...next, ...updates.values()];
+  };
+
+  const requireEmailLinkAccount: express.RequestHandler = (req, res, next) => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    const actor = getPortalIdentity(req)!;
+    if (!actor.sessionId || actor.isDemo || !canManageOwnEmailLinks(actor.email)) {
+      return res.status(403).json({ error: 'Entre com um e-mail ativo de participante do Portal para vincular endereços.' });
+    }
+    next();
+  };
+
+  function validateUserEmailLink(actor: string, target: string): string | undefined {
+    if (!isEmailHeaderAddress(target) || !isValidPortalEmail(target)) return 'Informe um e-mail válido.';
+    if (!canManageOwnEmailLinks(actor)) return 'Seu acesso ao Portal precisa estar ativo.';
+    if (linkedIdentityAddresses(actor).has(target)) return 'Este e-mail já está vinculado à sua conta.';
+    const candidate = emailLinkEntry(target);
+    if (!canLinkAddress(target) || (candidate && (!activeEmailLinkEntry(candidate) || candidate.linkedEmailGroup))
+      || processesStore.some(process => removedAccessProcessKeys.has(accessProcessKey(target, process.id)))) {
+      return 'Este e-mail não está disponível para vinculação direta. Solicite a conferência do Master.';
+    }
+    const source = emailLinkEntry(actor);
+    return emailLinkConflict(source ? linkGroupEntries(source) : [], [actor, target]);
+  }
+
+  app.get('/api/me/linked-emails', requireAuthenticated, (req, res) => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    const { email, sessionId, isDemo } = getPortalIdentity(req)!;
+    res.json({ ...linkedEmailProfile(email), canLink: Boolean(sessionId && !isDemo && canManageOwnEmailLinks(email)) });
+  });
+
+  app.post('/api/me/linked-emails/request-code', requireAuthenticated, requireEmailLinkAccount, rateLimit({
+    windowMs:60_000,limit:10,keyGenerator:req=>getPortalIdentity(req)!.email,standardHeaders:'draft-8',legacyHeaders:false,
+    message:{error:'Limite de solicitações atingido. Aguarde alguns minutos.'},
+  }), async (req, res) => {
+    const actor = getPortalIdentity(req)!;
+    const target = typeof req.body?.email === 'string' ? normalizeEmail(req.body.email) : '';
+    const error = validateUserEmailLink(actor.email, target);
+    if (error) return res.status(409).json({ error });
+    if (!allowOtpRequestFromIp(req.ip || '')) return res.status(429).json({ error: 'Limite de solicitações atingido. Aguarde alguns minutos.' });
+    try {
+      const challengeId = await requestPortalOtp({
+        email: target, ip: req.ip, portalName: resolveInstallationProfile(currentSettings).portalName,
+        linkSession: JSON.stringify([actor.email, actor.sessionId]),
+      });
+      res.json({ challengeId, expiresInMinutes: 10 });
+    } catch (reason) {
+      if (reason instanceof OtpResendCooldownError) {
+        res.setHeader('Retry-After', String(reason.retryAfterSeconds));
+        return res.status(429).json({ error: `Aguarde ${reason.retryAfterSeconds} segundos para solicitar outro código.` });
+      }
+      res.status(503).json({ error: 'O Portal não conseguiu enviar o código. Confira o endereço ou tente mais tarde.' });
+    }
+  });
+
+  app.post('/api/me/linked-emails/confirm', requireAuthenticated, requireEmailLinkAccount, rateLimit({
+    windowMs:60_000,limit:20,keyGenerator:req=>getPortalIdentity(req)!.email,standardHeaders:'draft-8',legacyHeaders:false,
+    message:{error:'Limite de tentativas atingido. Aguarde um minuto para confirmar o vínculo.'},
+  }), async (req, res) => {
+    const actor = getPortalIdentity(req)!;
+    const target = typeof req.body?.email === 'string' ? normalizeEmail(req.body.email) : '';
+    const code = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
+    const challengeId = typeof req.body?.challengeId === 'string' ? req.body.challengeId : '';
+    const error = validateUserEmailLink(actor.email, target);
+    if (error) return res.status(409).json({ error });
+    try {
+      await verifyPortalOtp({ email: target, code, challengeId, linkSession: JSON.stringify([actor.email, actor.sessionId]) });
+    } catch {
+      return res.status(401).json({ error: 'Código inválido ou expirado. Use o código recebido para este vínculo.', code: 'EMAIL_LINK_CODE_INVALID' });
+    }
+    // The OTP operation can cross a request boundary. Recheck the live access grants before joining.
+    const changed = validateUserEmailLink(actor.email, target);
+    if (changed || revokedSessionIdsStore.has(actor.sessionId) || actor.issuedAt < Number(currentSettings.sessionValidAfter || 0)) {
+      return res.status(409).json({ error: changed || 'Sua sessão expirou. Entre novamente para vincular o e-mail.' });
+    }
+    const now = new Date().toISOString();
+    const aliasEntry = (email: string, nome: string): AuthorizedStudent => ({
+      id: `access-link-${randomUUID()}`, nome, email, origin: 'MASTER_LIST', active: true,
+      linkedLoginOnly: true, processIds: [], roles: [], createdAt: now, createdBy: actor.email, updatedAt: now,
+    });
+    const legacyName = () => legacyAcademicRecordsStore
+      .flatMap(record => {
+        const participants = verifiedLegacyParticipants(record,hasFullAdministration);
+        return participants ? [...participants.authors, participants.advisor] : [];
+      }).find(person => normalizeEmail(person.email) === actor.email)?.nome ?? actor.email;
+    const account = emailLinkEntry(actor.email) ?? aliasEntry(actor.email, legacyName());
+    const candidate = emailLinkEntry(target) ?? aliasEntry(target, account.nome);
+    const entries = [...linkGroupEntries(account), candidate];
+    try {
+      await commitEmailLinks(linkUpdatedEntries(entries, account.linkedEmailGroup ?? randomUUID()), actor.email, 'VINCULACAO_EMAIL_CONFIRMADA', [account, candidate]);
+      res.json(linkedEmailProfile(actor.email));
+    } catch {
+      res.status(503).json({ error: 'O vínculo não foi confirmado. Reabra a tela para conferir antes de pedir outro código.' });
+    }
+  });
+
+  app.post('/api/admin/access-list/link-emails', requireAuthenticated, requireAdministrator, async (req, res) => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    const ids: unknown = req.body?.entryIds;
+    if (!Array.isArray(ids) || ids.length < 2 || ids.some(id => typeof id !== 'string') || new Set(ids).size !== ids.length) {
+      return res.status(400).json({ error: 'Selecione ao menos dois endereços para vincular.' });
+    }
+    const entries = authorizedStudentsStore.filter(entry => ids.includes(entry.id));
+    if (entries.length !== ids.length || !entries.every(activeEmailLinkEntry) || entries.filter(hasIndependentEmailAccess).length < 2) {
+      return res.status(409).json({ error: 'Selecione contas ativas de participantes. Reabra a lista se o acesso mudou.' });
+    }
+    if (entries.some(entry => linkGroupEntries(entry).some(member => !ids.includes(member.id)))) {
+      return res.status(409).json({ error: 'Os vínculos mudaram. Reabra a lista e confira todos os endereços selecionados.' });
+    }
+    const error = emailLinkConflict(entries);
+    if (error) return res.status(409).json({ error });
+    try {
+      await commitEmailLinks(linkUpdatedEntries(entries, entries.find(entry => entry.linkedEmailGroup)?.linkedEmailGroup ?? randomUUID()),
+        getPortalIdentity(req)!.email, 'VINCULACAO_EMAIL_MASTER', entries);
+      res.json({ linked: true });
+    } catch {
+      res.status(503).json({ error: 'O Portal não confirmou o vínculo. Recarregue a lista.' });
+    }
+  });
+
+  app.post('/api/admin/access-list/:id/unlink-email', requireAuthenticated, requireAdministrator, async (req, res) => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    const entry = authorizedStudentsStore.find(item => item.id === req.params.id);
+    if (!entry?.linkedEmailGroup) return res.status(404).json({ error: 'Vínculo não encontrado.' });
+    const group = linkGroupEntries(entry);
+    const remaining = group.filter(item => item.id !== entry.id);
+    const keepGroup = remaining.length > 1 && remaining.some(hasIndependentEmailAccess);
+    const separated = group.filter(item => item.id === entry.id || !keepGroup);
+    const separatedIds = new Set(separated.map(item => item.id));
+    const now = new Date().toISOString();
+    const next = authorizedStudentsStore.flatMap(item => {
+      if (!separatedIds.has(item.id)) return [item];
+      if (item.linkedLoginOnly) return [];
+      return [{ ...item, linkedEmailGroup: undefined, updatedAt: now }];
+    });
+    try {
+      await commitEmailLinks(next, getPortalIdentity(req)!.email, 'DESVINCULACAO_EMAIL_MASTER', separated);
+      res.json({ unlinked: true });
+    } catch {
+      res.status(503).json({ error: 'O Portal não confirmou a remoção do vínculo. Recarregue a lista.' });
+    }
+  });
+
   app.get(['/api/admin/access-list','/api/admin/students'],requireAuthenticated,requireAdministrator,(_req,res)=>res.json(authorizedStudentsStore));
   app.post(['/api/admin/access-list','/api/admin/students'],requireAuthenticated,requireAdministrator,(req,res)=>{
     const identity=getPortalIdentity(req)!;
@@ -4440,6 +4767,7 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
     if(req.body?.email!==undefined&&!isValidPortalEmail(email))return res.status(400).json({error:'Informe um e-mail válido.'});
     const emailChanged=req.body?.email!==undefined&&email!==normalizeEmail(before.email);
     if(emailChanged){
+      if(before.linkedEmailGroup) return res.status(409).json({ error:'Desvincule o endereço antes de alterá-lo.', code:'ACCESS_EMAIL_LINKED' });
       if(authorizedStudentsStore.some(entry=>entry.id!==before.id&&normalizeEmail(entry.email)===email)){
         return res.status(409).json({error:'Esse e-mail já está na lista de acesso.',code:'ACCESS_EMAIL_EXISTS'});
       }
@@ -4523,7 +4851,7 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
     const invalid=accessImportIssues(normalized);
     if(invalid.length)return res.status(400).json({error:'Confira as linhas indicadas antes de importar.',code:'ACCESS_IMPORT_INVALID',issues:Object.fromEntries(invalid.map(issue=>[String(issue.row),issue.reason])),invalidRows:invalid});
     const batchHash=createHash('sha256').update(JSON.stringify(normalized.map(({nome,email})=>({nome,email})))).digest('hex');const already=auditLogsStore.find(log=>log.action==='IMPORTACAO_ALUNOS'&&(log.after as any)?.batchHash===batchHash);if(already&&normalized.every(record=>authorizedStudentsStore.some(entry=>normalizeEmail(entry.email)===record.email&&entry.nome===record.nome)))return res.json({batchHash,created:0,updated:0,reused:true});
-    let created=0,updated=0,preservedRevocations=0;for(const record of normalized){const before=authorizedStudentsStore.find(entry=>normalizeEmail(entry.email)===record.email);if(before){before.nome=record.nome;before.updatedAt=new Date().toISOString();before.memberType=before.memberType||'INTERNAL';updated++;if(before.manualRevocation){before.active=false;preservedRevocations++;}}else{const createdEntry=upsertAuthorizedAccess({nome:record.nome,email:record.email,role:'STUDENT',origin:'MASTER_LIST',actor:identity.email});createdEntry.memberType='INTERNAL';created++;}}
+    let created=0,updated=0,preservedRevocations=0;for(const record of normalized){const before=authorizedStudentsStore.find(entry=>normalizeEmail(entry.email)===record.email);if(before){before.nome=record.nome;before.linkedLoginOnly=undefined;before.updatedAt=new Date().toISOString();before.memberType=before.memberType||'INTERNAL';updated++;if(before.manualRevocation){before.active=false;preservedRevocations++;}}else{const createdEntry=upsertAuthorizedAccess({nome:record.nome,email:record.email,role:'STUDENT',origin:'MASTER_LIST',actor:identity.email});createdEntry.memberType='INTERNAL';created++;}}
     const now=new Date().toISOString();auditLogsStore.push({id:`log-${Date.now()}`,actorEmail:identity.email,actorRoles:getUserRolesForEmail(identity.email).globalRoles,action:'IMPORTACAO_ALUNOS',entityType:'authorized_student_batch',entityId:batchHash.slice(0,20),after:{batchHash,rows:normalized.length,created,updated,preservedRevocations},timestamp:now});await persistPortalStateDurably();res.status(201).json({batchHash,created,updated,preservedRevocations,reused:false});
   });
 
@@ -4854,10 +5182,7 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
     const requestedStudentEmails = [req.body?.aluno1?.email, req.body?.aluno2?.email]
       .map((value) => normalizeEmail(String(value || '')))
       .filter(Boolean);
-    const duplicateStudentEmail = requestedStudentEmails.find((studentEmail) => processesStore.some((process) =>
-      normalizeEmail(process.aluno1?.email || '') === studentEmail
-      || normalizeEmail(process.aluno2?.email || '') === studentEmail
-    ));
+    const duplicateStudentEmail = requestedStudentEmails.find(studentEmail => authoredProcess(studentEmail));
     if (duplicateStudentEmail) {
       return res.status(409).json({
         error: 'Cada aluno pode participar como autor de apenas um TCC. Já existe um TCC cadastrado para um dos alunos informados.',
@@ -4886,9 +5211,15 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
     }
     const studentEmails=[aluno1Email,aluno2?.email?normalizeEmail(aluno2.email):''].filter(Boolean);
     const installationProfile=resolveInstallationProfile(currentSettings);
-    const invalidStudentIndex=studentEmails.findIndex(email=>!studentRegistrationEmailAllowed(email));
-    if(invalidStudentIndex>=0)return res.status(400).json({error:`E-mail do ${invalidStudentIndex===0?'primeiro':'segundo'} aluno: informe um e-mail válido. Confira esse campo antes de enviar.`,code:'STUDENT_EMAIL_NOT_ALLOWED',fieldKey:invalidStudentIndex===0?'ALUNO_1_EMAIL':'ALUNO_2_EMAIL'});
-    const existingTcc=processesStore.find(process=>studentEmails.some(email=>[process.aluno1.email,process.aluno2?.email].filter(Boolean).map(normalizeEmail).includes(email)));
+    const answers=req.body.registrationAnswers;
+    for(const fieldKey of REGISTRATION_CONTACT_FIELDS){
+      const email=answers[fieldKey];
+      const rule=registrationInstitutionalEmailRule(fieldKey,installationProfile);
+      if(typeof email==='string'&&email&&rule&&!rule.accepts(email)){
+        return res.status(400).json({error:rule.hint,code:rule.code,fieldKey,issues:{[fieldKey]:rule.hint}});
+      }
+    }
+    const existingTcc=studentEmails.map(authoredProcess).find(Boolean);
     if (existingTcc) {
       return res.status(409).json({
         error: `Cada aluno pode autuar apenas um TCC. Já existe o processo ${existingTcc.protocolo}.`
@@ -4897,10 +5228,6 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
 
     if (!orientador || !orientador.nome || !orientador.email) {
       return res.status(400).json({ error: 'Dados do Orientador são obrigatórios.' });
-    }
-    const advisorEmailRule = advisorRegistrationEmailRule(installationProfile);
-    if (!advisorEmailRule.accepts(orientador.email)) {
-      return res.status(400).json({error:advisorEmailRule.hint,code:'ADVISOR_EMAIL_NOT_ALLOWED',fieldKey:'ORIENTADOR_EMAIL'});
     }
     if (!titulo) {
       return res.status(400).json({ error: 'Título do trabalho é obrigatório.' });
@@ -6540,6 +6867,48 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
     });
   });
 
+  app.get('/api/processes/:id/evaluation/unsigned-ata.pdf',requireAuthenticated,rateLimit({
+    windowMs:60_000,limit:60,keyGenerator:req=>getPortalIdentity(req)!.email,standardHeaders:'draft-8',legacyHeaders:false,
+  }),async(req,res)=>{
+    const identity=getPortalIdentity(req)!;
+    const process=findProcessByReference(req.params.id);
+    const canView=(item:ProcessData)=>canAccessProcess(identity.email,item.id)
+      && (hasFullAdministration(identity.email)||getActiveProcessRoles(identity.email,item.id).includes('ADVISOR'));
+    const unavailable=()=>res.status(404).json({error:'A ata sem assinatura não está disponível para consulta.'});
+    res.setHeader('Cache-Control','private, no-store');
+    if(!process||!canView(process)||evaluationReopenLocks.has(process.id))return unavailable();
+
+    const source=unsignedAtaPreviewSource(process,signatureJobsStore);
+    if(!source)return unavailable();
+    const revision=signatureDocumentRevision(process,'ATA');
+
+    try {
+      let pdf:Buffer;
+      if(source.kind==='reviewed-copy'){
+        pdf=await exportReviewedAta(await getGoogleWorkspaceAccessToken(),source.fileId,process.id);
+      }else if(source.fileId.startsWith('local_govbr_')){
+        pdf=await readGovbrPdf(source.job,source.fileId,source.sha256);
+      }else{
+        const stored=await downloadDrivePdf(await getGoogleWorkspaceAccessToken(),source.fileId,{
+          processId:process.id,artifactType:'ATA',signatureJobId:source.job.id,expectedSha256:source.sha256,
+        });
+        pdf=stored.pdf;
+      }
+
+      const current=processesStore.find(item=>item.id===process.id);
+      if(!current||!canView(current)||evaluationReopenLocks.has(process.id)||signatureDocumentRevision(current,'ATA')!==revision)return unavailable();
+      const currentSource=unsignedAtaPreviewSource(current,signatureJobsStore);
+      if(!currentSource||currentSource.kind!==source.kind||currentSource.fileId!==source.fileId)return unavailable();
+
+      await deliverPortalDownload({
+        res,processId:process.id,bytes:pdf,fileName:'ata-sem-assinatura.pdf',mimeType:'application/pdf',
+        requesterBinding:sessionUploadBinding(identity),cacheControl:'private, no-store',disposition:'inline',
+      });
+    }catch{
+      if(!res.headersSent&&!res.destroyed)res.status(502).json({error:'Não foi possível abrir a ata sem assinatura. Tente novamente.'});
+    }
+  });
+
   // GET /api/processes/:id/documents
   app.get('/api/processes/:id/documents', requireAuthenticated, (req, res) => {
     const proc = processesStore.find((p) => p.id === req.params.id);
@@ -6864,7 +7233,7 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
       const previousCopy=emailDeliveriesStore.find(item=>item.communicationCopy?.sourceDeliveryId===record.id&&item.communicationCopy.operationId!==req.body.operationId&&Date.parse(item.communicationCopy.confirmedAt)>Date.now()-60_000);
       if(previousCopy){res.setHeader('Retry-After','60');return res.status(429).json({code:'EMAIL_COPY_RATE_LIMIT',error:'Aguarde um minuto antes de autorizar outra cópia desta mensagem.'});}
       try{
-        const copied=await sendConsciousCommunicationCopy({record,actorEmail:identity.email,body:req.body,currentBlocker,ports:{send:sendGmailMessage,journal:emailDeliveryJournal,auditCopyEmail:emailAuditMailbox(currentSettings)}});
+        const copied=await sendConsciousCommunicationCopy({record,actorEmail:identity.email,body:req.body,currentBlocker,ports:{send:sendGmailMessage,journal:emailDeliveryJournal,auditCopyEmail:await configuredAuditRecipient(emailAuditTypeForTemplate(record.templateId))}});
         const logId=`email-communication-copy:${copied.id}`;
         if(!auditLogsStore.some(log=>log.id===logId)){auditLogsStore.push({id:logId,processId:record.processId,actorEmail:identity.email,actorRoles:['MASTER_ADMIN'],action:'COPIA_COMUNICACAO_EMAIL_SOLICITADA',entityType:'email_delivery',entityId:copied.id,after:{sourceDeliveryId:record.id,copyDeliveryId:copied.id,reason:copied.communicationCopy?.reason,status:copied.status},timestamp:new Date().toISOString()});await persistPortalStateDurably();}
         return res.json({...emailDeliveryAuditSummary(copied),sourceDeliveryId:record.id});
@@ -7750,7 +8119,7 @@ ${auditChanges(log)}`).join('\n\n');
         ...currentSettings,
         ...redactSensitiveValues(snapshotToRestore),
         ...protectedGovernance,
-        emailConfig: { ...(snapshotToRestore.emailConfig || currentSettings.emailConfig || {}), auditEmailsEnabled: isEmailAuditEnabled(currentSettings), auditCopyEmail:currentSettings.emailConfig?.auditCopyEmail, roomReservationDepartmentEnabled:reservationDepartmentEnabled(currentSettings.emailConfig), ...(currentSettings.emailConfig?.roomReservationEmailCentralized===true?{roomReservationDepartmentEmail:currentSettings.emailConfig.roomReservationDepartmentEmail,roomReservationEmailCentralized:true}:{}) },
+        emailConfig: { ...(snapshotToRestore.emailConfig || currentSettings.emailConfig || {}), auditEmailsEnabled: isEmailAuditEnabled(currentSettings), auditCopyEmail:currentSettings.emailConfig?.auditCopyEmail, auditEmailTypes:currentSettings.emailConfig?.auditEmailTypes, roomReservationDepartmentEnabled:reservationDepartmentEnabled(currentSettings.emailConfig), ...(currentSettings.emailConfig?.roomReservationEmailCentralized===true?{roomReservationDepartmentEmail:currentSettings.emailConfig.roomReservationDepartmentEmail,roomReservationEmailCentralized:true}:{}) },
         updatedAt: new Date().toISOString()
       };
 
@@ -7816,7 +8185,7 @@ ${auditChanges(log)}`).join('\n\n');
         if(new Set(safeLegacyAcademicRecords.map(record=>record.id)).size!==safeLegacyAcademicRecords.length||new Set(safeLegacyAcademicRecords.map(record=>record.sourceFingerprint)).size!==safeLegacyAcademicRecords.length)throw new Error('Trabalhos históricos duplicados no backup.');
       }catch(error){return res.status(400).json({error:error instanceof Error?error.message:'Acervo histórico inválido no backup.'});}
     }
-    const safeSettings={...redactSensitiveValues(settings),emailConfig:{...(settings.emailConfig||currentSettings.emailConfig||{}),auditEmailsEnabled:isEmailAuditEnabled(currentSettings),auditCopyEmail:currentSettings.emailConfig?.auditCopyEmail,roomReservationDepartmentEnabled:reservationDepartmentEnabled(currentSettings.emailConfig),...(currentSettings.emailConfig?.roomReservationEmailCentralized===true?{roomReservationDepartmentEmail:currentSettings.emailConfig.roomReservationDepartmentEmail,roomReservationEmailCentralized:true}:{})},masterEmail:currentSettings.masterEmail,ownerEmail:currentSettings.ownerEmail,commissionPresidentEmail:currentSettings.commissionPresidentEmail,masterRecoveryEmails:currentSettings.masterRecoveryEmails,sessionValidAfter:currentSettings.sessionValidAfter,driveRootFolderId:currentSettings.driveRootFolderId,calendarId:currentSettings.calendarId,documentModels:currentSettings.documentModels};
+    const safeSettings={...redactSensitiveValues(settings),emailConfig:{...(settings.emailConfig||currentSettings.emailConfig||{}),auditEmailsEnabled:isEmailAuditEnabled(currentSettings),auditCopyEmail:currentSettings.emailConfig?.auditCopyEmail,auditEmailTypes:currentSettings.emailConfig?.auditEmailTypes,roomReservationDepartmentEnabled:reservationDepartmentEnabled(currentSettings.emailConfig),...(currentSettings.emailConfig?.roomReservationEmailCentralized===true?{roomReservationDepartmentEmail:currentSettings.emailConfig.roomReservationDepartmentEmail,roomReservationEmailCentralized:true}:{})},masterEmail:currentSettings.masterEmail,ownerEmail:currentSettings.ownerEmail,commissionPresidentEmail:currentSettings.commissionPresidentEmail,masterRecoveryEmails:currentSettings.masterRecoveryEmails,sessionValidAfter:currentSettings.sessionValidAfter,driveRootFolderId:currentSettings.driveRootFolderId,calendarId:currentSettings.calendarId,documentModels:currentSettings.documentModels};
     const safeProcesses=processes.map((process:any)=>preserveCurrentDriveBindings(process,processesStore.find(current=>current.id===String(process.id))));
     let operationalMetadata:{signatureJobs:typeof signatureJobsStore;formArchiveJobs:typeof formArchiveJobsStore;emailDeliveries:typeof emailDeliveriesStore;workflowRuns:typeof workflowRunsStore;astenWebhookEvents:typeof astenWebhookEventsStore};
     try{
@@ -7853,7 +8222,15 @@ ${auditChanges(log)}`).join('\n\n');
     processesStore=JSON.parse(JSON.stringify(safeProcesses));
     processProtocolCountersStore=restoredProtocolCounters;
     legacyAcademicRecordsStore=structuredClone(restorePayload.legacyAcademicRecords);
-    authorizedStudentsStore=restorePayload.authorizedStudents.map(withoutParticipantIdentifiers);
+    const accessWithVerifiedLinks = new Map(authorizedStudentsStore.filter(entry => entry.linkedEmailGroup).map(entry => [normalizeEmail(entry.email), entry]));
+    const restoredAccess = restorePayload.authorizedStudents.map((raw: AuthorizedStudent) => {
+      const { linkedEmailGroup: _group, linkedLoginOnly: loginOnly, ...entry } = withoutParticipantIdentifiers(raw);
+      const current = accessWithVerifiedLinks.get(normalizeEmail(entry.email));
+      if (!current) return loginOnly ? undefined : entry;
+      accessWithVerifiedLinks.delete(normalizeEmail(entry.email));
+      return current;
+    }).filter((entry: AuthorizedStudent | undefined): entry is AuthorizedStudent => Boolean(entry));
+    authorizedStudentsStore=[...restoredAccess, ...accessWithVerifiedLinks.values()];
     tablePreferencesStore=structuredClone(restorePayload.tablePreferences);
     notificationPreferencesStore=JSON.parse(JSON.stringify(restorePayload.notificationPreferences));
     dataSubjectRequestsStore=JSON.parse(JSON.stringify(restorePayload.dataSubjectRequests));

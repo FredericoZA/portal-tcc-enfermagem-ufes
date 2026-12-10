@@ -7,6 +7,7 @@ import {dispatchTrackedEmail,initialEmailDelivery,dueEmailRetries} from './integ
 import {emailDeliveryAuditSummary,buildAuditFeed} from './auditFeed';
 import {operationalEmailRetryBlocker} from './workflow/emailRetryEligibility';
 import {normalizeEmail} from '../src/utils/formatters';
+import {emailAuditTypeForTemplate} from '../src/utils/emailAuditSettings';
 import type {EmailDeliveryRecord} from '../src/types/automation';
 const source=readFileSync('server.ts','utf8');
 function fn(name:string){const start=source.indexOf(`function ${name}(`);return source.slice(start,source.indexOf('\n}',start)+2);}
@@ -21,7 +22,7 @@ test('HTTP Master autoriza cópia sem refazer evento; cookie real, idempotência
  const p:any={id:'fixture',protocolo:'TCC - 00002',dataRevision:4,defesa:{localStatus:'CONFIRMADO'},aluno1:{email:'author@example.invalid'},orientador:{email:'advisor@example.invalid'},banca:[]};let changedAudience=false;
  const journal={findByIdempotencyKey:async(key:string)=>structuredClone(deliveries.find(record=>record.idempotencyKey===key)||null),save:async(record:EmailDeliveryRecord)=>{const copy=structuredClone(record),index=deliveries.findIndex(item=>item.id===record.id);if(index>=0)deliveries[index]=copy;else deliveries.push(copy);commits++;}};
  const context:any={app,Date,Error,JSON,normalizeEmail,getPortalIdentity,requireAuthenticated,currentSettings:{integrationStudio:{revision:7}},getUserRolesForEmail:(email:string)=>({globalRoles:email==='master@example.invalid'?['MASTER_ADMIN']:[]}),emailDeliveriesStore:deliveries,processesStore:[p],signatureJobsStore:[],auditLogsStore:audit,
-  selectedEmailAudience:()=>({to:changedAudience?['changed@example.invalid']:['author@example.invalid','advisor@example.invalid'],cc:[]}),operationalEmailRetryBlocker,isConsolidatedEmailNotice:()=>false,communicationCopyBlocker,sendConsciousCommunicationCopy,emailDeliveryAuditSummary,emailAuditMailbox:()=>undefined,emailDeliveryJournal:journal,persistPortalStateDurably:async()=>{commits++;},executeConfiguredWorkflowEvent:()=>assert.fail('A copy must never publish a workflow event'),
+  selectedEmailAudience:()=>({to:changedAudience?['changed@example.invalid']:['author@example.invalid','advisor@example.invalid'],cc:[]}),operationalEmailRetryBlocker,isConsolidatedEmailNotice:()=>false,communicationCopyBlocker,sendConsciousCommunicationCopy,emailDeliveryAuditSummary,emailAuditTypeForTemplate,configuredAuditRecipient:async()=>undefined,emailDeliveryJournal:journal,persistPortalStateDurably:async()=>{commits++;},executeConfiguredWorkflowEvent:()=>assert.fail('A copy must never publish a workflow event'),
   sendGmailMessage:async(input:any)=>{sendCount++;assert.equal(input.to,initial.recipient);assert.deepEqual(input.additionalRecipients,initial.additionalRecipients);assert.deepEqual(input.cc,[]);assert.equal(input.text,initial.renderedText);assert.equal(input.html,initial.renderedHtml);assert.deepEqual(input.attachments,[]);assert.ok(deliveries.some(item=>item.communicationCopy?.sourceDeliveryId===initial.id&&item.dispatchState==='SENDING'),'claim and reason durable before provider call');if(failSend)throw Error('synthetic provider timeout');return{id:'gmail-fixture',threadId:'thread-fixture'};},
  };
  try{

@@ -384,6 +384,16 @@ export async function getGoogleWorkspaceStatus() {
   };
 }
 
+function gmailSenderFromMetadata(metadata: Record<string, unknown>):string|undefined {
+  const email=String(metadata.email||'').trim().toLowerCase();
+  return isEmailHeaderAddress(email)?email:undefined;
+}
+
+export async function getGoogleWorkspaceSender():Promise<string|undefined> {
+  const stored=await loadIntegrationSecret('google_workspace').catch(()=>null);
+  return stored ? gmailSenderFromMetadata(stored.metadata) : undefined;
+}
+
 async function getGoogleWorkspaceCredentials(): Promise<{accessToken: string; sender?: string}> {
   const stored = await loadIntegrationSecret('google_workspace');
   if (!stored?.value) throw new GoogleWorkspaceAuthorizationError();
@@ -393,8 +403,7 @@ async function getGoogleWorkspaceCredentials(): Promise<{accessToken: string; se
     refresh_token: stored.value,
     grant_type: 'refresh_token'
   }));
-  const email = String(stored.metadata.email || '').trim().toLowerCase();
-  return {accessToken: tokens.access_token, sender: isEmailHeaderAddress(email) ? email : undefined};
+  return {accessToken: tokens.access_token, sender: gmailSenderFromMetadata(stored.metadata)};
 }
 
 export async function getGoogleWorkspaceAccessToken(): Promise<string> {

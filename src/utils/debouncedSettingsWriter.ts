@@ -10,6 +10,6 @@ export function createDebouncedSettingsWriter<Key extends string,Value>(persist:
  return {
   schedule(key:Key,value:Value){pending.set(key,value);const timer=timers.get(key);if(timer)clearTimeout(timer);timers.set(key,setTimeout(()=>{void flush(key).catch(()=>{});},delay));},
   flush,
-  flushAll(){return Promise.all([...pending.keys()].map(flush));},
+  flushAll(){const writes=[...pending.keys()].map(flush);return Promise.all([...writes,tail]);},
  };
 }

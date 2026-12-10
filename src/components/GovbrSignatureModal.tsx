@@ -13,10 +13,10 @@ type GovbrProcess = Pick<ProcessData, 'id' | 'protocolo' | 'titulo' | 'dataRevis
   avaliacao?: Pick<ProcessData['avaliacao'], 'documentRevision'>;
   orientador: {nome: string; email?: string};
 };
-interface Props {documentType?:'ATA'|'TERMO'|'DECLARACAO';canApprove?:boolean;downloadOnly?:boolean;process:GovbrProcess;initialJob?:SignatureJob;onChange:(job:SignatureJob)=>void;onClose:()=>void;}
-export const GovbrSignatureModal:React.FC<Props>=({process,initialJob,onChange,onClose,documentType='DECLARACAO',canApprove=true,downloadOnly=false})=>{
+interface Props {documentType?:'ATA'|'TERMO'|'DECLARACAO';canApprove?:boolean;downloadOnly?:boolean;participantEmail?:string;process:GovbrProcess;initialJob?:SignatureJob;onChange:(job:SignatureJob)=>void;onClose:()=>void;}
+export const GovbrSignatureModal:React.FC<Props>=({process,initialJob,onChange,onClose,documentType='DECLARACAO',canApprove=true,downloadOnly=false,participantEmail})=>{
   const {userEmail,isMasterAdmin,isCommissionPresident,accountView}=useAuth();
-  const isRegisteredAdvisor=Boolean(process.orientador.email&&userEmail.trim().toLowerCase()===process.orientador.email.trim().toLowerCase());
+  const isRegisteredAdvisor=Boolean(process.orientador.email&&(participantEmail ?? userEmail).trim().toLowerCase()===process.orientador.email.trim().toLowerCase());
   const canManageReturn=isMasterAdmin||(documentType==='DECLARACAO'?isCommissionPresident:isRegisteredAdvisor);
   const canReturn=!downloadOnly&&canManageReturn;
   const canPrepare=!downloadOnly&&(documentType!=='ATA'||canManageReturn);

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import {ClipboardCheck, FileText, LoaderCircle} from 'lucide-react';
+import {ClipboardCheck, Eye, FileText, LoaderCircle} from 'lucide-react';
 import type { ProcessData, ProcessDocument } from '../types';
 import type { RegistrationAnswers } from '../types/operationalConfig';
 import { apiClient, ApiRequestError } from '../services/apiClient';
@@ -57,8 +57,8 @@ function clearDraft(processId: string) {
   try { sessionStorage.removeItem(draftKey(processId)); } catch { /* noop */ }
 }
 
-export function AdvisorEvaluationPanel({ publicReadOnly = false, process, canEvaluate, canReviewData=false, canChangeAdvisorEmail=false, onDataReviewed, onEditingChange, canReopen, reopening=false, onReopen, onUpdated }: {
-  publicReadOnly?: boolean; process: ProcessData; canEvaluate: boolean; canReviewData?:boolean; canChangeAdvisorEmail?:boolean; onDataReviewed?:(updated:ProcessData)=>void; onEditingChange?:(editing:boolean)=>void; canReopen: boolean; reopening?:boolean; onReopen: () => void; onUpdated: (recorded: ProcessData, documents?: ProcessDocument[], recovered?:boolean) => void;
+export function AdvisorEvaluationPanel({ publicReadOnly = false, process, canEvaluate, canReviewData=false, canChangeAdvisorEmail=false, onDataReviewed, onEditingChange, canReopen, reopening=false, onReopen, unsignedAtaUrl, onUpdated }: {
+  publicReadOnly?: boolean; process: ProcessData; canEvaluate: boolean; canReviewData?:boolean; canChangeAdvisorEmail?:boolean; onDataReviewed?:(updated:ProcessData)=>void; onEditingChange?:(editing:boolean)=>void; canReopen: boolean; reopening?:boolean; onReopen: () => void; unsignedAtaUrl?:string; onUpdated: (recorded: ProcessData, documents?: ProcessDocument[], recovered?:boolean) => void;
 }) {
   const [reviewingData,setReviewingData]=useState(false);
   const closeDataReview=()=>{setReviewingData(false);onEditingChange?.(false);};
@@ -234,7 +234,21 @@ export function AdvisorEvaluationPanel({ publicReadOnly = false, process, canEva
   return <section id="evaluation-section" className="space-y-3" aria-labelledby="evaluation-title">
     <h2 id="evaluation-title" className="sr-only">Conceito e Ata</h2>
     {preparingSignature&&!preview&&signatureFeedback}
-    {process.avaliacao?.status==='CONCLUIDO'&&canReopen&&<button type="button" className="portal-action m-4" onClick={onReopen} disabled={reopening} aria-busy={reopening}>{reopening?'Reabrindo conceito e ata…':'Reabrir conceito e ata'}</button>}
+    {process.avaliacao?.status==='CONCLUIDO'&&(canReopen||unsignedAtaUrl)&&(
+      <div className="flex flex-wrap items-center gap-2 py-1">
+        {unsignedAtaUrl&&(
+          <a href={unsignedAtaUrl} target="_blank" rel="noopener noreferrer" className="portal-action"
+            aria-describedby="evaluation-unsigned-ata-label">
+            <Eye className="h-4 w-4" aria-hidden="true"/>Ver ata
+          </a>
+        )}
+        {canReopen&&(
+          <button type="button" className="portal-action portal-evaluation-reopen" onClick={onReopen}
+            disabled={reopening} aria-busy={reopening}>{reopening?'Reabrindo conceito e ata…':'Reabrir conceito e ata'}</button>
+        )}
+        {unsignedAtaUrl&&<span id="evaluation-unsigned-ata-label" className="text-xs text-slate-600">Versão sem assinatura</span>}
+      </div>
+    )}
     <div className="portal-card space-y-5 p-4 sm:p-5">
       {canFillConcept&&<p role="note" className="mx-auto w-fit max-w-full rounded-lg border border-red-300 bg-red-50 p-3 text-center text-sm font-semibold text-red-800">A avaliação e o lançamento de notas e frequência devem ser feitos no <a className="font-bold underline text-red-800" href="https://professor.ufes.br/" target="_blank" rel="noopener noreferrer">Portal do Professor</a>.</p>}
       {canOpenDataReview&&<aside className="portal-instruction grid w-full gap-2.5 px-4 py-3 text-sm leading-snug md:grid-cols-[minmax(0,1fr)_auto] md:items-center md:gap-4">

@@ -40,7 +40,7 @@ function initialState(processes = [processFixture()], correctionRequests: unknow
     settings: { ...structuredClone(INITIAL_SETTINGS), masterEmail: master, ownerEmail: master, commissionPresidentEmail: '', emailConfig: { roomReservationDepartmentEmail: 'department@boundaries.invalid' } },
     processes, signatureJobs: [], correctionRequests,
     memberships: processes.flatMap(process => [{ email: student, roles: ['STUDENT'] }, { email: advisor, roles: ['ADVISOR'] }].map((member, index) => ({ ...member, id: `${process.id}-member-${index}`, processId: process.id, active: true, createdAt: now(), updatedAt: now() }))),
-    authorizedStudents: [student, advisor, 'new-author@boundaries.invalid'].map((email, index) => ({ id: `access-${index}`, email, nome: 'Pessoa de teste', roles: [index === 1 ? 'ADVISOR' : 'STUDENT'], accessType: index === 1 ? 'ADVISOR' : 'STUDENT', active: true, processIds: index === 2 ? [] : processes.map(process => process.id), origin: 'MASTER_LIST', createdBy: master, createdAt: now(), updatedAt: now() })),
+    authorizedStudents: [student, advisor, 'new-author@edu.ufes.br'].map((email, index) => ({ id: `access-${index}`, email, nome: 'Pessoa de teste', roles: [index === 1 ? 'ADVISOR' : 'STUDENT'], accessType: index === 1 ? 'ADVISOR' : 'STUDENT', active: true, processIds: index === 2 ? [] : processes.map(process => process.id), origin: 'MASTER_LIST', createdBy: master, createdAt: now(), updatedAt: now() })),
   };
 }
 
@@ -104,10 +104,12 @@ test('HTTP: re-enrollment grants the new process without restoring deleted histo
     assert.equal((await old()).status, 200);
     assert.equal((await f.request('/api/admin/access-list/access-1', master, 'DELETE')).status, 200);
     assert.equal((await old()).status, 404);
-    const created = await f.request('/api/processes', 'new-author@boundaries.invalid', 'POST', { registrationAnswers: {
-      ALUNO_1_NOME: 'Autora do novo processo', ALUNO_1_MATRICULA: '203000100', ALUNO_1_EMAIL: 'new-author@boundaries.invalid', TEM_ALUNO_2: 'Não',
+    const created = await f.request('/api/processes', 'new-author@edu.ufes.br', 'POST', { registrationAnswers: {
+      ALUNO_1_NOME: 'Autora do novo processo', ALUNO_1_MATRICULA: '203000100', ALUNO_1_EMAIL: 'new-author@edu.ufes.br', TEM_ALUNO_2: 'Não',
       ORIENTADOR_NOME: 'Orientador de teste', ORIENTADOR_EMAIL: advisor, ORIENTADOR_SIAPE: '1234567', TEM_COORIENTADOR: 'Não',
+      EXAMINADOR_2_DOCENTE_ATIVO: 'Não',
       EXAMINADOR_2_NOME: 'Primeiro examinador', EXAMINADOR_2_EMAIL: 'new-examiner-1@boundaries.invalid', EXAMINADOR_2_INSTITUICAO: 'UFES',
+      EXAMINADOR_3_DOCENTE_ATIVO: 'Não',
       EXAMINADOR_3_NOME: 'Segunda examinadora', EXAMINADOR_3_EMAIL: 'new-examiner-2@boundaries.invalid', EXAMINADOR_3_INSTITUICAO: 'UFES',
       TITULO: 'Novo trabalho com vínculo autorizado', DEFESA_DATA_HORA: '2030-11-06T10:00', DEFESA_LOCAL: 'Auditório do Prédio do Departamento de Enfermagem - CCS/UFES',
     } });
@@ -493,7 +495,7 @@ test('HTTP: examiner-only enrollment cannot register, and an independently autho
     assert.equal((await f.request('/api/processes', examiner, 'POST', {})).status, 403);
     assert.equal((await f.request('/api/forms/registration-schema', examiner)).status, 403);
     assert.equal((await f.request('/api/forms/registration-suggestions?field=email&q=aut', examiner)).status, 403);
-    const email = 'new-author@boundaries.invalid';
+    const email = 'new-author@edu.ufes.br';
     assert.equal((await (await f.request('/api/me', email)).json()).canRegisterProcess, true);
     assert.equal((await f.request('/api/forms/registration-schema', email)).status, 200);
   } finally { await f.close(); }

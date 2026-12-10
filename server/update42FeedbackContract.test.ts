@@ -10,10 +10,11 @@ test('login público usa orientação única e exemplo de e-mail neutro',async()
   assert.ok(home.includes('placeholder="nome@exemplo.com"'));
   assert.ok(home.includes('Quem pode entrar:'));
   assert.ok(home.includes('Pedir um código não cria um cadastro.'));
-  assert.ok(home.includes('Qual e-mail usar:'));
-  assert.match(home,/orientadores devem usar o e-mail institucional de docente [^\n]+installationProfile\.internalEmailDomains/);
-  assert.match(home,/Alunos devem usar o e-mail institucional de estudante [^\n]+installationProfile\.studentEmailDomains/);
-  assert.ok(home.includes('Os demais participantes usam o endereço ativo na lista de acesso ou registrado no TCC.'));
+  assert.ok(home.includes('Qual e-mail usar'));
+  assert.match(home,/orientadores devem usar o e-mail institucional de docente\s*\(<strong>\{installationProfile\.internalEmailDomains/);
+  assert.match(home,/Para novos TCCs, alunos devem usar o e-mail institucional de estudante\s*\(<strong>\{installationProfile\.studentEmailDomains/);
+  assert.ok(home.includes('Entre com o endereço cadastrado no Portal.'));
+  assert.match(home,/Para coorientadores e examinadores em atividade na [^\n]+prefira o e-mail institucional/);
   assert.ok(!home.includes('Discentes:</strong> utilize seu e-mail institucional'));
   assert.ok(!home.includes('Master, Presidência'));
   assert.ok(!home.includes('>Acesso sem senha<'));

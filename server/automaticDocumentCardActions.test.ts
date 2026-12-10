@@ -7,7 +7,7 @@ import {automaticAstenDocumentStatus} from '../src/utils/signatureGuidance';
 
 test('ata, termo e declaração nunca oferecem disparo manual ASTEN, inclusive antes de carregar a configuração',()=>{
  const source=readFileSync('src/pages/ProcessoDetailPage.tsx','utf8');
- const start=source.indexOf('                const usesAutomaticAsten ='),end=source.indexOf('                let status =',start);
+ const start=source.indexOf('const usesAutomaticAsten ='),end=source.indexOf('let status =',start);
  assert.ok(start>0&&end>start);
  const code=ts.transpileModule(`(function(){${source.slice(start,end)}return {canSendAsten,automaticStatus};})()`,{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
  for(const type of ['ATA','TERMO','DECLARACAO'])for(const automaticAsten of [false,true]){

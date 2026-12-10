@@ -39,6 +39,7 @@ test('HTTP: arquiva a prévia privada e reabre após confirmar o cancelamento na
   await writeFile(statePath,JSON.stringify({settings,processes:[fixture],memberships,signatureJobs:[previousJob]}));
   const pdf=await PDFDocument.create();
   pdf.addPage().drawText('Ata de teste',{x:48,y:720});
+  const reviewedPdf=Buffer.from(await pdf.save());
   const port=49300+Math.floor(Math.random()*200),base=`http://127.0.0.1:${port}`;
   const secret=randomBytes(40).toString('hex');
   const child=spawn(process.execPath,['--import','tsx','--input-type=module','-e',`
@@ -46,7 +47,7 @@ test('HTTP: arquiva a prévia privada e reabre após confirmar o cancelamento na
     import {readFile,writeFile} from 'node:fs/promises';
     dotenv.config=()=>({parsed:{}});
     const ids=${JSON.stringify(ids)},folderMime='application/vnd.google-apps.folder';
-    const pdfBytes=Buffer.from(${JSON.stringify(Buffer.from(await pdf.save()).toString('base64'))},'base64');
+    const pdfBytes=Buffer.from(${JSON.stringify(reviewedPdf.toString('base64'))},'base64');
     const fixtureId=${JSON.stringify(fixture.id)};
     let cancelCount=0,readAfterCancelCount=0;
     globalThis.fetch=async(input,init={})=>{
@@ -91,7 +92,7 @@ test('HTTP: arquiva a prévia privada e reabre após confirmar o cancelamento na
             if(persisted.avaliacao.status!=='PENDENTE'||JSON.parse(init.body).trashed!==true||new Headers(init.headers).get('Content-Type')!=='application/json')throw Error('Limpeza antes da reabertura confirmada.');
             await writeFile(${JSON.stringify(retiredMarker)},ids.saved);
           }
-          return Response.json({id:ids.saved,mimeType:'application/vnd.google-apps.document',appProperties:{portal:'portal-tcc',lifecycle:'ata-reviewed',portalProcessId:fixtureId}});
+          return Response.json({id:ids.saved,mimeType:'application/vnd.google-apps.document',appProperties:{portal:'portal-tcc',lifecycle:'ata-reviewed',portalProcessId:fixtureId,nativeEdited:'true'}});
         }
         if(url.searchParams.get('q')?.includes('portalProcessData')){
           const persisted=JSON.parse(await readFile(${JSON.stringify(statePath)},'utf8')).processes[0];
@@ -155,6 +156,11 @@ test('HTTP: arquiva a prévia privada e reabre após confirmar o cancelamento na
     assert.equal(saved.driveDataSync.revision,saved.dataRevision);
     assert.equal(saved.driveDataSync.status,'PENDING');
     assert.equal(saved.etapaAtual,'ASSINATURA');
+    const viewUnsigned=()=>fetch(route+'/unsigned-ata.pdf',{headers});
+    const pendingPdf=await viewUnsigned();
+    assert.equal(pendingPdf.status,200);
+    assert.match(pendingPdf.headers.get('content-disposition')||'',/^inline;/);
+    assert.deepEqual(Buffer.from(await pendingPdf.arrayBuffer()),reviewedPdf);
     const cleanupDeadline=Date.now()+2_000;
     let deletedPreview: string | undefined;
     while(!deletedPreview&&Date.now()<cleanupDeadline){
@@ -175,6 +181,7 @@ test('HTTP: arquiva a prévia privada e reabre após confirmar o cancelamento na
     assert.equal(current.avaliacao.status,'PENDENTE');
     assert.equal(current.avaliacao.submittedAt,undefined);
     assert.equal(current.avaliacao.reviewedAta,undefined);
+    assert.equal((await viewUnsigned()).status,404);
     assert.equal(current.astenSignatureIntent,undefined);
     const state=JSON.parse(await readFile(statePath,'utf8'));
     assert.equal(state.signatureJobs[0].status,'CANCELED');

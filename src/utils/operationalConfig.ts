@@ -1,4 +1,5 @@
 import {normalizeReviewedTccTitle} from './reviewedTccTitle';
+import {ACTIVE_FACULTY_PREFIXES, activeFacultyField, isActiveFacultyField} from './registrationInstitutionalEmail';
 import {isEmailAddress} from './emailAddress';
 import {renderInstitutionName} from './institutionName';
 import {CUSTOM_DEFENSE_LOCATION} from './reservationLocation';
@@ -146,6 +147,10 @@ const q = (
 
 const when = (fieldKey: string) => ({ fieldKey, operator: 'EQUALS' as const, value: 'Sim' });
 
+const facultyQuestion = (prefix: Parameters<typeof activeFacultyField>[0], label: string, section: string, visibleWhen?: RegistrationQuestion['visibleWhen']) => ({
+  ...q(activeFacultyField(prefix), label, section, 'select', visibleWhen), required: false, options: ['Sim', 'Não'],
+});
+
 const examinerTreatmentField = /^EXAMINADOR_[23]_TRATAMENTO$/;
 
 const personPresentationQuestions = (prefix: string, section: string, student = false, visibleWhen?: RegistrationQuestion['visibleWhen']): RegistrationQuestion[] => {
@@ -180,12 +185,14 @@ export const REGISTRATION_QUESTIONS: RegistrationQuestion[] = [
   { ...q('TEM_COORIENTADOR', 'Há coorientador?', 'Coorientador', 'select'), options: ['Não', 'Sim'] },
   ...personPresentationQuestions('COORIENTADOR','Coorientador',false,when('TEM_COORIENTADOR')),
   q('COORIENTADOR_NOME', 'Nome completo do coorientador', 'Coorientador', 'text', when('TEM_COORIENTADOR'), FULL_NAME_VALIDATION),
+  facultyQuestion('COORIENTADOR', 'O coorientador é docente em atividade na instituição?', 'Coorientador', when('TEM_COORIENTADOR')),
   q('COORIENTADOR_EMAIL', 'E-mail do coorientador', 'Coorientador', 'email', when('TEM_COORIENTADOR')),
   { ...q('COORIENTADOR_INSTITUICAO', 'Instituição do coorientador', 'Coorientador', 'text', when('TEM_COORIENTADOR')), required: false },
 
-  ...[2, 3].flatMap(n => [
+  ...([2, 3] as const).flatMap(n => [
     ...personPresentationQuestions(`EXAMINADOR_${n}`,'Banca'),
     q(`EXAMINADOR_${n}_NOME`, `Nome completo do avaliador ${n - 1}`, 'Banca', 'text', undefined, FULL_NAME_VALIDATION),
+    facultyQuestion(`EXAMINADOR_${n}`, `O examinador ${n - 1} é docente em atividade na instituição?`, 'Banca'),
     q(`EXAMINADOR_${n}_EMAIL`, `E-mail do avaliador ${n - 1}`, 'Banca', 'email'),
     q(`EXAMINADOR_${n}_INSTITUICAO`, `Instituição do avaliador ${n - 1}`, 'Banca')
   ]),
@@ -237,6 +244,10 @@ export function registrationQuestions(studio?: Partial<IntegrationStudioSettings
     if (!fieldKey || seen.has(fieldKey) || ['CAMPO_06', 'BANCA_EMAILS'].includes(fieldKey)) continue;
     seen.add(fieldKey);
     const core = REGISTRATION_QUESTIONS.find(f => f.fieldKey === fieldKey);
+    if (core && isActiveFacultyField(fieldKey)) {
+      result.push({ ...core });
+      continue;
+    }
     const examinerTreatment = examinerTreatmentField.test(fieldKey);
     const oldExaminerLabel = examinerTreatment && /\bdocente\b/i.test(custom.label || '');
     result.push(core
@@ -263,6 +274,12 @@ export function registrationQuestions(studio?: Partial<IntegrationStudioSettings
   result.forEach(visit);
 
   for(const name of ordered.filter(field=>/_NOME$/.test(field.fieldKey))){const prefix=name.fieldKey.slice(0,-5);for(const suffix of ['TRATAMENTO','TITULACAO']){const index=ordered.findIndex(field=>field.fieldKey===`${prefix}_${suffix}`);if(index<0)continue;const [field]=ordered.splice(index,1);field.section=name.section;ordered.splice(ordered.indexOf(name),0,field);}}
+  for (const prefix of ACTIVE_FACULTY_PREFIXES) {
+    const index = ordered.findIndex(field => field.fieldKey === activeFacultyField(prefix));
+    const [question] = ordered.splice(index, 1);
+    const emailIndex = ordered.findIndex(field => field.fieldKey === `${prefix}_EMAIL`);
+    ordered.splice(emailIndex, 0, { ...question, section: ordered[emailIndex].section });
+  }
   return ordered.map(sourceField => {
     const field={...sourceField,section:sourceField.section==='Orientação'?'Orientador':sourceField.section==='Coorientação'?'Coorientador':sourceField.section};
     if(/_NOME$/.test(field.fieldKey)){
@@ -272,7 +289,7 @@ export function registrationQuestions(studio?: Partial<IntegrationStudioSettings
     if(field.fieldKey===ACADEMIC_PERIOD_FIELD)return {...field,label:ACADEMIC_PERIOD_LABEL,helpText:academicPeriodHelpText(),required:false,fieldType:'select',options:academicPeriodOptions(answers?.[ACADEMIC_PERIOD_FIELD])};
     if (field.fieldKey==='DEFESA_LOCAL') return { ...field, fieldType:'select', options:[...config.reservation.locations.filter(Boolean),CUSTOM_DEFENSE_LOCATION] };
     if(field.fieldKey==='DEFESA_LOCAL_PERSONALIZADO')return {...field,validation:{maxLength:250},helpText:REGISTRATION_QUESTIONS.find(q=>q.fieldKey===field.fieldKey)?.helpText};
-    if (/^EXAMINADOR_[23]_/.test(field.fieldKey) && isPresentationField(field.fieldKey)) return field;
+    if (isActiveFacultyField(field.fieldKey) || (/^EXAMINADOR_[23]_/.test(field.fieldKey) && isPresentationField(field.fieldKey))) return field;
     const options = config.catalogs.filter(e => e.kind === field.fieldKey && catalogIsValid(e)).map(e => e.label);
     return options.length ? { ...field, fieldType: 'select', options } : field;
   });

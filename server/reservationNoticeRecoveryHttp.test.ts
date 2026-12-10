@@ -40,7 +40,7 @@ for(const mode of ['cron','master'] as const)test(`recuperação ${mode} reconci
   assert.equal(state.processes[0].defesa.localStatus,'RECUSADO','o cron corrige o estado canônico sem novo clique do departamento');
   assert.equal(state.processes[1].defesa.localStatus,'PENDENTE','uma resposta de revisão anterior não cancela a nova solicitação');
   assert.equal(state.emailDeliveries.length,2);const mail=state.emailDeliveries.find((record:any)=>record.templateId==='email-local-indisponivel');
-  assert.equal(mail.recipient,p.aluno1.email);assert.deepEqual([mail.recipient,...mail.additionalRecipients].sort(),[p.aluno1.email,p.aluno2?.email,p.orientador.email,'current-department@example.invalid'].filter(Boolean).sort());assert.deepEqual(mail.cc,[INITIAL_SETTINGS.masterEmail]);
+  assert.equal(mail.recipient,p.aluno1.email);assert.deepEqual([mail.recipient,...mail.additionalRecipients].sort(),[p.aluno1.email,p.aluno2?.email,p.orientador.email,'current-department@example.invalid'].filter(Boolean).sort());assert.deepEqual(mail.cc,[],'auditing is off by default');
   assert.match(mail.renderedText,/Refazer reserva/);assert.match(mail.renderedText,/evitar retrabalho/);assert.equal(mail.subject,parent.subject);assert.equal(mail.replyThreadId,'original-owner-thread');
   assert.equal(mail.status,'RETRY','sem Google real, o aviso fica durável para nova tentativa');assert.ok(mail.nextRetryAt);
   assert.equal(state.formArchiveJobs?.length||0,0,'não exige gerar nem arquivar comprovante para recuperar a comunicação');

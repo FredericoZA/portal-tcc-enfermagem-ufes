@@ -9,7 +9,9 @@ const answers = () => ({
   ALUNO_1_NOME:'Maria da Silva',ALUNO_1_EMAIL:'maria@example.invalid',TEM_ALUNO_2:'Sim',
   ALUNO_2_NOME:'João Ferreira',ALUNO_2_EMAIL:'joao@example.invalid',
   ORIENTADOR_NOME:'Ana Souza',ORIENTADOR_EMAIL:'ana@example.invalid',TEM_COORIENTADOR:'Não',
+  EXAMINADOR_2_DOCENTE_ATIVO: 'Não',
   EXAMINADOR_2_NOME:'Beatriz Lima',EXAMINADOR_2_EMAIL:'beatriz@example.invalid',EXAMINADOR_2_INSTITUICAO:'UFES',
+  EXAMINADOR_3_DOCENTE_ATIVO: 'Não',
   EXAMINADOR_3_NOME:'Carlos Mendes',EXAMINADOR_3_EMAIL:'carlos@example.invalid',EXAMINADOR_3_INSTITUICAO:'UFES',
   TITULO:'Cuidado em Saúde',DEFESA_DATA_HORA:'2026-11-06T14:00',DEFESA_LOCAL:'Sala de reuniões do Departamento de Enfermagem - CCS/UFES'
 });
@@ -89,7 +91,13 @@ test('payload e aceite descartam valores ocultos sem modificar dados de origem',
 test('cliente antigo com identificadores nas pessoas não os persiste no novo cadastro',()=>{
   const payload=registrationPayload(answers(),'America/Sao_Paulo');
   const {registrationAnswers:_answers,...persons}=payload;
-  const result=acceptRegistration({...persons,personPresentationVersion:1,aluno1:{...persons.aluno1,matricula:'00001234',cpf:'12345678900'},orientador:{...persons.orientador,siape:'1234567',ciap:'7654321'}},studio);
+  const result=acceptRegistration({
+    ...persons,
+    personPresentationVersion:1,
+    aluno1:{...persons.aluno1,matricula:'00001234',cpf:'12345678900'},
+    orientador:{...persons.orientador,siape:'1234567',ciap:'7654321'},
+    banca:persons.banca.map(member=>({...member,docente_ativo:'Não'})),
+  },studio);
   assert.equal(result.aluno1.matricula,'');
   assert.equal(result.orientador.siape,'');
   assert.ok(!Object.keys(result.registrationAnswers).some(key=>isRegistrationIdentifierField(key)));

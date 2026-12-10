@@ -286,8 +286,8 @@ async function liveChecks() {
         coorientador: null,
         titulo: 'Teste de autorização por papel no processo',
         banca: [
-          { nome: 'Mariana Silva de Oliveira', email: ordinaryStudent, funcao: 'EXAMINER_2', instituicao: 'UFES' },
-          { nome: 'Examinador Externo', email: 'examinador.seguro@example.org', funcao: 'EXAMINER_3', instituicao: 'Instituição Externa' }
+          { nome: 'Mariana Silva de Oliveira', email: ordinaryStudent, docente_ativo: 'Não', funcao: 'EXAMINER_2', instituicao: 'UFES' },
+          { nome: 'Examinador Externo', email: 'examinador.seguro@example.org', docente_ativo: 'Não', funcao: 'EXAMINER_3', instituicao: 'Instituição Externa' }
         ],
         defesa: { local:'Auditório do Departamento de Enfermagem', startAt: '2026-12-10T14:00:00.000Z', localStatus: 'PENDENTE' }
       };

@@ -33,7 +33,7 @@ test('Gov.br preparation and pending upload never complete the signature stage',
   const jobs=[{processId:process.id,documentType:'ATA',provider:'GOV_BR',documentVersion:1,sourceDataRevision:process.dataRevision,status}] as SignatureJob[];
   const pending=processWithPendingAtaStage(process,jobs);
   assert.equal(pending.etapaAtual,'ASSINATURA',status);assert.equal(pending.status,'AGUARDANDO_ASSINATURA',status);
-  assert.equal(processWorkflowSection(pending),'docs',status);
+  assert.equal(processWorkflowSection(pending),'avaliacao',status);
   assert.equal(documentSignatureArchived(jobs,process.id,'ATA'),false,status);
  }
  const archived=[{processId:process.id,documentType:'ATA',provider:'GOV_BR',documentVersion:1,sourceDataRevision:process.dataRevision,status:'ARCHIVED',driveSignedFileId:'signed-validated-pdf'}] as SignatureJob[];

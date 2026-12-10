@@ -19,12 +19,12 @@ test('extra signer download is restricted to current prepared Gov.br version wit
  for(const patch of [{provider:'ASTEN'},{status:'CANCELED'},{status:'SIGNED'},{status:'SENDING'},{driveUnsignedFileId:undefined},{removedFromLogsAt:'2026-11-10'},{sourceDataRevision:3},{documentVersion:1},{processId:'other'},{documentType:'ATA'},{signerPolicySnapshot:undefined},{signers:[]}])assert.equal(frozenGovbrDownloadJob('p','TERMO',4,2,[{...current,...patch}],'examiner@example.invalid'),undefined,JSON.stringify(patch));
  assert.equal(frozenGovbrDownloadJob('p','TERMO',4,2,[current],'unrelated@example.invalid'),undefined);
 });
-function renderModal(initialJob:any,downloadOnly=true,missingLoaded=false){
+function renderModal(initialJob:any,downloadOnly=true,missingLoaded=false,participantEmail?:string){
  const exports:any={},calls={prepare:0,download:0},buttons:any[]=[];let stateIndex=0;
  const React={createElement:(type:unknown,props:any,...children:unknown[])=>{const node={type,props:props||{},children};if(type==='button')buttons.push(node);return node;},useEffect:()=>{},useRef:(value:unknown)=>({current:value}),useState:(initial:unknown)=>{const index=stateIndex++;return[missingLoaded&&index===1?false:typeof initial==='function'?(initial as ()=>unknown)():initial,()=>{}];}};
- const modules:Record<string,unknown>={react:{...React,default:React,__esModule:true},'lucide-react':{},'../context/AuthContext':{useAuth:()=>({userEmail:'examiner@example.invalid',isMasterAdmin:true,isCommissionPresident:true})},'../utils/documentSignatureState':{signatureDocumentRevision},'../utils/runtimeEnvironment':{isLocalDemoFrontend:()=>false},'../services/apiClient':{apiClient:{signProcessDocument:async()=>{calls.prepare++;throw Error('must not prepare');},downloadGovbrPdf:async()=>{calls.download++;return{blob:new Blob(['fixture']),fileName:'fixture.pdf'};}},ApiRequestError:class extends Error{}},'../utils/formatters':{formatDateTimeWithWeekday:()=>''},'./DocumentFilePreview':{},'./PortalModalShell':{PortalModalShell:()=>null}};
+ const modules:Record<string,unknown>={react:{...React,default:React,__esModule:true},'lucide-react':{},'../context/AuthContext':{useAuth:()=>({userEmail:'examiner@example.invalid',isMasterAdmin:!participantEmail,isCommissionPresident:!participantEmail})},'../utils/documentSignatureState':{signatureDocumentRevision},'../utils/runtimeEnvironment':{isLocalDemoFrontend:()=>false},'../services/apiClient':{apiClient:{signProcessDocument:async()=>{calls.prepare++;throw Error('must not prepare');},downloadGovbrPdf:async()=>{calls.download++;return{blob:new Blob(['fixture']),fileName:'fixture.pdf'};}},ApiRequestError:class extends Error{}},'../utils/formatters':{formatDateTimeWithWeekday:()=>''},'./DocumentFilePreview':{},'./PortalModalShell':{PortalModalShell:()=>null}};
  runInNewContext(ts.transpileModule(readFileSync('src/components/GovbrSignatureModal.tsx','utf8'),{compilerOptions:{jsx:ts.JsxEmit.React,module:ts.ModuleKind.CommonJS,esModuleInterop:true}}).outputText,{exports,require:(name:string)=>modules[name]||{},URL:{createObjectURL:()=> 'blob:fixture',revokeObjectURL:()=>{}},document:{createElement:()=>({click:()=>{},remove:()=>{}}),body:{appendChild:()=>{}}},window:{setTimeout:()=>{}}});
- const tree=exports.GovbrSignatureModal({process:{id:'p',protocolo:'TCC - 00002',titulo:'Fixture',dataRevision:4,orientador:{nome:'Advisor',email:'advisor@example.invalid'}},documentType:'TERMO',canApprove:true,downloadOnly,initialJob,onChange:()=>{},onClose:()=>{}});
+ const tree=exports.GovbrSignatureModal({process:{id:'p',protocolo:'TCC - 00002',titulo:'Fixture',dataRevision:4,orientador:{nome:'Advisor',email:'advisor@example.invalid'}},documentType:'TERMO',canApprove:true,downloadOnly,participantEmail,initialJob,onChange:()=>{},onClose:()=>{}});
  const text=(node:any):string=>node==null||typeof node==='boolean'?'':Array.isArray(node)?node.map(text).join(' '):typeof node==='object'?node.children.map(text).join(' '):String(node);
  return{html:text(tree),calls,buttons,text};
 }
@@ -34,9 +34,15 @@ test('actual Gov.br modal download-only renders original download and cannot pre
  const download=f.buttons.find(button=>f.text(button).includes('Baixar PDF para assinar'));assert.ok(download);await download.props.onClick();await new Promise<void>(resolve=>setImmediate(resolve));assert.equal(f.calls.download,1);assert.equal(f.calls.prepare,0);
  const missing=renderModal(undefined,true,true);assert.doesNotMatch(missing.html,/Gerar e baixar PDF|Devolver PDF assinado/);assert.equal(missing.calls.prepare,0);
 });
+test('a linked advisor can return the signed Gov.br PDF using the registered process address',()=>{
+ const f=renderModal(job(),false,false,'advisor@example.invalid');
+ assert.match(f.html,/Devolver PDF assinado/);
+});
 test('process page passes exact frozen job, role-only note and explicit download-only mode',()=>{
  const source=readFileSync('src/pages/ProcessoDetailPage.tsx','utf8');
  assert.ok(source.includes('signerNote={signatureSignerNote(signingJob,docInfo.signer)}'));
  assert.ok(source.includes('setGovbrDownloadOnly(!canRequestSignature)'));
  assert.ok(source.includes('downloadOnly={govbrDownloadOnly} initialJob={frozenGovbrDownloadJob('));
+ const downloadCalls = source.match(/frozenGovbrDownloadJob\([^\n]+?signatureJobs,normEmail\)/g) ?? [];
+ assert.equal(downloadCalls.length,2,'both Gov.br download lookups use the registered process address for linked sessions');
 });

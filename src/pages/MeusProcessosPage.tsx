@@ -5,6 +5,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { PORTAL_LIVE_UPDATE_EVENT } from '../components/PortalLiveSync';
 import { ProcessData, ProcessRole } from '../types';
 import { useAuth } from '../context/AuthContext';
+import { LinkEmailsDialog } from '../components/LinkEmailsDialog';
 import { apiClient } from '../services/apiClient';
 import {
   formatDateWithWeekday,
@@ -52,6 +53,7 @@ import {
   List,
   FileSpreadsheet,
   GraduationCap,
+  Link2,
   RotateCcw
 } from 'lucide-react';
 import { resolveInstallationProfile } from '../utils/installationProfile';
@@ -125,7 +127,8 @@ export const MeusProcessosPage: React.FC<MeusProcessosPageProps> = ({
   onSelectProcess,
   onNavigateToWizard
 }) => {
-  const { userEmail, memberships, isMasterAdmin, canRegisterProcess, settings } = useAuth();
+  const { userEmail, memberships, isMasterAdmin, isCommissionPresident, isAuthenticated, viewingAccount, canRegisterProcess, settings, refreshAuth } = useAuth();
+  const [showEmailLink, setShowEmailLink] = useState(false);
   const installationProfile=resolveInstallationProfile(settings);
   const [processes, setProcesses] = useState<ProcessData[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -205,7 +208,7 @@ export const MeusProcessosPage: React.FC<MeusProcessosPageProps> = ({
     const roles: ProcessRole[] = [];
 
     memberships.forEach((m) => {
-      if (m.processId === procId && normalizeEmail(m.email) === norm) {
+      if (m.processId === procId && m.active) {
         m.roles.forEach((r) => {
           if (!roles.includes(r)) roles.push(r);
         });
@@ -619,6 +622,8 @@ export const MeusProcessosPage: React.FC<MeusProcessosPageProps> = ({
 
   return (
     <div id="meus-processos-page-container" className="max-w-7xl mx-auto py-1 space-y-3">
+      {showEmailLink && <LinkEmailsDialog onClose={() => setShowEmailLink(false)}
+        onLinked={async () => { await refreshAuth(); await loadProcesses(true); }} />}
 
       {/* Section with Unified Gray Header & Table */}
       <section className="space-y-3">
@@ -647,6 +652,12 @@ export const MeusProcessosPage: React.FC<MeusProcessosPageProps> = ({
                     >
                       <GraduationCap className="h-3.5 w-3.5" />
                       <span>Cadastrar TCC</span>
+                    </button>
+                  )}
+                  {isAuthenticated && !isMasterAdmin && !isCommissionPresident && !viewingAccount && (
+                    <button type="button" onClick={() => setShowEmailLink(true)} className="portal-primary-register-btn">
+                      <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Vincular e-mails</span>
                     </button>
                   )}
                 </div>

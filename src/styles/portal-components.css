@@ -1501,29 +1501,6 @@ button[aria-label^="Configurar exibição"],
   background: var(--portal-surface-card);
   line-height: 1.5;
 }
-.portal-tcc-tab-list { gap: 6px; }
-.portal-tcc-tab-list > button {
-  flex: 1 1 150px;
-  justify-content: center;
-  white-space: normal;
-  min-height: 40px;
-  border: 1px solid var(--portal-border);
-  background: var(--portal-brand-sage);
-  color: var(--portal-text-dark);
-  border-radius: 8px 8px 0 0;
-  transition: background-color .15s ease, color .15s ease;
-}
-.portal-tcc-tab-list > button[aria-pressed="true"] {
-  background: var(--portal-brand-sage);
-  color: var(--portal-text-dark);
-  border-color: var(--portal-border);
-  box-shadow: none;
-}
-.portal-tcc-tab-list > button[aria-pressed="true"] svg { color: inherit; }
-.portal-tcc-tab-list > button:not([aria-pressed="true"]):hover {
-  background: var(--portal-surface-card);
-  color: var(--portal-brand-header);
-}
 .portal-tcc-detail [data-tcc-edit-action="true"] {
   min-height: 34px;
   background: var(--portal-brand-sage);
@@ -1544,7 +1521,6 @@ button[aria-label^="Configurar exibição"],
 }
 @media (max-width: 640px) {
   .portal-tcc-workspace-summary .portal-tcc-title { font-size: var(--portal-type-title); }
-  .portal-tcc-tab-list > button { min-height: 42px; }
 }
 
 /* Portal TCC13 — arquitetura canônica de pop-ups.
@@ -1877,10 +1853,6 @@ button[aria-label^="Configurar exibição"],
   padding-bottom: 20px;
 }
 
-.portal-tcc-workspace-tabs button:not(:focus-visible) {
-  border-radius: 8px 8px 0 0;
-}
-
 .portal-process-dialog-body {
   overscroll-behavior: contain;
 }
@@ -2140,22 +2112,48 @@ button:has(svg[class*="lucide-trash"]) svg[class*="lucide-trash"] {
   }
 }
 
-#process-etapa-progress-bar {
+.portal-process-progress {
   container-type: inline-size;
+  padding: 7px 10px;
+  border: 1px solid var(--portal-border);
+  border-radius: 9px;
+  background: var(--portal-surface-panel);
+  color: var(--portal-text-muted);
+  font-size: var(--portal-type-content);
+  line-height: 1.35;
 }
-#process-etapa-progress-bar > .portal-workflow-sequence {
+.portal-process-progress-heading {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 3px 12px;
+}
+.portal-process-progress-heading strong { color: var(--portal-brand-header); }
+.portal-process-progress-list {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 4px;
+  margin: 5px 0 0;
+  padding: 0;
+  list-style: none;
 }
-@container (min-width: 560px) {
-  #process-etapa-progress-bar > .portal-workflow-sequence {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
+.portal-process-progress-list > li {
+  min-width: 0;
+  border-top: 3px solid var(--portal-border);
+  padding-top: 3px;
+  text-align: center;
 }
-@container (min-width: 900px) {
-  #process-etapa-progress-bar > .portal-workflow-sequence {
-    grid-template-columns: repeat(8, minmax(0, 1fr));
-  }
+.portal-process-progress-list > li[data-progress-state="complete"] {
+  border-color: var(--portal-brand-action-border);
+}
+.portal-process-progress-list > li[aria-current="step"] {
+  border-color: var(--portal-brand-header);
+  color: var(--portal-text-dark);
+  font-weight: 700;
+}
+@container (max-width: 695px) {
+  .portal-process-progress-list > li { padding-top: 0; }
+  .portal-process-progress-label { display: none; }
 }
 
 /* Detalhes do TCC: ficha compacta, banca em planilha e preferências de publicação. */
@@ -2200,56 +2198,82 @@ button:has(svg[class*="lucide-trash"]) svg[class*="lucide-trash"] {
 .portal-tcc-inline-edit:focus-visible { outline: 2px solid var(--portal-brand-header); outline-offset: 2px; }
 
 /* TCC: abas de fichário ligadas à folha selecionada. */
-.portal-tcc-workspace-tabs {
-  --tcc-sheet-background: var(--portal-surface-panel);
-  --tcc-sheet-border: var(--portal-border);
-}
 .portal-tcc-workspace-tabs .portal-tcc-tab-list {
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: minmax(0, 1fr);
+  align-items: end;
   gap: 5px;
 }
 .portal-tcc-workspace-tabs .portal-tcc-tab-list > button {
-  background: var(--portal-surface-card);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
   min-width: 0;
-  white-space: normal;
+  min-height: 50px;
+  padding: 7px 9px;
+  margin-bottom: -1px;
   border: 1px solid var(--portal-border);
   border-radius: 9px 9px 0 0;
-  margin-bottom: -1px;
-  box-shadow: none;
-  min-height: 44px;
+  background: var(--portal-surface-card);
+  color: var(--portal-text-dark);
+  font-size: var(--portal-type-navigation);
+  font-weight: 650;
+  line-height: 1.2;
   overflow-wrap: anywhere;
+  white-space: normal;
+}
+.portal-tcc-workspace-tabs .portal-tcc-tab-list > button > svg {
+  color: var(--portal-brand-action);
 }
 .portal-tcc-workspace-tabs .portal-tcc-tab-list > button[aria-pressed="true"] {
   position: relative;
   z-index: 1;
-  background: var(--portal-surface-panel);
-  border-color: var(--portal-border);
+  min-height: 60px;
+  border-color: var(--portal-brand-action-border);
+  border-top: 3px solid var(--portal-brand-header);
   border-bottom-color: var(--portal-surface-panel);
-  box-shadow: 0 2px 0 var(--portal-surface-panel);
-  color: var(--portal-text-dark);
+  background: var(--portal-brand-sage);
+  color: var(--portal-brand-header);
   font-weight: 800;
+}
+.portal-tcc-workspace-tabs .portal-tcc-tab-list > button:not([aria-pressed="true"]):hover {
+  background: var(--portal-surface-panel);
+  color: var(--portal-brand-header);
 }
 .portal-tcc-workspace-tabs .portal-tcc-tab-list > button:focus-visible {
   outline: 2px solid var(--portal-focus);
   outline-offset: -4px;
 }
 .portal-tcc-workspace-content { border: 1px solid var(--portal-border); border-radius: 0 0 10px 10px; }
+.portal-process-ata-signature { max-width: 27rem; }
+.portal-action.portal-evaluation-reopen {
+  background: var(--portal-danger);
+  border-color: var(--portal-danger);
+  color: white;
+}
+.portal-action.portal-evaluation-reopen:not(:disabled):hover {
+  background: #7f1d1d;
+  border-color: #7f1d1d;
+}
 @media (max-width: 640px) {
   .portal-tcc-workspace-tabs .portal-tcc-tab-list {
-    display: flex;
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    padding: 2px 0 0;
-    margin-bottom: -1px;
-    position: relative;
-    z-index: 1;
+    grid-auto-flow: row;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px;
   }
   .portal-tcc-workspace-tabs .portal-tcc-tab-list > button {
-    flex: 1 0 132px;
+    min-height: 46px;
+    padding: 6px;
+    border-radius: 8px;
     margin-bottom: 0;
   }
+  .portal-tcc-workspace-tabs .portal-tcc-tab-list > button[aria-pressed="true"] {
+    min-height: 54px;
+    border-bottom-color: var(--portal-brand-action-border);
+  }
+  .portal-tcc-workspace-content { margin-top: 4px; border-radius: 9px; }
 }
 .portal-tcc-workspace-content .portal-section-header { color: var(--portal-text-dark); }
 .portal-tcc-workspace-content .portal-section-header h2 { font-size: var(--portal-type-content); font-weight: 700; letter-spacing: .02em; text-transform: none; }

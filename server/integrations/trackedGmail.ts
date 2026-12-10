@@ -186,8 +186,9 @@ async function dispatchClaimedEmail(input: TrackedEmailInput, ports: TrackedGmai
     auditCopyMode: input.auditCopyMode || record.auditCopyMode,
     auditCopyEmail: currentAuditCopyEmail(input,ports,record),
   }));
-  if (input.additionalRecipients) record.additionalRecipients = normalizedCopies(input.additionalRecipients)
-    .filter(email => email !== record.recipient);
+  if(record.auditCopyMode==='sensitive')record.additionalRecipients=[];
+  else if(input.additionalRecipients)record.additionalRecipients=normalizedCopies(input.additionalRecipients)
+    .filter(email=>email!==record.recipient);
   const additionalRecipients = record.additionalRecipients;
   if (additionalRecipients?.length) record.cc = record.cc?.filter(email => !additionalRecipients.includes(email));
   // A pending legacy reply can be threaded before its next safe dispatch.
