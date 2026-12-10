@@ -3643,7 +3643,7 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
       record=process;
     }else{
       if(!canRegisterProcess(owner))return res.status(403).json({error:'O cadastro está disponível para alunos autorizados.'});
-      const draft=registrationDraftsStore[owner];
+      const draft=Object.values(registrationDraftsStore).find(item=>item.ownerEmail===owner);
       if(!draft || Date.parse(draft.expiresAt)<=Date.now() || draft.schemaRevision!==Number(currentSettings.integrationStudio?.revision||0)){
         return res.status(409).json({error:'Salve o rascunho atualizado antes de confirmar o e-mail.'});
       }
@@ -3705,20 +3705,19 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
         const addresses='answers' in record ? draftContactAddresses(record.answers) : processContactAddresses(record);
         const match=findContactCheck(record.contactChecks,addresses,digest);
         if(!match)continue;
-        const action=CONTACT_CONFIRMATION_PATH+token;
-        if(match.check.confirmedAt)return res.send(contactConfirmationPage(action,'O e-mail já está confirmado.'));
-        if(req.method!=='POST')return res.send(contactConfirmationPage(action));
+        if(match.check.confirmedAt)return res.send(contactConfirmationPage('already-confirmed'));
+        if(req.method!=='POST')return res.send(contactConfirmationPage());
         const previous=record.contactChecks;
         const updated={...previous,[match.field]:{...match.check,confirmedAt:new Date().toISOString()}};
         record.contactChecks=updated;
         try{await persistPortalStateDurably();}catch{
           if(record.contactChecks===updated)record.contactChecks=previous;
-          return res.status(503).send(contactConfirmationPage(action,'Não foi possível registrar a confirmação. Reabra o link e tente novamente.'));
+          return res.status(503).send(contactConfirmationPage('try-again'));
         }
-        return res.send(contactConfirmationPage(action,'E-mail confirmado no Portal TCC.'));
+        return res.send(contactConfirmationPage('confirmed'));
       }
     }
-    return res.status(404).send(contactConfirmationPage('','Este link expirou ou o endereço foi atualizado. Solicite um novo link a quem fez o cadastro.'));
+    return res.status(404).send(contactConfirmationPage('expired'));
   };
   app.get(CONTACT_CONFIRMATION_PATH+':token',addressConfirmationRate,confirmRegistrationContact);
   app.post(CONTACT_CONFIRMATION_PATH+':token',addressConfirmationRate,confirmRegistrationContact);

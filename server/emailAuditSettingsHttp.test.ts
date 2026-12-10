@@ -140,7 +140,9 @@ test('registration contact links confirm only the exact current address, includi
     assert.equal(opened.status,200);
     assert.match(opened.headers.get('cache-control')||'',/no-store/);
     assert.equal(opened.headers.get('referrer-policy'),'origin');
-    assert.match(await opened.text(),/Confirmar meu e-mail/);
+    const confirmationHtml=await opened.text();
+    assert.match(confirmationHtml,/<form method="post"><button type="submit">Confirmar meu e-mail/);
+    assert.ok(!confirmationHtml.includes(firstLink));
     assert.equal((await getDraft()).contactChecks.ORIENTADOR_EMAIL.confirmedAt,undefined);
     const confirmed=await f.request(firstLink,'','POST');
     assert.equal(confirmed.status,200);

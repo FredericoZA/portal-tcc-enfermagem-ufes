@@ -27,6 +27,15 @@ export function findContactCheck(checks: RegistrationContactChecks | undefined, 
   }
 }
 
-export function contactConfirmationPage(action: string, message?: string) {
-  return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Confirmação de e-mail | Portal TCC</title></head><body><main><h1>Confirmação de e-mail</h1>${message ? `<p>${message}</p>` : `<p>Confirme se este é o e-mail que você usa como participante de um TCC. Se você não reconhece o cadastro, pode fechar esta página.</p><form method="post" action="${action}"><button type="submit">Confirmar meu e-mail</button></form>`}</main></body></html>`;
+const confirmationMessages = {
+  'already-confirmed': 'O e-mail já está confirmado.',
+  confirmed: 'E-mail confirmado no Portal TCC.',
+  expired: 'Este link expirou ou o endereço foi atualizado. Solicite um novo link a quem fez o cadastro.',
+  'try-again': 'Não foi possível registrar a confirmação. Reabra o link e tente novamente.',
+} as const;
+
+export function contactConfirmationPage(result?: keyof typeof confirmationMessages) {
+  const content = result ? `<p>${confirmationMessages[result]}</p>`
+    : '<p>Confirme se este é o e-mail que você usa como participante de um TCC. Se você não reconhece o cadastro, pode fechar esta página.</p><form method="post"><button type="submit">Confirmar meu e-mail</button></form>';
+  return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Confirmação de e-mail | Portal TCC</title></head><body><main><h1>Confirmação de e-mail</h1>${content}</main></body></html>`;
 }
