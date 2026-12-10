@@ -1,11 +1,22 @@
 import type { AuthorizedStudent } from '../types';
+import { normalizeEmail } from './formatters';
+
+export function accessEntryKey(entry: AuthorizedStudent): string {
+  return JSON.stringify([entry.id, normalizeEmail(entry.email)]);
+}
+
+export function accessGroupKey(entry: AuthorizedStudent): string {
+  return entry.linkedEmailGroup ? `group:${entry.linkedEmailGroup}` : `entry:${accessEntryKey(entry)}`;
+}
 
 export function groupAccessEntries(entries: AuthorizedStudent[]): AuthorizedStudent[][] {
   const groups = new Map<string, AuthorizedStudent[]>();
   for (const entry of entries) {
-    const key = entry.linkedEmailGroup ? `group:${entry.linkedEmailGroup}` : `entry:${entry.id}`;
+    const key = accessGroupKey(entry);
     const group = groups.get(key) ?? [];
-    group.push(entry);
+    const existing = group.findIndex(candidate => accessEntryKey(candidate) === accessEntryKey(entry));
+    if (existing < 0) group.push(entry);
+    else if (entry.active && !group[existing].active) group[existing] = entry;
     groups.set(key, group);
   }
   return [...groups.values()].map(group => group.sort((first, second) =>

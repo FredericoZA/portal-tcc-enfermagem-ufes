@@ -31,7 +31,7 @@ import { loadTableConfig, type ColumnDef } from './TableColumnSelectorPanel';
 import { loadGlobalTableConfig, type TableTextFormat } from '../utils/tableFormatters';
 import { SettingsWorkspaceHeaderPortal } from './SettingsWorkspaceModal';
 import { AccessEmailMergeDialog } from './AccessEmailMergeDialog';
-import { groupAccessEntries } from '../utils/linkedEmailAccounts';
+import { accessEntryKey, accessGroupKey, groupAccessEntries } from '../utils/linkedEmailAccounts';
 
 const whiteButton = 'inline-flex min-h-8 items-center justify-center gap-1.5 rounded-full border border-slate-300 bg-white px-3 py-1 text-[9px] font-black tracking-wide text-slate-900 shadow-none transition hover:bg-slate-50 disabled:opacity-50';
 const popupActionButton = 'portal-button-primary inline-flex min-h-8 items-center justify-center gap-1.5 rounded-full border border-[var(--portal-brand-header)] bg-[var(--portal-brand-header)] px-3 py-1 text-[10px] font-black text-white shadow-none transition';
@@ -230,7 +230,7 @@ export const AuthorizedStudentsPanel: React.FC<{ canManage: boolean; embedded?: 
   const activeColumns = columnOrder.filter((key) => DEFAULT_ORDER.includes(key) && (visibleColumns[key] !== false || key === 'nome'));
 
   const addressList = (entries: AuthorizedStudent[]) => entries.map(entry =>
-    <span className="block break-all" key={entry.id}>{entry.email}</span>);
+    <span className="block break-all" key={accessEntryKey(entry)}>{entry.email}</span>);
   const renderCell = (group: AuthorizedStudent[], key: string) => {
     const entry = group[0];
     const linked = group.length > 1;
@@ -291,7 +291,7 @@ export const AuthorizedStudentsPanel: React.FC<{ canManage: boolean; embedded?: 
       <TableScrollWrapper fillHeight>
         <table className="portal-spreadsheet-table portal-responsive-records w-full min-w-[900px] border-collapse text-center text-xs">
           <thead><tr>{activeColumns.map((key) => <th key={key} data-portal-column-key={key} data-portal-mobile-cell={MOBILE_CELLS[key]} data-portal-filter-options={key === 'active' ? Object.values(ACCESS_STATUS).join('|') : undefined} className={`px-3 py-1.5 text-[10px] font-black normal-case tracking-wide ${['active','actions'].includes(key) ? 'text-center' : ''}`}>{ACCESS_COLUMNS.find((column) => column.key === key)?.label || key}</th>)}</tr></thead>
-          <tbody className="divide-y divide-slate-200">{(loading || shown.length === 0) && <tr><td colSpan={activeColumns.length} className="portal-sheet-empty-cell" role="status">{loading ? 'Carregando acessos…' : 'Nenhum acesso encontrado.'}</td></tr>}{shown.map((group) => <tr key={group[0].linkedEmailGroup || group[0].id}>{activeColumns.map((key) => <td key={key} data-portal-mobile-cell={MOBILE_CELLS[key]} data-portal-filter-value={key === 'nome' ? group[0].nome : undefined} className={`px-3 py-1 text-slate-950 ${['active','actions'].includes(key) ? 'text-center' : ''}`}>{renderCell(group, key)}</td>)}</tr>)}</tbody>
+          <tbody className="divide-y divide-slate-200">{(loading || shown.length === 0) && <tr><td colSpan={activeColumns.length} className="portal-sheet-empty-cell" role="status">{loading ? 'Carregando acessos…' : 'Nenhum acesso encontrado.'}</td></tr>}{shown.map((group) => <tr key={accessGroupKey(group[0])}>{activeColumns.map((key) => <td key={key} data-portal-mobile-cell={MOBILE_CELLS[key]} data-portal-filter-value={key === 'nome' ? group[0].nome : undefined} className={`px-3 py-1 text-slate-950 ${['active','actions'].includes(key) ? 'text-center' : ''}`}>{renderCell(group, key)}</td>)}</tr>)}</tbody>
         </table>
       </TableScrollWrapper>
     </div>
@@ -300,7 +300,7 @@ export const AuthorizedStudentsPanel: React.FC<{ canManage: boolean; embedded?: 
       onMerged={async () => { setModal(null); await load(); }} />}
     {modal === 'linked' && <CompactModal title="E-mails vinculados" onClose={() => { if (!saving) setModal(null); }}>
       {managedEntries.length === 0 && <p className="text-sm">Nenhum endereço vinculado.</p>}
-      <ul className="divide-y">{managedEntries.map(entry => <li className="flex flex-wrap items-center justify-between gap-2 py-2" key={entry.id}>
+      <ul className="divide-y">{managedEntries.map(entry => <li className="flex flex-wrap items-center justify-between gap-2 py-2" key={accessEntryKey(entry)}>
         <div className="min-w-0 text-xs"><strong className="block break-words">{entry.email}</strong>{entry.active ? 'Ativo' : 'Inativo'}</div>
         <div className="flex items-center gap-2">
           <button type="button" className={whiteButton} disabled={saving} onClick={() => void toggle(entry)}>{entry.active ? 'Desativar' : 'Ativar'}</button>

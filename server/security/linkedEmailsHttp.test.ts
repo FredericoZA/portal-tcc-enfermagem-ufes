@@ -8,6 +8,21 @@ import path from 'node:path';
 import test from 'node:test';
 import type { AuthorizedStudent, ProcessData, ProcessMembership } from '../../src/types';
 import { DEMO_PROCESSES, INITIAL_SETTINGS } from '../../src/services/demoSeed';
+import { accessGroupKey, duplicateAccessNames, groupAccessEntries } from '../../src/utils/linkedEmailAccounts';
+
+test('access display deduplicates repeated records without merging same-name accounts', () => {
+  const entry: AuthorizedStudent = {
+    id: 'same-id', email: 'joana@ufes.br', nome: 'Joana de Sá', active: true, processIds: [],
+    createdAt: '', updatedAt: '', createdBy: '',
+  };
+  const duplicate = { ...entry, active: false, origin: 'TCC_FORM' } satisfies AuthorizedStudent;
+  const namesake = { ...entry, email: 'joana@example.invalid', nome: 'Joana de Sa' };
+  const groups = groupAccessEntries([duplicate, entry, namesake]);
+  assert.equal(groups.length, 2);
+  assert.deepEqual(groups[0], [entry]);
+  assert.notEqual(accessGroupKey(groups[0][0]), accessGroupKey(groups[1][0]));
+  assert.deepEqual(duplicateAccessNames(groups), [groups]);
+});
 
 test('verified linked addresses share TCCs while preserving process permissions and per-address revocation', { timeout: 70000 }, async () => {
   const directory = await mkdtemp(path.join(tmpdir(), 'portal-linked-emails-'));
