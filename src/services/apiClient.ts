@@ -332,6 +332,8 @@ export const apiClient = {
   saveLegacyEvaluationParticipants:(id:string,data:import('../types/legacyArchive').LegacyEvaluationParticipantsUpdate)=>fetchApi<import('../types/legacyArchive').LegacyEvaluationParticipantsView>(`/api/admin/legacy-academic-records/${encodeURIComponent(id)}/evaluation-participants`,{method:'PUT',body:JSON.stringify(data)}),
   downloadLegacyAdministrativeDocument:(id:string,index:number)=>downloadApiFile(`/api/admin/legacy-academic-records/${encodeURIComponent(id)}/documents/${index}/download`),
   getRegistrationDraft:()=>fetchApi<import('../types/workflowOperations').RegistrationDraft|null>('/api/registration/draft'),
+  requestRegistrationContactCheck:(fieldKey:import('../utils/registrationContactVerification').RegistrationContactField,email:string,processId?:string)=>
+    fetchApi<{contactChecks:import('../utils/registrationContactVerification').RegistrationContactChecks}>('/api/registration/contact-check',{method:'POST',body:JSON.stringify({fieldKey,email,processId})}),
   saveRegistrationDraft:(data:unknown)=>fetchApiRequest<import('../types/workflowOperations').RegistrationDraft>('/api/registration/draft',{method:'PUT',body:JSON.stringify(data)}),
   deleteRegistrationDraft:()=>fetchApi<{deleted:boolean}>('/api/registration/draft',{method:'DELETE'}),
   getAccountViewTargets: () => fetchApi<{email: string; name: string}[]>('/api/account-view/accounts'),

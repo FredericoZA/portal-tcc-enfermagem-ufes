@@ -1,3 +1,5 @@
+import {contactCheckLabel, type RegistrationContactField} from '../utils/registrationContactVerification';
+import {isEmailHeaderAddress} from '../utils/emailAddress';
 import { finalDeliveryBlocker } from '../utils/finalDeliveryGate';
 import {PublicRepositoryFileActions} from '../components/PublicRepositoryFileActions';
 import {openDriveDocument} from '../utils/driveDocumentAccess';
@@ -133,6 +135,7 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
   const [signatureJobs,setSignatureJobs]=useState<SignatureJob[]>([]);
   const ataIsArchived=Boolean(process&&currentAtaArchived(process,signatureJobs));
   const [signatureWorking,setSignatureWorking]=useState('');
+  const [checkingContact,setCheckingContact]=useState(false);
   const [reopeningEvaluation,setReopeningEvaluation]=useState(false);
   const [signatureNotice,setSignatureNotice]=useState<{ok:boolean;text:string;documentType?:string}|null>(null);
   const [verifications,setVerifications]=useState<Array<{documentType:string;version:number;code:string;url:string;sha256?:string;signedAt?:string}>>([]);
@@ -633,6 +636,13 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
     { title: 'Revalidar reserva e carta-convite', confirmLabel: 'Salvar e revalidar', cancelLabel: 'Cancelar', tone: 'warning' },
   );
 
+  const canCheckContacts=isAuthenticated&&!readOnly&&!process.legacyRecord&&process.status!=='CONCLUIDO'&&(isStudent||isAdvisor||isMasterAdmin);
+  const requestContactCheck=async(field:RegistrationContactField,email:string)=>{
+    setCheckingContact(true);
+    try{await apiClient.requestRegistrationContactCheck(field,normalizeEmail(email),process.id);}
+    catch(reason){portalNotice(reason instanceof Error?reason.message:'Não foi possível solicitar a confirmação do e-mail.');}
+    finally{try{await loadData({quiet:true,preserveAcervoDraft:true});}finally{setCheckingContact(false);}}
+  };
   const canEditDefense=isAuthenticated&&(canStudentEdit||(canAdvisorEdit&&isAdvisor)&&!isEvaluationSubmitted&&!isAcervoSubmitted)&&!process.legacyRecord&&process.status!=='CONCLUIDO';
   const defenseDate=new Date(process.defesa.startAt);
   const defenseLocal=Number.isFinite(defenseDate.getTime())?new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(defenseDate).replace(' ','T'):'';
@@ -1073,6 +1083,12 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
                       ? {...withoutRegistrationIdentifiers(member),[property]:value}
                       : withoutRegistrationIdentifiers(member))}
                     : {[key]:{...withoutRegistrationIdentifiers(person),[property]:value}};
+                  const contactField: RegistrationContactField = key==='banca'
+                    ? ('funcao' in person && person.funcao==='EXAMINER_3'?'EXAMINADOR_3_EMAIL':'EXAMINADOR_2_EMAIL')
+                    : ({aluno1:'ALUNO_1_EMAIL',aluno2:'ALUNO_2_EMAIL',orientador:'ORIENTADOR_EMAIL',coorientador:'COORIENTADOR_EMAIL'} as const)[key as 'aluno1'|'aluno2'|'orientador'|'coorientador'];
+                  const loginAddress=normalizeEmail(person.email)===normEmail;
+                  const contactStatus=contactCheckLabel(process.contactChecks?.[contactField],person.email);
+                  const showContactAction=canCheckContacts&&!loginAddress&&isEmailHeaderAddress(person.email)&&contactStatus!=='E-mail confirmado'&&contactStatus!=='Aguardando confirmação';
                   const institution = ('instituicao' in person && person.instituicao) || '';
                   const displayName = (key==='banca'||process.legacyRecord) && typeof person.tratamento==='string' ? plainPersonName(person) : person.nome;
                   return <tr key={`${key}-${person.email||person.nome}`}>
@@ -1080,7 +1096,13 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
                     <td className="font-bold">{inlineField(`Nome — ${role}`,person.nome,value=>field('nome',value),'text',displayName)}</td>
                     <td>{inlineField(`Tratamento — ${role}`,person.tratamento||'',value=>field('tratamento',value),'text',person.tratamento||'Não informado',canEditData,false,student?STUDENT_TREATMENTS:key==='banca'?COMMITTEE_TREATMENTS:FACULTY_TREATMENTS)}</td>
                     <td>{student?<span aria-label="Não se aplica">—</span>:inlineField(`Titulação — ${role}`,'titulacao' in person?person.titulacao||'':'',value=>field('titulacao',value),'text','titulacao' in person?person.titulacao||'Não informada':'Não informada',canEditData,false,ACADEMIC_DEGREES)}</td>
-                    {!readOnly&&<td>{(student?localFormat.showStudentEmail:localFormat.showAdvisorEmail)!==false?inlineField(`E-mail — ${role}`,person.email,value=>field('email',value),'email'):<span aria-label="Não exibido">—</span>}</td>}
+                    {!readOnly&&<td>{(student?localFormat.showStudentEmail:localFormat.showAdvisorEmail)!==false?<>
+                      {inlineField(`E-mail — ${role}`,person.email,value=>field('email',value),'email')}
+                      {(process.contactChecks||canCheckContacts)&&<div className="mt-1 flex flex-wrap justify-center gap-2 text-xs">
+                        <span>{loginAddress&&contactStatus!=='E-mail confirmado'?'E-mail do acesso':contactStatus}</span>
+                        {showContactAction&&<button type="button" className="font-semibold underline disabled:opacity-50" aria-label={`Enviar link de confirmação para ${person.nome}`} disabled={checkingContact} onClick={()=>void requestContactCheck(contactField,person.email)}>Enviar link</button>}
+                      </div>}
+                    </>:<span aria-label="Não exibido">—</span>}</td>}
                     <td className="portal-members-institution">{student?<span className="portal-inline-field-value">UFES</span>:localFormat.showAdvisorInstitution!==false?inlineField(`Instituição — ${role}`,institution,value=>field('instituicao',value),'text',displayParticipantInstitution(institution)):<span aria-label="Não exibido">—</span>}</td>
                   </tr>;
                 })}

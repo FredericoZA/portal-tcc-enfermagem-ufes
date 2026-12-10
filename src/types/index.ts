@@ -262,6 +262,7 @@ export interface ProcessData {
   authorOrder?: 'ALUNO_1_FIRST' | 'ALUNO_2_FIRST';
   previousProtocols?: string[];
   registrationAnswers?: Record<string, string | number | boolean>;
+  contactChecks?: import('../utils/registrationContactVerification').RegistrationContactChecks;
   registrationRevision?: number;
   completedAt?: string;
   id: string;
