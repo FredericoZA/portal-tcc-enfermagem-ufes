@@ -39,4 +39,6 @@ test('process page passes exact frozen job, role-only note and explicit download
  assert.ok(source.includes('signerNote={signatureSignerNote(signingJob,docInfo.signer)}'));
  assert.ok(source.includes('setGovbrDownloadOnly(!canRequestSignature)'));
  assert.ok(source.includes('downloadOnly={govbrDownloadOnly} initialJob={frozenGovbrDownloadJob('));
+ const downloadCalls = source.match(/frozenGovbrDownloadJob\([^\n]+?signatureJobs,normEmail\)/g) ?? [];
+ assert.equal(downloadCalls.length,2,'both Gov.br download lookups use the registered process address for linked sessions');
 });
