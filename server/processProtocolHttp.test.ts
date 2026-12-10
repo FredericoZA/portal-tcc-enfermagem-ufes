@@ -21,7 +21,7 @@ const reference=(sequence:number)=>encodeURIComponent(code(sequence));
 function initialState(processes:ProcessData[]=[],extra:Record<string,unknown>={}){
   const now=new Date().toISOString();
   return {
-    settings:{...structuredClone(INITIAL_SETTINGS),masterEmail:master,ownerEmail:master,commissionPresidentEmail:'',academicCycles:[],calendarId:'',documentModels:{},installationProfile:{...DEFAULT_INSTALLATION_PROFILE,internalEmailDomains:['protocol.invalid']}},
+    settings:{...structuredClone(INITIAL_SETTINGS),masterEmail:master,ownerEmail:master,commissionPresidentEmail:'',academicCycles:[],calendarId:'',documentModels:{},installationProfile:{...DEFAULT_INSTALLATION_PROFILE,internalEmailDomains:['protocol.invalid'],studentEmailDomains:['protocol.invalid']}},
     processes,memberships:[],signatureJobs:[],legacyAcademicRecords:[],auditLogs:[],
     authorizedStudents:authors.map((email,index)=>({id:`access-${index}`,email,nome:`Autora de Teste ${index+1}`,active:true,roles:['STUDENT'],accessType:'STUDENT',processIds:[],origin:'MASTER_LIST',createdBy:master,createdAt:now,updatedAt:now})),
     ...extra,
@@ -79,7 +79,9 @@ function registerProcess(f:Awaited<ReturnType<typeof fixture>>,index:number,coau
   return f.request('/api/processes',authors[index],'POST',{registrationAnswers:{
     ALUNO_1_NOME:'Autora de Teste',ALUNO_1_MATRICULA:`2030000${index}`,ALUNO_1_EMAIL:authors[index],TEM_ALUNO_2:'Não',
     ORIENTADOR_NOME:'Orientador de Teste',ORIENTADOR_EMAIL:distinctBoard?`advisor-${index}@protocol.invalid`:advisor,ORIENTADOR_SIAPE:'1234567',TEM_COORIENTADOR:'Não',
+    EXAMINADOR_2_DOCENTE_ATIVO: 'Não',
     EXAMINADOR_2_NOME:'Examinador de Teste',EXAMINADOR_2_EMAIL:distinctBoard?`examiner-1-${index}@protocol.invalid`:'examiner-1@protocol.invalid',EXAMINADOR_2_INSTITUICAO:'UFES',
+    EXAMINADOR_3_DOCENTE_ATIVO: 'Não',
     EXAMINADOR_3_NOME:'Examinadora de Teste',EXAMINADOR_3_EMAIL:distinctBoard?`examiner-2-${index}@protocol.invalid`:'examiner-2@protocol.invalid',EXAMINADOR_3_INSTITUICAO:'UFES',
     TITULO:'Trabalho de Teste da Sequência',DEFESA_DATA_HORA:defenseAt,DEFESA_LOCAL:'Auditório do Prédio do Departamento de Enfermagem - CCS/UFES',
     ...(coauthorIndex === undefined ? {} : {

@@ -20,11 +20,12 @@ export function setProcessLink(id:string|null,section:ProcessSection|null=null,p
 }
 
 /** The workflow chooses the initial tab and each real stage transition; manual navigation stays possible. */
-export function processWorkflowSection(process:Pick<ProcessData,'etapaAtual'|'defesa'|'avaliacao'|'status'>):ProcessSection {
+export function processWorkflowSection(process:Pick<ProcessData,'etapaAtual'|'status'|'acervo'>):ProcessSection {
  const stage=process.etapaAtual;
  if(process.status==='CONCLUIDO'||stage==='CONCLUIDO')return 'docs';
  if(stage==='REPOSITORIO')return 'acervo';
- if(stage==='DOCUMENTOS'||stage==='ASSINATURA')return 'docs';
+ if(stage==='ASSINATURA')return process.acervo?.submittedAt?'docs':'avaliacao';
+ if(stage==='DOCUMENTOS')return 'docs';
  if(['DEFESA','AVALIACAO'].includes(stage))return 'avaliacao';
  return 'cadastral';
 }

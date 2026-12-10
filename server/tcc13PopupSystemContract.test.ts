@@ -106,7 +106,7 @@ test('login ativo preserva configurações publicadas e acesso por e-mail e cód
   const end=source.indexOf('\n      )}',start);
   assert.ok(end>start);
   const login=source.slice(start,end);
-  assert.match(login,/Entrar com Google/);
+  assert.match(login,/Entrar com e-mail .* ou Google/);
   assert.match(login,/aria-expanded=\{showCodeLogin\} aria-controls="portal-login-code"/);
   assert.match(login,/type="email"/);
   assert.match(login,/autoComplete="one-time-code"/);

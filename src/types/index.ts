@@ -253,6 +253,8 @@ export interface AuthorizedStudent {
   revokedBy?: string;
   revocationReason?: string;
   manualRevocation?: boolean;
+  linkedEmailGroup?: string;
+  linkedLoginOnly?: boolean;
 }
 
 export interface ProcessData {
@@ -457,7 +459,7 @@ export interface GlobalSettings {
   calendarId?: string;
   driveRootFolderId?: string;
   templateIds?: Record<string, string>;
-  emailConfig?: { auditEmailsEnabled?: boolean; auditCopyEmail?: string; roomReservationDepartmentEmail?: string; roomReservationDepartmentEnabled?: boolean; roomReservationEmailCentralized?: boolean; [key: string]: any };
+  emailConfig?: { auditEmailsEnabled?: boolean; auditCopyEmail?: string; auditEmailTypes?: import('../utils/emailAuditSettings').EmailAuditType[]; roomReservationDepartmentEmail?: string; roomReservationDepartmentEnabled?: boolean; roomReservationEmailCentralized?: boolean; [key: string]: any };
   integrationStudio?: IntegrationStudioSettings;
   integrationStudioDraft?: IntegrationStudioSettings;
   documentModels?: Record<string, {

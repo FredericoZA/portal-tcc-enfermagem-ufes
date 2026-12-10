@@ -8,7 +8,7 @@ const panel = readFileSync('src/components/InfrastructureIntegrationsPanel.tsx',
 test('recovery is the fifth process tab, restricted to Master and mounted only when selected',()=>{
   assert.doesNotMatch(panel,/WorkflowRecoveryPanel|Andamento e retomada dos processos/);
   const detail=readFileSync('src/pages/ProcessoDetailPage.tsx','utf8');
-  assert.match(detail,/id:'docs'.*id:'andamento',label:'Andamento e retomada do processo',icon:RefreshCw,show:isMasterAdmin&&!readOnly/);
+  assert.match(detail,/id:'docs'[\s\S]*?id:'andamento',label:'Andamento e retomada do processo',icon:RefreshCw,show:isMasterAdmin&&!readOnly/);
   assert.match(detail,/isMasterAdmin&&!readOnly&&isTabVisible\('andamento'\).*WorkflowRecoveryPanel processId={process.id}/);
   assert.match(detail,/activeTab==='andamento'&&\(!isMasterAdmin\|\|readOnly\)/);
   assert.match(detail,/activeTab!=='andamento'/);

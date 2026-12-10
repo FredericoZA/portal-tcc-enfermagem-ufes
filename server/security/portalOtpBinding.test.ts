@@ -58,7 +58,7 @@ test('HTTP OTP: ACK sem recebimento não autentica; inválido, expirado e falha 
   const isValidPortalEmail=runInNewContext(ts.transpileModule('('+emailValidator+')',{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText,{normalizeEmail});
   const context={app,Date,Error,normalizeEmail,isValidPortalEmail,allowOtpRequestFromIp:()=>true,canRequestPortalAccess:(email:string)=>email.endsWith('@example.invalid'),
    enforceMinimumResponseTime:async()=>{},currentSettings:{},resolveInstallationProfile:()=>({portalName:'Portal fictício'}),readOtpChallengeCookie,setOtpChallengeCookie,OtpResendCooldownError,verifyPortalOtp,assertPortalSessionConfigured,setPortalSessionCookie,
-   GmailDeliveryError,requestAuditedPortalOtp:async(input:Parameters<typeof requestPortalOtp>[0])=>{
+   GmailDeliveryError,scheduleAccessCodeAudit:()=>{},requestAuditedPortalOtp:async(input:Parameters<typeof requestPortalOtp>[0])=>{
     if(input.email==='delivery-failure@example.invalid')throw Error('Entrega sintética recusada');
     if(input.email==='quota@example.invalid')throw new GmailDeliveryError('Daily sending limit exceeded','REJECTED',403);
     return requestPortalOtp(input);

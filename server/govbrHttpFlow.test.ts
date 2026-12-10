@@ -132,6 +132,9 @@ test('Gov.br HTTP isolado: permissões, PDF pendente, conferência por hash, arq
     assert.equal((await request(`${endpoint}/approve`,confirmation)).body.status,'ARCHIVED','Gov.br arquivado permanece preservado');
     const archivedDownload=await fetch(`${base}/api/processes/govbr-test/documents/doc-declaracao/download`,{headers:sessionHeaders('master@portal.local')});
     assert.equal(archivedDownload.status,200);assert.deepEqual(Buffer.from(await archivedDownload.arrayBuffer()),returned);
+    const unsignedAta='/api/processes/govbr-ata/evaluation/unsigned-ata.pdf';
+    assert.equal((await request(unsignedAta,undefined,'')).status,401);
+    assert.equal((await request(unsignedAta,undefined,ataFixture.orientador.email)).status,404);
     const prepareAta='/api/processes/govbr-ata/documents/ATA/sign';
     for(const provider of ['ASTEN','GOV_BR']){
       assert.equal((await request(prepareAta,{provider},examinerEmail)).status,403);
@@ -152,6 +155,17 @@ test('Gov.br HTTP isolado: permissões, PDF pendente, conferência por hash, arq
     await assertRepositoryBlocked();
     const ataOriginal=Buffer.from(await(await fetch(`${base}${ataEndpoint}/download`,{headers:sessionHeaders(ataFixture.orientador.email)})).arrayBuffer());
     assert.equal(ataOriginal.subarray(0,5).toString(),'%PDF-');
+    const viewAta=()=>fetch(base+unsignedAta,{headers:sessionHeaders(ataFixture.orientador.email),redirect:'manual'});
+    const unsignedPreview=await viewAta();
+    assert.equal(unsignedPreview.status,200);
+    assert.match(unsignedPreview.headers.get('content-type')||'',/^application\/pdf/);
+    assert.match(unsignedPreview.headers.get('content-disposition')||'',/^inline;.*ata-sem-assinatura\.pdf/);
+    assert.equal(unsignedPreview.headers.get('cache-control'),'private, no-store');
+    assert.equal(unsignedPreview.headers.get('location'),null);
+    assert.deepEqual(Buffer.from(await unsignedPreview.arrayBuffer()),ataOriginal);
+    for(const email of [examinerEmail,ataFixture.aluno1.email,'foreign@example.invalid']){
+      assert.equal((await request(unsignedAta,undefined,email)).status,404);
+    }
     const examinerPdf=await fetch(`${base}${ataEndpoint}/download`,{headers:sessionHeaders(examinerEmail)});
     assert.equal(examinerPdf.status,200);assert.deepEqual(Buffer.from(await examinerPdf.arrayBuffer()),ataOriginal);
     for(const email of [ataFixture.aluno1.email,ataFixture.aluno2.email,ataFixture.coorientador!.email])assert.equal((await fetch(`${base}${ataEndpoint}/download`,{headers:sessionHeaders(email)})).status,200);
@@ -165,6 +179,9 @@ test('Gov.br HTTP isolado: permissões, PDF pendente, conferência por hash, arq
     const ataReturned=await pdfWithTestSignature(ataOriginal,{signatureCount:6,earlierRevisionSignatures:true});
     const ataReceived=await request(`${ataEndpoint}/complete`,{fileName:'ata-teste.pdf',contentBase64:ataReturned.toString('base64')},ataFixture.orientador.email);
     assert.equal(ataReceived.status,200,JSON.stringify(ataReceived.body));
+    const afterReturnPreview=await viewAta();
+    assert.equal(afterReturnPreview.status,200);
+    assert.deepEqual(Buffer.from(await afterReturnPreview.arrayBuffer()),ataOriginal,'a devolução ainda não arquivada não substitui a ata sem assinatura');
     await assertRepositoryBlocked();
     assert.equal((await request(`${ataEndpoint}/download?kind=returned`,undefined,examinerEmail)).status,403);
     const ataApproval={sha256:ataReceived.body.govbrReview.sha256,itiApproved:true,signerMatches:true,documentMatches:true};
@@ -176,6 +193,7 @@ test('Gov.br HTTP isolado: permissões, PDF pendente, conferência por hash, arq
     assert.deepEqual(ataArchived.body.signers.map((signer:{status:string})=>signer.status),['SIGNED','SIGNED','SIGNED','SIGNED','SIGNED','SIGNED']);
     const repository=await request('/api/processes/govbr-ata',undefined,ataFixture.aluno1.email);
     assert.equal(repository.body.etapaAtual,'REPOSITORIO');
+    assert.equal((await viewAta()).status,404);
     assert.equal(repository.body.status,'AGUARDANDO_DADOS_FINAIS');
     const duplicateAta=await request('/api/processes/govbr-ata/documents/ATA/sign',{provider:'GOV_BR'},ataFixture.orientador.email);
     assert.equal(duplicateAta.status,409);

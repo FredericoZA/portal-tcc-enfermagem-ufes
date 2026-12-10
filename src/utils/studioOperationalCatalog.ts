@@ -16,7 +16,7 @@ export const OPERATIONAL_EMAIL_ROUTING = {
  'email-reserva-autores': {audience:'participants', event:'TCC_CREATED', trigger:'Cópia informativa da solicitação de reserva', recipients:'Autores e orientador'},
  'email-comprovante-reserva': {audience:'reservation-response', event:'LOCATION_CONFIRMED', trigger:'Aceite registrado pelo responsável pela reserva', recipients:'Responsável pela reserva, autores e orientador'},
  'email-local-indisponivel': {audience:'reservation-response', event:'LOCATION_CONFIRMED', trigger:'Recusa registrada pelo responsável pela reserva', recipients:'Responsável pela reserva, autores e orientador'},
- 'email-convite': {audience:'committee', event:'LOCATION_CONFIRMED', trigger:'Reserva confirmada e carta-convite gerada', recipients:'Dois examinadores em Para; autores, orientação, coorientação quando houver e Master em cópia'},
+ 'email-convite': {audience:'committee', event:'LOCATION_CONFIRMED', trigger:'Reserva confirmada e carta-convite gerada', recipients:'Dois examinadores em Para. Autores, orientação e coorientação, quando houver, em cópia. Cópia de auditoria conforme a configuração do Portal.'},
  'email-entrega-repositorio': {audience:'participants', event:'ATA_SIGNED', trigger:'Arquivamento da ata com as assinaturas exigidas', recipients:'Autores e orientador'},
  'email-assinatura-termo': {audience:'participants', event:'REPOSITORY_SUBMITTED', trigger:'Entrega com publicação autorizada, quando o aviso está vinculado à etapa', recipients:'Autores e orientador'},
  'email-conclusao': {audience:'all-participants', event:'PROCESS_COMPLETED', trigger:'Conclusão após arquivamento dos documentos exigidos', recipients:'Autores, orientador, coorientador, examinadores e presidência conforme os vínculos do TCC'},

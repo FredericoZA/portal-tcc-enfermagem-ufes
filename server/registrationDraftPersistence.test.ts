@@ -17,7 +17,7 @@ function setup(durable:boolean,outcome:'ok'|'missing'|'failure'='ok'){
   const calls={scoped:0,snapshot:0};
   const context={Error,registrationRequestTiming,app:{put:(path:string,auth:unknown,applicant:unknown,callback:typeof handler)=>{
     assert.equal(path,'/api/registration/draft');assert.equal(auth,'authenticated');assert.equal(applicant,'applicant');handler=callback;
-  }},requireAuthenticated:'authenticated',requireRegistrationApplicant:'applicant',getPortalIdentity:()=>({email:owner}),processesStore:[],registrationDraftsStore:{} as Record<string,unknown>,currentSettings:{integrationStudio:{revision:9}},saveRegistrationDraft,DraftConflict,getSupabaseRuntimeStatus:()=>({durablePersistenceReady:durable}),currentPortalRuntimeRevision:()=>40,remotePersistenceQueue:Promise.resolve(),
+  }},requireAuthenticated:'authenticated',requireRegistrationApplicant:'applicant',getPortalIdentity:()=>({email:owner}),authoredProcess:()=>undefined,registrationDraftsStore:{} as Record<string,unknown>,currentSettings:{integrationStudio:{revision:9}},saveRegistrationDraft,DraftConflict,getSupabaseRuntimeStatus:()=>({durablePersistenceReady:durable}),currentPortalRuntimeRevision:()=>40,remotePersistenceQueue:Promise.resolve(),
   saveRegistrationDraftRuntimeState:async(email:string,draft:any,expected:number,authorized:number)=>{
     calls.scoped++;assert.equal(email,owner);assert.equal(draft.ownerEmail,owner);assert.equal(expected,0);assert.equal(authorized,40);
     await pending;if(outcome==='failure')throw Error('commit not confirmed');return outcome!=='missing';

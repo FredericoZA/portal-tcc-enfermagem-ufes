@@ -5,6 +5,8 @@ import {
   Download,
   FileSpreadsheet,
   Loader2,
+  Link2,
+  Unlink2,
   Plus,
   Pencil,
   Trash2,
@@ -28,6 +30,8 @@ import { TableScrollWrapper } from './TableScrollWrapper';
 import { loadTableConfig, type ColumnDef } from './TableColumnSelectorPanel';
 import { loadGlobalTableConfig, type TableTextFormat } from '../utils/tableFormatters';
 import { SettingsWorkspaceHeaderPortal } from './SettingsWorkspaceModal';
+import { AccessEmailMergeDialog } from './AccessEmailMergeDialog';
+import { groupAccessEntries } from '../utils/linkedEmailAccounts';
 
 const whiteButton = 'inline-flex min-h-8 items-center justify-center gap-1.5 rounded-full border border-slate-300 bg-white px-3 py-1 text-[9px] font-black tracking-wide text-slate-900 shadow-none transition hover:bg-slate-50 disabled:opacity-50';
 const popupActionButton = 'portal-button-primary inline-flex min-h-8 items-center justify-center gap-1.5 rounded-full border border-[var(--portal-brand-header)] bg-[var(--portal-brand-header)] px-3 py-1 text-[10px] font-black text-white shadow-none transition';
@@ -89,10 +93,11 @@ export const AuthorizedStudentsPanel: React.FC<{ canManage: boolean; embedded?: 
   const issues=useMemo(()=>accessImportIssues(importRows),[importRows]);
   const sourceChanged=()=>{importRevision.current++;setReading(false);setImportRows([]);setImportError('');};
   const [dragging,setDragging]=useState(false);
-  const [modal, setModal] = useState<'add' | 'edit' | 'list' | null>(null);
+  const [modal, setModal] = useState<'add' | 'edit' | 'list' | 'link' | 'linked' | null>(null);
+  const [managedLinkGroup, setManagedLinkGroup] = useState('');
   const [editingAccess, setEditingAccess] = useState<AuthorizedStudent | null>(null);
   const [editError, setEditError] = useState('');
-  const canEditEmail = !editingAccess || canEditAccessListEmail(editingAccess);
+  const canEditEmail = !editingAccess || (!editingAccess.linkedEmailGroup && canEditAccessListEmail(editingAccess));
 
   const openAccessEditor = (entry?: AuthorizedStudent) => {
     setEditingAccess(entry ?? null);
@@ -206,32 +211,52 @@ export const AuthorizedStudentsPanel: React.FC<{ canManage: boolean; embedded?: 
     } finally {setPreparingGoogleTemplate(false);}
   };
 
+  const accessGroups = useMemo(() => groupAccessEntries(entries), [entries]);
+  const managedEntries = accessGroups.find(group => group[0].linkedEmailGroup === managedLinkGroup) ?? [];
+  const unlink = async (entry: AuthorizedStudent) => {
+    if (!await portalConfirm(`Desvincular ${entry.email} desta conta?`)) return;
+    setSaving(true);
+    try { await apiClient.unlinkAccessEmail(entry.id); await load(); }
+    catch (error) { portalNotice(error instanceof Error ? error.message : 'Falha ao remover o vínculo.'); }
+    finally { setSaving(false); }
+  };
   const filtered = useMemo(() => {
     const term = search.trim().toLocaleLowerCase('pt-BR');
-    return entries
-      .filter((entry) => !term || `${entry.nome} ${entry.email} ${roleLabels[administrativeRole(entry)] || ''} ${entry.origin || ''}`.toLocaleLowerCase('pt-BR').includes(term))
-      .sort((a, b) => String(a.nome || '').localeCompare(String(b.nome || ''), 'pt-BR', { sensitivity: 'base' }));
-  }, [entries, search]);
+    return accessGroups
+      .filter(group => !term || group.some(entry => `${entry.nome} ${entry.email} ${roleLabels[administrativeRole(entry)] || ''} ${entry.origin || ''}`.toLocaleLowerCase('pt-BR').includes(term)))
+      .sort(([first], [second]) => first.nome.localeCompare(second.nome, 'pt-BR', { sensitivity: 'base' }));
+  }, [accessGroups, search]);
   const shown = filtered;
   const activeColumns = columnOrder.filter((key) => DEFAULT_ORDER.includes(key) && (visibleColumns[key] !== false || key === 'nome'));
 
-  const renderCell = (entry: AuthorizedStudent, key: string) => {
+  const addressList = (entries: AuthorizedStudent[]) => entries.map(entry =>
+    <span className="block break-all" key={entry.id}>{entry.email}</span>);
+  const renderCell = (group: AuthorizedStudent[], key: string) => {
+    const entry = group[0];
+    const linked = group.length > 1;
+    if (entry.linkedEmailGroup && key === 'actions' && canManage) return (
+      <button type="button" className="portal-toolbar-icon-button" aria-label={`Gerenciar e-mails de ${entry.nome}`}
+        onClick={() => { setManagedLinkGroup(entry.linkedEmailGroup!); setModal('linked'); }}>
+        <Link2 aria-hidden="true" className="h-3.5 w-3.5" />
+      </button>
+    );
     const adminRole = administrativeRole(entry);
     if (key === 'nome') return <>
       <span className="font-bold">{entry.nome}</span>
       <details className="portal-record-summary">
         <summary>Detalhes</summary>
         <dl className="space-y-1">
-          <div><dt className="font-semibold">E-mail</dt><dd>{entry.email}</dd></div>
+          <div><dt className="font-semibold">E-mail</dt><dd>{addressList(group)}</dd></div>
           <div><dt className="font-semibold">Origem</dt><dd>{entry.origin === 'MASTER_LIST' ? 'Lista / manual' : 'Processo'}</dd></div>
         </dl>
       </details>
     </>;
-    if (key === 'email') return <span className="break-all">{entry.email}</span>;
+    if (key === 'email') return addressList(group);
     if (key === 'origin') return <span className="text-[9px] font-bold">{entry.origin === 'MASTER_LIST' ? 'Lista / manual' : 'Processo'}</span>;
     if (key === 'role') return canManage && entry.origin === 'MASTER_LIST'
       ? <select aria-label={`Qualidade de ${entry.nome}`} value={adminRole} onChange={(event) => void changeRole(entry, event.target.value as ProcessRole)} className="rounded-md border border-slate-300 bg-white px-2 py-1 text-[9px] font-bold">{roles.map((item) => <option key={item} value={item}>{roleLabels[item]}</option>)}</select>
       : <span className="text-[9px] font-bold">{roleLabels[adminRole]}</span>;
+    if (key === 'active' && linked) return <span>{group.filter(member => member.active).length} de {group.length} ativos</span>;
     if (key === 'active') return canManage
       ? <button type="button" onClick={() => void toggle(entry)} className={`inline-flex min-h-7 items-center gap-1 rounded-md border px-2 py-1 text-[8px] font-black normal-case ${entry.active ? 'border-emerald-300 bg-emerald-50 text-emerald-800' : 'border-slate-300 bg-slate-100 text-slate-700'}`}>{entry.active ? <UserCheck className="h-3 w-3" /> : <UserX className="h-3 w-3" />}{entry.active ? ACCESS_STATUS.active : ACCESS_STATUS.inactive}</button>
       : <span className="text-[9px]">{entry.active ? ACCESS_STATUS.active : ACCESS_STATUS.inactive}</span>;
@@ -251,6 +276,7 @@ export const AuthorizedStudentsPanel: React.FC<{ canManage: boolean; embedded?: 
   const toolbar = <div className="flex flex-wrap items-center justify-end gap-1.5">
     {canManage && <>
       <button type="button" onClick={() => openAccessEditor()} className="portal-toolbar-icon-button" title="Adicionar acesso" aria-label="Adicionar acesso"><Plus className="h-3.5 w-3.5" /></button>
+      <button type="button" onClick={() => setModal('link')} className="portal-toolbar-icon-button" title="Vincular e-mails" aria-label="Vincular e-mails"><Link2 className="h-3.5 w-3.5" aria-hidden="true" /></button>
       <button type="button" onClick={() => {sourceChanged();setModal('list');}} className="portal-toolbar-icon-button" title="Enviar lista de acessos" aria-label="Enviar lista de acessos"><FileSpreadsheet className="h-3.5 w-3.5" /></button>
     </>}
     {canManage && <span className="portal-toolbar-group-divider" role="separator" aria-orientation="vertical" />}
@@ -265,10 +291,25 @@ export const AuthorizedStudentsPanel: React.FC<{ canManage: boolean; embedded?: 
       <TableScrollWrapper fillHeight>
         <table className="portal-spreadsheet-table portal-responsive-records w-full min-w-[900px] border-collapse text-center text-xs">
           <thead><tr>{activeColumns.map((key) => <th key={key} data-portal-column-key={key} data-portal-mobile-cell={MOBILE_CELLS[key]} data-portal-filter-options={key === 'active' ? Object.values(ACCESS_STATUS).join('|') : undefined} className={`px-3 py-1.5 text-[10px] font-black normal-case tracking-wide ${['active','actions'].includes(key) ? 'text-center' : ''}`}>{ACCESS_COLUMNS.find((column) => column.key === key)?.label || key}</th>)}</tr></thead>
-          <tbody className="divide-y divide-slate-200">{(loading || shown.length === 0) && <tr><td colSpan={activeColumns.length} className="portal-sheet-empty-cell" role="status">{loading ? 'Carregando acessos…' : 'Nenhum acesso encontrado.'}</td></tr>}{shown.map((entry, entryIndex) => <tr key={`${entry.id}-${entry.origin}-${entryIndex}`}>{activeColumns.map((key) => <td key={key} data-portal-mobile-cell={MOBILE_CELLS[key]} data-portal-filter-value={key === 'nome' ? entry.nome : undefined} className={`px-3 py-1 text-slate-950 ${['active','actions'].includes(key) ? 'text-center' : ''}`}>{renderCell(entry, key)}</td>)}</tr>)}</tbody>
+          <tbody className="divide-y divide-slate-200">{(loading || shown.length === 0) && <tr><td colSpan={activeColumns.length} className="portal-sheet-empty-cell" role="status">{loading ? 'Carregando acessos…' : 'Nenhum acesso encontrado.'}</td></tr>}{shown.map((group) => <tr key={group[0].linkedEmailGroup || group[0].id}>{activeColumns.map((key) => <td key={key} data-portal-mobile-cell={MOBILE_CELLS[key]} data-portal-filter-value={key === 'nome' ? group[0].nome : undefined} className={`px-3 py-1 text-slate-950 ${['active','actions'].includes(key) ? 'text-center' : ''}`}>{renderCell(group, key)}</td>)}</tr>)}</tbody>
         </table>
       </TableScrollWrapper>
     </div>
+
+    {modal === 'link' && <AccessEmailMergeDialog groups={accessGroups} onClose={() => setModal(null)}
+      onMerged={async () => { setModal(null); await load(); }} />}
+    {modal === 'linked' && <CompactModal title="E-mails vinculados" onClose={() => { if (!saving) setModal(null); }}>
+      {managedEntries.length === 0 && <p className="text-sm">Nenhum endereço vinculado.</p>}
+      <ul className="divide-y">{managedEntries.map(entry => <li className="flex flex-wrap items-center justify-between gap-2 py-2" key={entry.id}>
+        <div className="min-w-0 text-xs"><strong className="block break-words">{entry.email}</strong>{entry.active ? 'Ativo' : 'Inativo'}</div>
+        <div className="flex items-center gap-2">
+          <button type="button" className={whiteButton} disabled={saving} onClick={() => void toggle(entry)}>{entry.active ? 'Desativar' : 'Ativar'}</button>
+          <button type="button" className="portal-toolbar-icon-button" disabled={saving} aria-label={`Editar ${entry.email}`} onClick={() => openAccessEditor(entry)}><Pencil className="h-3.5 w-3.5" /></button>
+          <button type="button" className="portal-toolbar-icon-button" disabled={saving} title="Desvincular" aria-label={`Desvincular ${entry.email}`} onClick={() => void unlink(entry)}><Unlink2 className="h-3.5 w-3.5" /></button>
+        </div>
+      </li>)}</ul>
+      <div className="mt-3 flex justify-end"><button type="button" className={whiteButton} onClick={() => setModal(null)} disabled={saving}>Fechar</button></div>
+    </CompactModal>}
 
     {modal === 'add' && <CompactModal title="Adicionar acesso" onClose={() => setModal(null)}><form onSubmit={add} className="space-y-2"><div className="grid gap-2 sm:grid-cols-2"><label><span className="mb-1 block text-[9px] font-black normal-case text-slate-600">Nome completo</span><input required value={nome} onChange={(event) => setNome(event.target.value)} className={inputClass} /></label><label><span className="mb-1 block text-[9px] font-black normal-case text-slate-600">E-mail</span><input required type="email" value={email} onChange={(event) => setEmail(event.target.value)} className={inputClass} placeholder="usuario@gmail.com" /></label></div><p className="text-[10px] leading-4 text-slate-600">O acesso é definido por esta lista. O e-mail não precisa pertencer a um domínio institucional.</p><div className="flex justify-end pt-1"><button disabled={saving} className={popupActionButton}>{saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}Adicionar</button></div></form></CompactModal>}
 
@@ -285,7 +326,7 @@ export const AuthorizedStudentsPanel: React.FC<{ canManage: boolean; embedded?: 
               <input type="email" required value={email} onChange={event => setEmail(event.target.value)} className={`${inputClass} mt-1 read-only:bg-slate-100`} readOnly={!canEditEmail} disabled={saving} aria-describedby={canEditEmail ? undefined : 'access-email-linked'} />
             </label>
           </div>
-          {!canEditEmail && <p id="access-email-linked" className="text-xs text-slate-600">{ACCESS_EMAIL_LINKED_MESSAGE}</p>}
+          {!canEditEmail && <p id="access-email-linked" className="text-xs text-slate-600">{editingAccess.linkedEmailGroup ? 'Desvincule o endereço antes de alterá-lo.' : ACCESS_EMAIL_LINKED_MESSAGE}</p>}
           {editError && <p role="alert" className="text-xs text-rose-700">{editError}</p>}
           <div className="flex justify-end gap-2">
             <button type="button" className={whiteButton} onClick={() => setModal(null)} disabled={saving}>Cancelar</button>

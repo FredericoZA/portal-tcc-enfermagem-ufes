@@ -13,7 +13,7 @@ test('cópia de auditoria mantém o grupo e não duplica destinatários', () => 
   assert.deepEqual(emailAuditCopy({recipient:audit.toUpperCase(),text:'Aviso',auditCopyEmail:audit}).cc,[]);
 });
 
-test('mensagem pessoal copia somente o Master configurado e ignora os demais participantes', () => {
+test('mensagem pessoal é enviada somente ao destinatário original', () => {
   const publicReceipt = 'https://portal.example.invalid/api/public/processes/TCC-2026-0006/reservation-receipt';
   assert.deepEqual(emailAuditCopy({recipient:'author@example.invalid',text:publicReceipt,auditCopyEmail:audit}).cc,[audit]);
   for (const content of [
@@ -25,9 +25,9 @@ test('mensagem pessoal copia somente o Master configurado e ignora os demais par
     '<a href="https://provider.example.invalid/link?a=1&amp;access_token=personal">Entrar</a>',
   ]) {
     const result=emailAuditCopy({recipient:'responsavel@example.invalid',cc:['author@example.invalid'],text:content,auditCopyEmail:audit});
-    assert.equal(result.auditCopyMode,'sensitive');assert.deepEqual(result.cc,[audit]);
+    assert.equal(result.auditCopyMode,'sensitive');assert.deepEqual(result.cc,[]);
   }
-  assert.deepEqual(emailAuditCopy({recipient:'responsavel@example.invalid',text:'Mensagem protegida sem padrão conhecido.',auditCopyEmail:audit,auditCopyMode:'sensitive',cc:[audit]}).cc,[audit]);
+  assert.deepEqual(emailAuditCopy({recipient:'responsavel@example.invalid',text:'Mensagem protegida sem padrão conhecido.',auditCopyEmail:audit,auditCopyMode:'sensitive',cc:[audit]}).cc,[]);
 });
 
 test('configuração inválida ou cabeçalho injetado não vira destinatário de cópia', () => {
@@ -35,7 +35,7 @@ test('configuração inválida ou cabeçalho injetado não vira destinatário de
   assert.throws(()=>emailAuditCopy({recipient:'author@example.invalid',text:'Aviso',auditCopyEmail:audit,cc:['foreign@example.invalid, another@example.invalid']}),/cópia inválido/);
 });
 
-test('conteúdo real do portalOtp e variações HTML preservam classificação sensível e cópia ao Master', () => {
+test('conteúdo real do portalOtp e variações HTML preservam classificação sensível sem cópia', () => {
   const code='012345';
   const portalText=`Seu código de acesso é ${code}. Ele expira em 10 minutos e só pode ser usado uma vez. Se você não solicitou este acesso, ignore esta mensagem.`;
   const portalHtml=`<div style="font-family:Arial,sans-serif"><h2>Portal de TCC</h2><p>Use o código abaixo para concluir seu acesso:</p><div style="font-size:30px;letter-spacing:8px">${code}</div><p>O código expira em 10 minutos e só pode ser usado uma vez.</p></div>`;
@@ -48,7 +48,7 @@ test('conteúdo real do portalOtp e variações HTML preservam classificação s
   ]) {
     assert.equal(hasPersonalEmailAccess(text,html),true);
     const result=emailAuditCopy({recipient:'student@example.invalid',cc:['foreign@example.invalid'],text,html,auditCopyEmail:audit});
-    assert.equal(result.auditCopyMode,'sensitive');assert.deepEqual(result.cc,[audit]);
+    assert.equal(result.auditCopyMode,'sensitive');assert.deepEqual(result.cc,[]);
   }
   assert.equal(hasPersonalEmailAccess('O código de acesso expira em 10 minutos. Nenhum código foi solicitado.'),false);
 });
@@ -77,13 +77,13 @@ test('retentativa antiga recebe cópia segura e mantém identidade e histórico 
   assert.equal(done.sender,'portal@example.invalid');
 });
 
-test('retentativa de decisão pessoal remove cópias de participantes e mantém só a auditoria', async () => {
+test('retentativa de decisão pessoal remove todas as cópias', async () => {
   const journal=new MemoryEmailDeliveryJournal();let now=new Date('2026-11-04T12:00:00Z');
   const input={recipient:'department@example.invalid',subject:'Solicitação',text:'Pedido pendente.',idempotencyKey:'personal-old'};
   const failed=await dispatchTrackedEmail(input,{journal,now:()=>now,send:async()=>{throw new GmailDeliveryError('Gmail respondeu 503','REJECTED',503);}});
   failed.cc=['author@example.invalid',audit];now=new Date(failed.nextRetryAt!);let captured:string[]|undefined;
   const done=await dispatchTrackedEmail({...input,text:'https://portal.example.invalid/api/reservation-confirmation/personal-123'},{journal,now:()=>now,auditCopyEmail:audit,send:async message=>{captured=message.cc;return{id:'personal-retry'};}});
-  assert.deepEqual(captured,[audit]);assert.deepEqual(done.cc,[audit]);assert.equal(done.auditCopyMode,'sensitive');
+  assert.deepEqual(captured,[]);assert.deepEqual(done.cc,[]);assert.equal(done.auditCopyMode,'sensitive');
 });
 
 test('a prévia acompanha o conteúdo efetivo da última tentativa, sem mudar quando não há novo envio', async () => {
@@ -213,7 +213,7 @@ test('cópia completa de código e links pessoais chega só ao Master, sem conte
   const journal=new MemoryEmailDeliveryJournal();let sends=0;
   const input={recipient:'author@example.invalid',cc:['advisor@example.invalid','other-author@example.invalid',audit.toUpperCase(),audit],subject:'Mensagem pessoal',text:message.text,html:message.html,idempotencyKey:message.secret};
   const record=await dispatchTrackedEmail(input,{journal,auditCopyEmail:audit.toUpperCase(),send:async actual=>{
-   sends++;assert.deepEqual(actual.cc,[audit]);assert.equal(actual.text,message.text);assert.equal(actual.html,message.html);return{id:'complete-copy'};
+   sends++;assert.deepEqual(actual.cc,[]);assert.equal(actual.text,message.text);assert.equal(actual.html,message.html);return{id:'complete-copy'};
   }});
   assert.equal(record.auditCopyMode,'sensitive');assert.equal(sends,1);
   const preview=emailDeliveryPreview(record);assert.equal(preview.sensitive,true);assert.ok(!preview.text.includes(message.secret));
@@ -227,13 +227,13 @@ test('mensagem pessoal sem auditoria ou já destinada ao Master não recebe cóp
  assert.deepEqual(emailAuditCopy({...message,recipient:'author@example.invalid',auditCopyEmail:undefined}).cc,[]);
 });
 
-test('retentativa pessoal respeita desligamento e mudança do Master sem copiar participantes',async()=>{
+test('retentativa pessoal preserva a exclusividade mesmo com a troca do auditor',async()=>{
  for(const auditCopyEmail of [undefined,'new-master@example.invalid']){
   const journal=new MemoryEmailDeliveryJournal();let now=new Date('2026-11-04T12:00:00Z');
   const input={recipient:'author@example.invalid',cc:['advisor@example.invalid'],subject:'Mensagem pessoal',text:'Seu código de acesso: 123456',idempotencyKey:`sensitive-policy-${auditCopyEmail||'off'}`};
-  const failed=await dispatchTrackedEmail(input,{journal,now:()=>now,auditCopyEmail:audit,send:async actual=>{assert.deepEqual(actual.cc,[audit]);throw new GmailDeliveryError('Gmail respondeu 503','REJECTED',503);}});
+  const failed=await dispatchTrackedEmail(input,{journal,now:()=>now,auditCopyEmail:audit,send:async actual=>{assert.deepEqual(actual.cc,[]);throw new GmailDeliveryError('Gmail respondeu 503','REJECTED',503);}});
   now=new Date(failed.nextRetryAt!);
-  const done=await dispatchTrackedEmail({...input,cc:failed.cc,auditCopyEmail:audit},{journal,now:()=>now,auditCopyEmail,send:async actual=>{assert.deepEqual(actual.cc,auditCopyEmail?[auditCopyEmail]:[]);return{id:'sensitive-policy-retry'};}});
-  assert.equal(done.id,failed.id);assert.equal(done.auditCopyMode,'sensitive');assert.equal(done.auditCopyEmail,auditCopyEmail);
+  const done=await dispatchTrackedEmail({...input,cc:failed.cc,auditCopyEmail:audit},{journal,now:()=>now,auditCopyEmail,send:async actual=>{assert.deepEqual(actual.cc,[]);return{id:'sensitive-policy-retry'};}});
+  assert.equal(done.id,failed.id);assert.equal(done.auditCopyMode,'sensitive');assert.equal(done.auditCopyEmail,undefined);
  }
 });

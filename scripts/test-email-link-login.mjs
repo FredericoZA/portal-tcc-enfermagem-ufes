@@ -28,7 +28,7 @@ try{
  await context.route('**/*',r=>r.request().url().startsWith(base)||/^(blob|data):/.test(r.request().url())?r.continue():r.abort());
  page=await context.newPage();page.on('pageerror',e=>console.log('PAGEERROR',e.stack));page.on('console',m=>{if(m.type()==='error')console.log('CONSOLE',m.text());});let loginRequests=0;page.on('request',r=>{if(r.url().includes('/api/auth/request-code'))loginRequests++;});
  const login=page.getByRole('dialog',{name:'Acesso ao Portal',exact:true});
- const googleButton=login.getByRole('button',{name:'Entrar com Google',exact:true});
+ const googleButton=login.getByRole('button',{name:'Entrar com e-mail UFES ou Google',exact:true});
  const codeOption=login.getByRole('button',{name:'Entrar com código por e-mail',exact:true});
  const emailField=login.getByPlaceholder('nome@exemplo.com');
  const googleAttempts=[];
@@ -48,7 +48,14 @@ try{
  assert.equal(await login.getByRole('button',{name:'Já tenho um código',exact:true}).count(),0);
  assert.equal(await login.getByText('Meu e-mail cadastrado tem +',{exact:true}).count(),0);
  const guidance=login.getByRole('region',{name:'Orientações para identificação',exact:true});
- assert.match(await guidance.innerText(),/docente \(@ufes\.br\).*estudante \(@edu\.ufes\.br\)/);
+ const guidanceText=await guidance.innerText();
+ assert.match(guidanceText,/Entre com o endereço cadastrado no Portal/);
+ assert.match(guidanceText,/Para novos TCCs, alunos devem usar o e-mail institucional de estudante\s*\(@edu\.ufes\.br\)/);
+ assert.match(guidanceText,/orientadores devem usar o e-mail institucional de docente\s*\(@ufes\.br\)/);
+ assert.match(guidanceText,/Para coorientadores e examinadores em atividade na UFES, prefira o e-mail institucional/);
+ const [guidanceBox,googleBox,codeBox]=await Promise.all([guidance.boundingBox(),googleButton.boundingBox(),codeOption.boundingBox()]);
+ assert.ok(guidanceBox && googleBox && codeBox,'Guidance and both access choices are visible');
+ assert.ok(guidanceBox.y+guidanceBox.height<=googleBox.y && googleBox.y+googleBox.height<=codeBox.y,'Guidance appears above Google and the email code option');
  await login.screenshot({path:path.join(output,'google-first-login.png')});
  await codeOption.click();
  await emailField.fill('nao-usar@example.invalid');

@@ -7,6 +7,7 @@ import {isRegistrationIdentifierField} from '../utils/operationalConfig';
 import {DEFAULT_INSTALLATION_PROFILE} from '../constants/installation';
 import {contactCheckLabel, type RegistrationContactChecks, type RegistrationContactField} from '../utils/registrationContactVerification';
 import {isEmailHeaderAddress} from '../utils/emailAddress';
+import {isActiveFacultyField} from '../utils/registrationInstitutionalEmail';
 
 const PERSON_FIELD = /^(?:ALUNO_[12]|ORIENTADOR|COORIENTADOR|EXAMINADOR_[23])_(?:NOME|EMAIL|INSTITUICAO|TRATAMENTO|TITULACAO)$/;
 const PARTICIPANTS = [
@@ -34,7 +35,7 @@ export function RegistrationReview({ fields, valueFor, findings = [], institutio
   const values = new Map(fields.map(field => [field.fieldKey, valueFor(field)]));
   const value = (key: string) => values.get(key) || '';
   const participants = PARTICIPANTS.filter(([prefix]) => value(`${prefix}_NOME`));
-  const processFields = fields.filter(field => !PERSON_FIELD.test(field.fieldKey) && !isRegistrationIdentifierField(field.fieldKey, field.label) && valueFor(field) !== '');
+  const processFields = fields.filter(field => !PERSON_FIELD.test(field.fieldKey) && !isActiveFacultyField(field.fieldKey) && !isRegistrationIdentifierField(field.fieldKey, field.label) && valueFor(field) !== '');
   const processColumns = [0, 1].map(column => processFields.filter((_, index) => index % 2 === column)).filter(column => column.length > 0);
 
   return <section className="space-y-3" aria-labelledby="document-identification-title">
@@ -62,6 +63,7 @@ export function RegistrationReview({ fields, valueFor, findings = [], institutio
           <tbody>{participants.map(([prefix, role]) => {
             const field = `${prefix}_EMAIL` as RegistrationContactField;
             const email = value(field);
+            const faculty = value(`${prefix}_DOCENTE_ATIVO`);
             const loginAddress = email.trim().toLowerCase()===contactVerification?.ownerEmail.trim().toLowerCase();
             const check = contactVerification?.checks[field];
             const status = loginAddress?'E-mail do acesso':contactCheckLabel(check,email);
@@ -72,7 +74,7 @@ export function RegistrationReview({ fields, valueFor, findings = [], institutio
               <span className="text-xs" role="status">{status}</span>
               {canSend&&<button type="button" className="text-xs font-semibold underline disabled:opacity-50" aria-label={`Enviar link de confirmação para ${value(`${prefix}_NOME`)}`} disabled={contactVerification.disabled} onClick={()=>contactVerification.request(field,email)}>Enviar link</button>}
             </div>}</td>
-            <td>{[value(`${prefix}_TRATAMENTO`), value(`${prefix}_TITULACAO`)].filter(Boolean).length > 0 && <span className="block">{[value(`${prefix}_TRATAMENTO`), value(`${prefix}_TITULACAO`)].filter(Boolean).join(' · ')}</span>}<span className="block">{displayParticipantInstitution(prefix === 'ORIENTADOR' ? institutionName : value(`${prefix}_INSTITUICAO`) || (prefix.startsWith('ALUNO_') ? 'UFES' : '—'))}</span></td>
+            <td>{[value(`${prefix}_TRATAMENTO`), value(`${prefix}_TITULACAO`)].filter(Boolean).length > 0 && <span className="block">{[value(`${prefix}_TRATAMENTO`), value(`${prefix}_TITULACAO`)].filter(Boolean).join(' · ')}</span>}<span className="block">{displayParticipantInstitution(prefix === 'ORIENTADOR' ? institutionName : value(`${prefix}_INSTITUICAO`) || (prefix.startsWith('ALUNO_') ? 'UFES' : '—'))}</span>{faculty&&<span className="block text-xs">{faculty==='Sim'?'Docente em atividade na instituição':'Sem vínculo docente ativo'}</span>}</td>
           </tr>;})}</tbody>
         </table>
       </div>

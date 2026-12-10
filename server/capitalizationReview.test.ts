@@ -31,8 +31,11 @@ test('server admission blocks title prose and preserves acronyms, names and inst
   const registrationAnswers = {
     ALUNO_1_NOME:'ALUNO DE REVISÃO LOCAL',ALUNO_1_EMAIL:'author@example.invalid',TEM_ALUNO_2:'Não',TEM_COORIENTADOR:'Sim',
     ORIENTADOR_NOME:'ANA PAULA SANTOS',ORIENTADOR_EMAIL:'advisor@example.invalid',
+    COORIENTADOR_DOCENTE_ATIVO: 'Não',
     COORIENTADOR_NOME:'Roberto Lima',COORIENTADOR_EMAIL:'coadvisor@example.invalid',COORIENTADOR_INSTITUICAO:'CENTRO XYZQ',
+    EXAMINADOR_2_DOCENTE_ATIVO: 'Não',
     EXAMINADOR_2_NOME:'CARLOS ROCHA',EXAMINADOR_2_EMAIL:'examiner-one@example.invalid',EXAMINADOR_2_INSTITUICAO:'XYZQ',
+    EXAMINADOR_3_DOCENTE_ATIVO: 'Não',
     EXAMINADOR_3_NOME:'Beatriz Mendes',EXAMINADOR_3_EMAIL:'examiner-two@example.invalid',EXAMINADOR_3_INSTITUICAO:'Instituto iNOVA',
     TITULO:'Estudo do projeto XYZQ no SUS',DEFESA_DATA_HORA:'2026-11-16T22:00',DEFESA_LOCAL:'Auditório do Prédio do Departamento de Enfermagem - CCS/UFES',
   };

@@ -9,6 +9,7 @@ import {signatureSignerNote,currentDocumentSignatureJob,frozenGovbrDownloadJob} 
 import {repositorySubmissionConfirmed} from '../utils/repositorySubmissionConfirmation';
 import {hasPendingAutomaticSignature} from '../utils/pendingAutomaticSignature';
 import {documentSignatureProgress,signatureProgressDescription} from '../utils/documentSignatureProgress';
+import {unsignedAtaPreviewSource} from '../utils/unsignedAtaPreview';
 import {AuditLogsPage} from './AuditLogsPage';
 import type {PublicationChoiceView} from '../types/publicationChoice';
 import {formatDateTimeWithWeekday} from '../utils/formatters';
@@ -180,7 +181,7 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
   const [downloadSelection, setDownloadSelection] = useState<string[]>([]);
   const [govbrDocument, setGovbrDocument] = useState<ProcessDocument | null>(null);
   const [govbrDownloadOnly,setGovbrDownloadOnly]=useState(false);
-  const [activeTab, setActiveTab] = useState<string>(()=>typeof window==='undefined'?'cadastral':readProcessLink(window.location.search)?.section||'cadastral');
+  const [activeTab, setActiveTab] = useState<ProcessSection>(()=>typeof window==='undefined'?'cadastral':readProcessLink(window.location.search)?.section||'cadastral');
   useEffect(()=>{if(activeTab==='andamento'&&(!isMasterAdmin||readOnly)){setActiveTab('cadastral');setProcessLink(processId,'cadastral');}},[activeTab,isMasterAdmin,readOnly,processId]);
 
   const [copyFeedback,setCopyFeedback]=useState<{ok:boolean;text:string;documentType?:string}|null>(null);
@@ -198,17 +199,23 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
     }catch{setCopyFeedback({ok:false,text:'Não foi possível copiar. Use o endereço desta página.'});}
   };
 
-  const workflowTab = useRef<{id:string;stage:string}|null>(null);
+  const workflowProcessId = process?.id;
+  const workflowSection = process ? (process.legacyRecord ? 'cadastral' : processWorkflowSection(process)) : null;
+  const isAtaSignatureStage = process?.etapaAtual==='ASSINATURA' && workflowSection==='avaliacao';
+  const showAtaSignature = isAtaSignatureStage && activeTab==='avaliacao' && localFormat.showSectionAvaliacao!==false && !readOnly;
+  const workflowDestination = isAtaSignatureStage && localFormat.showSectionAvaliacao===false ? 'docs' : workflowSection;
+  const workflowTab = useRef<{id:string;stage:ProcessSection}|null>(null);
   useEffect(()=>{
-    if(!process)return;
-    const stage=process.legacyRecord?'cadastral':processWorkflowSection(process),previous=workflowTab.current;
-    const initial=!previous||previous.id!==process.id;
-    const explicitlyLinked=typeof window!=='undefined'&&new URLSearchParams(window.location.search).has('secao');
-    if(activeTab!=='andamento'&&((initial&&!explicitlyLinked)||(!initial&&previous.stage!==stage))){
-      setActiveTab(stage);setProcessLink(process.id,stage);
+    if(!workflowProcessId||!workflowDestination)return;
+    const previous=workflowTab.current;
+    const initial=!previous||previous.id!==workflowProcessId;
+    const explicitlyLinked=new URLSearchParams(window.location.search).has('secao');
+    if(activeTab!=='andamento'&&((initial&&!explicitlyLinked)||(!initial&&previous.stage!==workflowDestination))){
+      setActiveTab(workflowDestination);
+      setProcessLink(workflowProcessId,workflowDestination);
     }
-    workflowTab.current={id:process.id,stage};
-  },[process]);
+    workflowTab.current={id:workflowProcessId,stage:workflowDestination};
+  },[workflowProcessId,workflowDestination,activeTab]);
 
   // Modals & Popovers state
   const [showGearMenu, setShowGearMenu] = useState(false);
@@ -454,7 +461,7 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
     watchWithoutJobs: Boolean(process && (hasPendingAutomaticSignature(process,signatureJobs) || (process.avaliacao.status==='CONCLUIDO' && !ataIsArchived
       && process.signatureProviderPreferences?.ATA!=='GOV_BR'
       && !signatureJobs.some(job=>job.documentType==='ATA' && job.sourceDataRevision===signatureDocumentRevision(process,'ATA'))))),
-    enabled: activeTab==='docs' && !deletionDialogActive && !readOnly && !isLoading && !errorMsg && !editingSection && !summaryEditing && !signatureWorking,
+    enabled: (activeTab==='docs' || showAtaSignature) && !deletionDialogActive && !readOnly && !isLoading && !errorMsg && !editingSection && !summaryEditing && !signatureWorking,
     onChange: async()=>{
       if(liveRefreshInFlight.current)return;
       liveRefreshInFlight.current=true;
@@ -560,9 +567,15 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
   }
 
   // Calculate roles of current user for this process
-  const normEmail = normalizeEmail(userEmail);
+  const authenticatedAddress = normalizeEmail(userEmail);
+  const registeredAddresses = [...new Set(memberships.filter(membership => membership.active && membership.processId === process.id)
+    .map(membership => normalizeEmail(membership.email)))];
+  const normEmail = registeredAddresses.includes(authenticatedAddress) || registeredAddresses.length !== 1
+    ? authenticatedAddress : registeredAddresses[0];
   const isStudent = !readOnly && (normalizeEmail(process.aluno1.email) === normEmail || Boolean(process.aluno2 && normalizeEmail(process.aluno2.email) === normEmail));
   const isAdvisor = !readOnly && normalizeEmail(process.orientador.email) === normEmail;
+  const unsignedAtaUrl = isAuthenticated && !readOnly && (isAdvisor||isMasterAdmin) && unsignedAtaPreviewSource(process,signatureJobs)
+    ? `/api/processes/${encodeURIComponent(process.id)}/evaluation/unsigned-ata.pdf` : undefined;
   const isCoAdvisor = !readOnly && process.coorientador && normalizeEmail(process.coorientador.email) === normEmail;
   const isExaminer = process.banca.some((b) => (b.funcao === 'EXAMINER_2' || b.funcao === 'EXAMINER_3') && normalizeEmail(b.email) === normEmail);
 
@@ -958,6 +971,85 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
     catch (error) { portalNotice(error instanceof Error?error.message:'Não foi possível responder ao convite.'); }
   };
 
+  const renderAdministrativeDocument = (type: ProcessDocument['type']) => {
+    const docInfo = administrativeDocumentLabels[type];
+    const doc = documents.find(item => item.type === type);
+    if (!doc && type === 'TERMO' && process.acervo?.publicationChange) {
+      const change = process.acervo.publicationChange;
+      return <ProcessDocumentCard key={type} title={docInfo.title} signerNote={docInfo.signer}
+        status={change.status === 'AWAITING_SIGNATURE' ? 'Novo termo pendente' : 'Termo anterior retirado'}
+        statusDescription="A versão anterior permanece no histórico privado do processo."
+        available={false} onView={()=>{}} onDownload={()=>{}} />;
+    }
+    if (!doc) return <ProcessDocumentCard key={type} title={docInfo.title} signerNote={docInfo.signer}
+      status={docInfo.pending} available={false} onView={()=>{}} onDownload={()=>{}} />;
+    const {publicationDeclined:termDeclined,available:isDownloadable}=administrativeDocumentAvailability(process,doc,readOnly);
+    const revision = signatureDocumentRevision(process, doc.type);
+    const signatureOpen = !readOnly && doc.status !== 'ASSINADO' && doc.status !== 'NAO_DISPONIVEL'
+      && doc.requiresSignature && !termDeclined && !documentSignatureCompleted(signatureJobs, process.id, doc.type, revision);
+    const canRequestSignature = signatureOpen && (isMasterAdmin || (doc.type === 'DECLARACAO' && isCommissionPresident)
+      || (doc.type === 'ATA' && isAdvisor) || (doc.type === 'TERMO' && (isStudent || isAdvisor)));
+    const frozenDownloadJob=frozenGovbrDownloadJob(process.id,doc.type,revision,doc.currentVersion,signatureJobs,userEmail);
+    const canUseGovbr = canRequestSignature || (signatureOpen && Boolean(frozenDownloadJob));
+    const signingJob = doc.status === 'NAO_DISPONIVEL' ? undefined : currentDocumentSignatureJob(process.id,doc.type,revision,doc.currentVersion,signatureJobs);
+    const astenJob = signatureJobs.find(job => job.documentType === doc.type && job.provider === 'ASTEN' && !job.removedFromLogsAt && job.sourceDataRevision === revision);
+    const usesAutomaticAsten = automaticAsten || ['ATA','TERMO','DECLARACAO'].includes(doc.type);
+    const canSendAsten = canRequestSignature && !usesAutomaticAsten;
+    const astenIntent = process.astenSignatureIntent;
+    const automaticStatus = usesAutomaticAsten && doc.status!=='ASSINADO' && !readOnly && !termDeclined && (signatureOpen || astenJob)
+      ? automaticAstenDocumentStatus(astenJob, astenIntent?.documentType === doc.type && astenIntent.revision === revision, doc.type !== 'CONVITE' && process.signatureProviderPreferences?.[doc.type] === 'GOV_BR', Boolean(astenIntent?.documentType === doc.type && astenIntent.revision === revision && astenIntent.attemptedAt), astenIntent?.documentType === doc.type && astenIntent.revision === revision ? astenIntent.lastError : undefined)
+      : null;
+    let status = docInfo.pending;
+    let statusDescription: string | undefined;
+    if (termDeclined) {
+      status = 'Publicação não autorizada';
+      statusDescription = 'O termo de autorização não foi gerado.';
+    } else if (isDownloadable) {
+      status = process.legacyRecord?'Documento histórico disponível':type==='ATA'?'Ata assinada':docInfo.generated;
+      statusDescription = doc.signatureProvider
+        ? doc.signatureProvider==='ASTEN'?'Assinatura realizada pela ASTEN, com solicitação enviada automaticamente por e-mail.':'Assinatura realizada pelo Gov.br.'
+        : readOnly
+        ? 'Documento emitido. Abra o original no Google Drive.'
+        : type === 'CONVITE' && !process.defesa.invitationSentAt
+          ? 'Documento disponível para consulta. Envio à banca pendente.'
+          : 'Documento disponível para consulta.';
+    } else if (signingJob?.driveUnsignedFileId || (type==='ATA' && process.avaliacao.reviewedAta)) {
+      status = type==='ATA'?'Ata gerada':docInfo.generated;
+      statusDescription = signingJob?.status==='DRIVE_SYNC_PENDING'
+        ? 'Aguarda a conferência e o arquivamento do PDF.'
+        : 'Aguarda as assinaturas exigidas.';
+    }
+    if (doc.status === 'GERANDO') statusDescription = 'O PDF está sendo gerado.';
+    if (doc.status === 'COM_ERRO') statusDescription = 'A comissão deve conferir a pendência de assinatura.';
+
+    const progress=doc.signatureProgress||documentSignatureProgress(process,doc,signatureJobs);
+    const pendingSignature=Boolean(progress?.generated&&!isDownloadable&&!termDeclined);
+    if(pendingSignature&&progress){
+      status=type==='ATA'?'Ata gerada — pendente de assinatura':`${docInfo.generated} — pendente de assinatura`;
+      statusDescription=signatureProgressDescription(progress, doc.type);
+    }else if(isDownloadable&&doc.requiresSignature){
+      statusDescription=`Documento disponível para consulta.${doc.signatureProvider==='ASTEN'?' Assinatura realizada pela ASTEN, com solicitação enviada automaticamente por e-mail.':doc.signatureProvider==='GOV_BR'?' Assinatura realizada pelo Gov.br.':''}`;
+    }
+
+    return <ProcessDocumentCard key={doc.id}
+      title={docInfo.title}
+      signerNote={signatureSignerNote(signingJob,docInfo.signer)}
+      signers={!readOnly&&signingJob?.provider==='ASTEN'&&signingJob.providerEnvelopeId?signingJob.signers:undefined}
+      status={status}
+      statusDescription={statusDescription}
+      tone={termDeclined?'denied':pendingSignature?'progress':isDownloadable?'available':'pending'}
+      available={isDownloadable} unavailable={!isDownloadable&&!canUseGovbr}
+      onView={()=>void handleDocumentAccess(doc,'view')} onDownload={()=>void handleDocumentAccess(doc,'download')}>
+      {(automaticStatus || canUseGovbr || canSendAsten) && <div className="portal-document-signature-actions flex flex-col gap-2">
+        {automaticStatus && !pendingSignature && <p role="status" className="text-center text-xs font-semibold">{automaticStatus}</p>}
+        {canSendAsten && <button type="button" onClick={()=>handleSignDocument(doc)} disabled={signatureWorking!==''} className="portal-action portal-signature-provider-action"><ShieldCheck className="h-4 w-4"/>Asten</button>}
+        {canUseGovbr && <button type="button" onClick={()=>{setGovbrDownloadOnly(!canRequestSignature);setGovbrDocument(doc);}} disabled={signatureWorking!==''} className="portal-action portal-signature-provider-action"><FileCheck className="h-4 w-4"/>Gov.br</button>}
+      </div>}
+    </ProcessDocumentCard>;
+  };
+
+  const documentSignatureNotice = signatureNotice&&(!signatureNotice.documentType||!documents.some(doc=>doc.type===signatureNotice.documentType&&doc.status==='ASSINADO'))&&<div role="status" className={`rounded-lg border p-3 text-xs font-bold flex items-start justify-between gap-3 ${signatureNotice.ok?'portal-instruction':'border-red-200 bg-red-50 text-red-900'}`}><span>{signatureNotice.text}</span><button type="button" onClick={()=>setSignatureNotice(null)} className="shrink-0 underline" aria-label="Fechar aviso de documento">Fechar aviso</button></div>;
+
   // Visual classes derived from localFormat
   const cardRadiusClass = localFormat.cardBorderRadius || 'rounded-xl';
   const cardPaddingClass =
@@ -1042,11 +1134,25 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
           <button type="button" onClick={()=>{setEditingSection(null);editingSectionRef.current=null;void loadData(true);}} className="rounded-lg bg-amber-800 px-3 py-2 font-bold text-white">Descartar edição e atualizar</button>
         </div>
       )}
-      {localFormat.showStateMachine !== false && <div className="px-3 pt-3"><EtapaProgressBar currentEtapa={process.etapaAtual} historical={process.legacyRecord}/></div>}
-      <section id="tcc-detail-workspace" className="portal-tcc-workspace mx-3 mt-3">
-      <section aria-label="Seções do TCC" className="portal-tcc-workspace-tabs"><div className="portal-tcc-tab-list flex flex-wrap items-stretch gap-1">{[
-        {id:'cadastral',label:'Dados do processo',icon:FileText,show:localFormat.showSectionCadastral!==false||localFormat.showSectionBanca!==false},{id:'avaliacao',label:'Conceito e Ata',icon:Award,show:localFormat.showSectionAvaliacao!==false},{id:'acervo',label:'Repositório acadêmico',icon:BookOpen,show:localFormat.showSectionAcervo!==false},{id:'docs',label:'Documentos administrativos',icon:FileCheck,show:localFormat.showSectionDocs!==false},{id:'andamento',label:'Andamento e retomada do processo',icon:RefreshCw,show:isMasterAdmin&&!readOnly}
-      ].filter(t=>t.show!==false).map(tab=>{const Icon=tab.icon;const selected=activeTab===tab.id;return <button key={tab.id} data-process-tab={tab.id} type="button" onClick={()=>{setActiveTab(tab.id);setProcessLink(process.id,tab.id as ProcessSection);}} aria-pressed={selected} className={`flex min-h-9 min-w-0 flex-1 justify-center items-center gap-1.5 rounded-lg border px-3 py-1.5 text-[10px] font-bold ${selected?'portal-tcc-tab-selected border-[var(--portal-brand-header)] bg-white text-slate-950':'border-white bg-white text-slate-700'}`}><Icon className="h-3.5 w-3.5 text-[var(--portal-brand-action)]"/><span>{tab.label}</span></button>})}</div></section>
+      {localFormat.showStateMachine !== false && <div className="px-3 pt-2"><EtapaProgressBar currentEtapa={process.etapaAtual} historical={process.legacyRecord}/></div>}
+      <section id="tcc-detail-workspace" className="portal-tcc-workspace mx-3 mt-2">
+      <section aria-label="Seções do TCC" className="portal-tcc-workspace-tabs">
+        <div className="portal-tcc-tab-list">
+          {([
+            {id:'cadastral',label:'Dados do processo',icon:FileText,show:localFormat.showSectionCadastral!==false||localFormat.showSectionBanca!==false},
+            {id:'avaliacao',label:'Conceito e Ata',icon:Award,show:localFormat.showSectionAvaliacao!==false},
+            {id:'acervo',label:'Repositório acadêmico',icon:BookOpen,show:localFormat.showSectionAcervo!==false},
+            {id:'docs',label:'Documentos administrativos',icon:FileCheck,show:localFormat.showSectionDocs!==false},
+            {id:'andamento',label:'Andamento e retomada do processo',icon:RefreshCw,show:isMasterAdmin&&!readOnly},
+          ] as const).filter(tab=>tab.show).map(({id,label,icon:Icon})=>(
+            <button key={id} data-process-tab={id} type="button" aria-pressed={activeTab===id}
+              onClick={()=>{setActiveTab(id);setProcessLink(process.id,id);}}>
+              <Icon className="h-4 w-4 shrink-0" aria-hidden="true"/>
+              <span>{label}</span>
+            </button>
+          ))}
+        </div>
+      </section>
       <div className="portal-tcc-workspace-content p-3">
       {!readOnly&&process.driveDataSync?.status==='PENDING'&&<aside role="status" className="portal-instruction mb-3 p-3 text-xs"><p>{process.driveDataSync.lastError||'Os dados estão salvos no Portal. A atualização do arquivo de dados no Google Drive está pendente.'}</p>{isMasterAdmin&&<button type="button" className="portal-action mt-2" disabled={retryingDriveData} onClick={()=>{setRetryingDriveData(true);void apiClient.retryProcessDriveData(process.id).then(async result=>{if(result.driveDataSync?.status!=='SYNCED')portalNotice(result.driveDataSync?.lastError||'A sincronização continua pendente. Confira a conexão Google em Configurações.');await loadData({quiet:true});}).catch(error=>portalNotice(error instanceof Error?error.message:'Não foi possível sincronizar os dados no Drive.')).finally(()=>setRetryingDriveData(false));}}>{retryingDriveData?'Sincronizando…':'Sincronizar dados no Drive'}</button>}</aside>}
       {isMasterAdmin&&!readOnly&&isTabVisible('andamento')&&<section key={process.id} aria-label="Registro de logs deste TCC"><AuditLogsPage embedded processId={process.id} recoveryVersion={recoveryVersion} processRecovery={<WorkflowRecoveryPanel processId={process.id} onUpdated={async()=>{setRecoveryVersion(version=>version+1);await loadData({quiet:true});}}/>}/></section>}
@@ -1123,7 +1229,7 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
       {/* ========================================================================= */}
       {localFormat.showSectionAvaliacao !== false && isTabVisible('avaliacao') && (
         <>
-        <AdvisorEvaluationPanel publicReadOnly={readOnly} process={process} canEvaluate={!process.legacyRecord && isAuthenticated && isAdvisor}
+        <AdvisorEvaluationPanel publicReadOnly={readOnly} process={process} unsignedAtaUrl={unsignedAtaUrl} canEvaluate={!process.legacyRecord && isAuthenticated && isAdvisor}
           canReviewData={isAuthenticated&&!readOnly&&(isAdvisor||isMasterAdmin)&&!processDataReviewBlocker(process,signatureJobs)} canChangeAdvisorEmail={isMasterAdmin} onEditingChange={setSummaryEditing} onDataReviewed={saved=>{
             if(legacyAccessScope.current!==legacyAccessKey||saved.id!==processId)return;
             lastProcessRevision.current={revision:saved.dataRevision,updatedAt:saved.updatedAt};
@@ -1133,10 +1239,17 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
             setProcess(recorded);
             if(updatedDocuments)setDocuments(updatedDocuments);
             if(recovered)setSignatureNotice({ok:true,documentType:'ATA',text:'A ata já consta como registrada. Confira a versão salva abaixo.'});
-            setActiveTab('docs');
-            setProcessLink(recorded.id,'docs');
+            const section=processWorkflowSection(recorded);
+            setActiveTab(section);
+            setProcessLink(recorded.id,section);
             if(!updatedDocuments)void loadData({quiet:true,preserveAcervoDraft:true}).catch(()=>undefined);
           }} />
+        {showAtaSignature && (localFormat.viewMode!=='continuous' || localFormat.showSectionDocs===false) && (
+          <section aria-label="Assinaturas da ata" className="portal-process-ata-signature space-y-3">
+            {documentSignatureNotice}
+            {renderAdministrativeDocument('ATA')}
+          </section>
+        )}
         </>
       )}
 
@@ -1148,7 +1261,7 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
           !readOnly&&isMasterAdmin?<button type="button" onClick={()=>{setDownloadSelection(documents.filter(doc=>doc.status==='DISPONIVEL'||doc.status==='ASSINADO').map(doc=>doc.type));setDownloadPicker(true);}} disabled={isDownloadingDossier} className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-slate-300 bg-white text-slate-700 disabled:opacity-60" aria-label="Escolher documentos para baixar" title="Baixar documentos"><Download className="h-4 w-4"/></button>:undefined
         } notices={<>
             {!readOnly&&documents.some(doc=>doc.requiresSignature&&doc.status!=='ASSINADO'&&doc.status!=='NAO_DISPONIVEL')&&<aside className="portal-instruction p-3 text-xs"><p className="font-semibold">Orientações</p><ul className="mt-1 list-disc space-y-1 pl-5"><li>O termo de autorização e publicação deve ser assinado pelos autores e pelo orientador.</li><li>A ASTEN envia automaticamente um e-mail aos signatários. Para assinar, abra a mensagem e acesse o link recebido.</li><li>A geração do documento e o envio do e-mail com o link de assinatura pela ASTEN podem levar alguns minutos.</li><li>Se preferir assinar pelo Gov.br, selecione Gov.br no cartão do documento. Baixe o PDF e, se for responsável pela devolução, envie o mesmo arquivo com todas as assinaturas exigidas.</li></ul></aside>}
-            {signatureNotice&&(!signatureNotice.documentType||!documents.some(doc=>doc.type===signatureNotice.documentType&&doc.status==='ASSINADO'))&&<div role="status" className={`rounded-lg border p-3 text-xs font-bold flex items-start justify-between gap-3 ${signatureNotice.ok?'portal-instruction':'border-red-200 bg-red-50 text-red-900'}`}><span>{signatureNotice.text}</span><button type="button" onClick={()=>setSignatureNotice(null)} className="shrink-0 underline" aria-label="Fechar aviso de documento">Fechar aviso</button></div>}
+            {documentSignatureNotice}
 
             {verifications.length > 0 && (
               <div className="rounded-xl border border-[var(--portal-border)] bg-[var(--portal-surface-panel)] p-3">
@@ -1166,82 +1279,7 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
         </>}>
 
               <ReservationReceiptCard canSendLink={isMasterAdmin&&!readOnly} initialItems={receiptItems} protocol={process.protocolo} privateProcessId={readOnly?undefined:process.id} revision={process.defesa.reservationRevision} currentStatus={effectiveDefenseReservationStatus(process)} downloadUrl={hasReservationReceipt ? `/api/public/processes/${encodeURIComponent(process.protocolo)}/reservation-receipt` : undefined}/>
-              {(Object.keys(administrativeDocumentLabels) as ProcessDocument['type'][]).map(type => {
-                const docInfo = administrativeDocumentLabels[type];
-                const doc = documents.find(item => item.type === type);
-                if (!doc && type === 'TERMO' && process.acervo?.publicationChange) {
-                  const change = process.acervo.publicationChange;
-                  return <ProcessDocumentCard key={type} title={docInfo.title} signerNote={docInfo.signer}
-                    status={change.status === 'AWAITING_SIGNATURE' ? 'Novo termo pendente' : 'Termo anterior retirado'}
-                    statusDescription="A versão anterior permanece no histórico privado do processo."
-                    available={false} onView={()=>{}} onDownload={()=>{}} />;
-                }
-                if (!doc) return <ProcessDocumentCard key={type} title={docInfo.title} signerNote={docInfo.signer}
-                  status={docInfo.pending} available={false} onView={()=>{}} onDownload={()=>{}} />;
-                const {publicationDeclined:termDeclined,available:isDownloadable}=administrativeDocumentAvailability(process,doc,readOnly);
-                const revision = signatureDocumentRevision(process, doc.type);
-                const signatureOpen = !readOnly && doc.status !== 'ASSINADO' && doc.status !== 'NAO_DISPONIVEL'
-                  && doc.requiresSignature && !termDeclined && !documentSignatureCompleted(signatureJobs, process.id, doc.type, revision);
-                const canRequestSignature = signatureOpen && (isMasterAdmin || (doc.type === 'DECLARACAO' && isCommissionPresident)
-                  || (doc.type === 'ATA' && isAdvisor) || (doc.type === 'TERMO' && (isStudent || isAdvisor)));
-                const frozenDownloadJob=frozenGovbrDownloadJob(process.id,doc.type,revision,doc.currentVersion,signatureJobs,userEmail);
-                const canUseGovbr = canRequestSignature || (signatureOpen && Boolean(frozenDownloadJob));
-                const signingJob = doc.status === 'NAO_DISPONIVEL' ? undefined : currentDocumentSignatureJob(process.id,doc.type,revision,doc.currentVersion,signatureJobs);
-                const astenJob = signatureJobs.find(job => job.documentType === doc.type && job.provider === 'ASTEN' && !job.removedFromLogsAt && job.sourceDataRevision === revision);
-                const usesAutomaticAsten = automaticAsten || ['ATA','TERMO','DECLARACAO'].includes(doc.type);
-                const canSendAsten = canRequestSignature && !usesAutomaticAsten;
-                const astenIntent = process.astenSignatureIntent;
-                const automaticStatus = usesAutomaticAsten && doc.status!=='ASSINADO' && !readOnly && !termDeclined && (signatureOpen || astenJob)
-                  ? automaticAstenDocumentStatus(astenJob, astenIntent?.documentType === doc.type && astenIntent.revision === revision, doc.type !== 'CONVITE' && process.signatureProviderPreferences?.[doc.type] === 'GOV_BR', Boolean(astenIntent?.documentType === doc.type && astenIntent.revision === revision && astenIntent.attemptedAt), astenIntent?.documentType === doc.type && astenIntent.revision === revision ? astenIntent.lastError : undefined)
-                  : null;
-                let status = docInfo.pending;
-                let statusDescription: string | undefined;
-                if (termDeclined) {
-                  status = 'Publicação não autorizada';
-                  statusDescription = 'O termo de autorização não foi gerado.';
-                } else if (isDownloadable) {
-                  status = process.legacyRecord?'Documento histórico disponível':type==='ATA'?'Ata assinada':docInfo.generated;
-                  statusDescription = doc.signatureProvider
-                    ? doc.signatureProvider==='ASTEN'?'Assinatura realizada pela ASTEN, com solicitação enviada automaticamente por e-mail.':'Assinatura realizada pelo Gov.br.'
-                    : readOnly
-                    ? 'Documento emitido. Abra o original no Google Drive.'
-                    : type === 'CONVITE' && !process.defesa.invitationSentAt
-                      ? 'Documento disponível para consulta. Envio à banca pendente.'
-                      : 'Documento disponível para consulta.';
-                } else if (signingJob?.driveUnsignedFileId || (type==='ATA' && process.avaliacao.reviewedAta)) {
-                  status = type==='ATA'?'Ata gerada':docInfo.generated;
-                  statusDescription = signingJob?.status==='DRIVE_SYNC_PENDING'
-                    ? 'Aguarda a conferência e o arquivamento do PDF.'
-                    : 'Aguarda as assinaturas exigidas.';
-                }
-                if (doc.status === 'GERANDO') statusDescription = 'O PDF está sendo gerado.';
-                if (doc.status === 'COM_ERRO') statusDescription = 'A comissão deve conferir a pendência de assinatura.';
-
-                const progress=doc.signatureProgress||documentSignatureProgress(process,doc,signatureJobs);
-                const pendingSignature=Boolean(progress?.generated&&!isDownloadable&&!termDeclined);
-                if(pendingSignature&&progress){
-                  status=type==='ATA'?'Ata gerada — pendente de assinatura':`${docInfo.generated} — pendente de assinatura`;
-                  statusDescription=signatureProgressDescription(progress, doc.type);
-                }else if(isDownloadable&&doc.requiresSignature){
-                  statusDescription=`Documento disponível para consulta.${doc.signatureProvider==='ASTEN'?' Assinatura realizada pela ASTEN, com solicitação enviada automaticamente por e-mail.':doc.signatureProvider==='GOV_BR'?' Assinatura realizada pelo Gov.br.':''}`;
-                }
-
-                return <ProcessDocumentCard key={doc.id}
-                  title={docInfo.title}
-                  signerNote={signatureSignerNote(signingJob,docInfo.signer)}
-                  signers={!readOnly&&signingJob?.provider==='ASTEN'&&signingJob.providerEnvelopeId?signingJob.signers:undefined}
-                  status={status}
-                  statusDescription={statusDescription}
-                  tone={termDeclined?'denied':pendingSignature?'progress':isDownloadable?'available':'pending'}
-                  available={isDownloadable} unavailable={!isDownloadable&&!canUseGovbr}
-                  onView={()=>void handleDocumentAccess(doc,'view')} onDownload={()=>void handleDocumentAccess(doc,'download')}>
-                  {(automaticStatus || canUseGovbr || canSendAsten) && <div className="portal-document-signature-actions flex flex-col gap-2">
-                    {automaticStatus && !pendingSignature && <p role="status" className="text-center text-xs font-semibold">{automaticStatus}</p>}
-                    {canSendAsten && <button type="button" onClick={()=>handleSignDocument(doc)} disabled={signatureWorking!==''} className="portal-action portal-signature-provider-action"><ShieldCheck className="h-4 w-4"/>Asten</button>}
-                    {canUseGovbr && <button type="button" onClick={()=>{setGovbrDownloadOnly(!canRequestSignature);setGovbrDocument(doc);}} disabled={signatureWorking!==''} className="portal-action portal-signature-provider-action"><FileCheck className="h-4 w-4"/>Gov.br</button>}
-                  </div>}
-                </ProcessDocumentCard>;
-              })}
+              {(Object.keys(administrativeDocumentLabels) as ProcessDocument['type'][]).map(renderAdministrativeDocument)}
         </ProcessDocumentsPanel>
       )}
 

@@ -97,7 +97,7 @@ test('detail lifecycle pauses only its own refresh and renders deletion ahead of
  assert.match(detail,/if\(deletionDialogRef\.current\)return/);
  assert.match(detail,/requestScope !== legacyAccessScope\.current \|\| deletionDialogRef\.current/);
  assert.match(detail,/active&&!deletionDialogRef\.current&&err instanceof ApiRequestError/);
- assert.match(detail,/enabled: activeTab==='docs' && !deletionDialogActive/);
+ assert.match(detail,/enabled: \(activeTab==='docs' \|\| showAtaSignature\) && !deletionDialogActive/);
  assert.ok(detail.indexOf('return <ProcessDeletionDialog')<detail.indexOf('if (isLoading)'));
  assert.doesNotMatch(detail,/Configurações → Integrações e Plataforma/);
 });

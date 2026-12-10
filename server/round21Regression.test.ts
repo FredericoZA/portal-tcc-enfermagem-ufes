@@ -81,8 +81,9 @@ test('link público para avaliação mantém dados privados ausentes sem quebrar
 });
 
 test('aba acompanha o avanço do convite até documentos e repositório',()=>{
- for(const [etapaAtual,section] of Object.entries({CADASTRO:'cadastral',CONFIRMACAO_LOCAL:'cadastral',AGENDAMENTO:'cadastral',CONVITE:'cadastral',DEFESA:'avaliacao',AVALIACAO:'avaliacao',ASSINATURA:'docs',DOCUMENTOS:'docs',REPOSITORIO:'acervo',CONCLUIDO:'docs'})){
-  assert.equal(processWorkflowSection({...p,etapaAtual,defesa:{...p.defesa,invitationSentAt:undefined}} as any),section);
+ assert.equal(processWorkflowSection({...p,etapaAtual:'ASSINATURA',acervo:{submittedAt:'2026-12-01T13:00:00Z'}} as any),'docs');
+ for(const [etapaAtual,section] of Object.entries({CADASTRO:'cadastral',CONFIRMACAO_LOCAL:'cadastral',AGENDAMENTO:'cadastral',CONVITE:'cadastral',DEFESA:'avaliacao',AVALIACAO:'avaliacao',ASSINATURA:'avaliacao',DOCUMENTOS:'docs',REPOSITORIO:'acervo',CONCLUIDO:'docs'})){
+  assert.equal(processWorkflowSection({...p,etapaAtual,acervo:undefined} as any),section);
  }
 });
 

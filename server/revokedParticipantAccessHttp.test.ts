@@ -23,6 +23,7 @@ test('revoking or deleting access takes effect on an existing advisor session wi
   const p = structuredClone(DEMO_PROCESSES[0]);
   p.id = 'revocation-process';
   p.orientador.email = advisor;
+  p.aluno1.email = student;
   p.avaliacao.status = 'CONCLUIDO';
   p.acervo = undefined;
   p.status = 'AGUARDANDO_DADOS_FINAIS';
@@ -60,15 +61,26 @@ test('revoking or deleting access takes effect on an existing advisor session wi
     for (const [email, status] of [[student, 403], [president, 404]] as const) {
       assert.equal((await request(`/api/processes/${p.id}/reopen`, session(email), 'POST', {reason: 'Tentativa de reabrir a avaliação.'})).status, status, 'process access does not grant the advisor role');
     }
+    assert.equal((await request('/api/admin/access-list/advisor-access', advisorCookie, 'PATCH', {active:false})).status,403);
+    assert.equal((await request('/api/admin/access-list/advisor-access', session(student), 'PATCH', {active:true})).status,403);
+    const openPublicDetail = () => fetch(base + `/api/public/processes/${p.id}`);
+    assert.equal((await request(`/api/processes/${p.id}/detail`,advisorCookie)).status,200,'the existing advisor can use the registered address');
+    assert.equal((await request(`/api/processes/${p.id}/detail`,session(student))).status,200,'the existing student can use the registered address');
     assert.equal((await reopen()).status, 200, 'active advisor can reopen');
     for (const action of ['deactivate', 'delete'] as const) {
       const before = await (await request(`/api/processes/${p.id}`, masterCookie)).json();
+      const publicBefore=await openPublicDetail();
+      assert.equal(publicBefore.status,200);
+      const publicRecord=await publicBefore.json();
       const update = await request('/api/admin/access-list/advisor-access', masterCookie, action === 'deactivate' ? 'PATCH' : 'DELETE', action === 'deactivate' ? {active: false} : undefined);
       assert.equal(update.status, 200, await update.clone().text());
       const denied = await reopen();
       assert.equal(denied.status, 404, `${action}: historical role must not grant access`);
       assert.deepEqual(await (await request('/api/notifications', advisorCookie)).json(), []);
       assert.equal((await request(`/api/processes/${p.id}/documents`, advisorCookie)).status, 404);
+      const publicAfter=await openPublicDetail();
+      assert.equal(publicAfter.status,200);
+      assert.deepEqual(await publicAfter.json(),publicRecord,'a retirada de acesso privado mantém a consulta pública');
       assert.deepEqual(await (await request(`/api/processes/${p.id}`, masterCookie)).json(), before, 'denied mutation does not change process');
       if (action === 'deactivate') {
         assert.equal((await request('/api/admin/access-list/advisor-access', masterCookie, 'PATCH', {active: true})).status, 200);

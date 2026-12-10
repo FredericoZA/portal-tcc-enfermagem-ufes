@@ -39,7 +39,7 @@ export function emailAuditCopy(input: {
   const auditCopyMode = input.auditCopyMode === 'sensitive' || hasPersonalEmailAccess(input.text, input.html)
     ? 'sensitive' : 'operational';
   const recipient = normalize(input.recipient);
-  if (auditCopyMode === 'sensitive') return { cc: auditCopyEmail && auditCopyEmail !== recipient ? [auditCopyEmail] : [], auditCopyMode, auditCopyEmail };
+  if (auditCopyMode === 'sensitive') return { cc: [], auditCopyMode, auditCopyEmail: undefined };
   const cc = [...new Set([...(input.cc || []), ...(auditCopyEmail ? [auditCopyEmail] : [])].map(normalize))]
     .filter(email => email !== recipient);
   if (cc.some(email => !isEmailHeaderAddress(email))) throw new Error('E-mail de cópia inválido.');

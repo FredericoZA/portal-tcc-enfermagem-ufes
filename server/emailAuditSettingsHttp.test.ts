@@ -49,7 +49,8 @@ async function fixture(options:{registrationContactCheck?:boolean;auditEmailsEna
   const process=structuredClone(DEMO_PROCESSES[0]);process.id='audit-settings-process';process.aluno1.email=student;process.aluno2=null;process.orientador.email=advisor;
   const mail=(key:string,text='Aviso operacional de teste sem credenciais.')=>initialEmailDelivery({processId:process.id,protocol:process.protocolo,recipient,cc:[advisor],subject:`Aviso de Teste ${key}`,text,templateId:'fixture-audit-operational',idempotencyKey:`audit-setting-${key}`},new Date('2026-01-01T12:00:00Z'));
   const oldMail=(key:string)=>{const record={...mail(key),cc:[advisor,previousMaster],auditCopyEmail:previousMaster,auditCopyMode:'operational' as const};delete record.workflowCc;return record;};
-  const deliveries=[mail('on'),mail('off'),oldMail('old-off'),oldMail('old-on'),mail('sensitive','Seu código de acesso é 123456. Ele expira em 10 minutos.')];
+  const deliveries=[mail('on'),mail('off'),oldMail('old-off'),oldMail('old-on'),mail('sensitive','Seu código de acesso é 123456. Ele expira em 10 minutos.'),
+    mail('type-selection')];
   const state={settings:{...structuredClone(INITIAL_SETTINGS),masterEmail:master,ownerEmail:master,commissionPresidentEmail:president,calendarId:'',driveRootFolderId:'',
       ...(options.installationId?{installationProfile:{...structuredClone(INITIAL_SETTINGS.installationProfile),installationId:options.installationId}}:{}),
       emailConfig:{...preservedEmailConfig,...(options.auditEmailsEnabled===undefined?{}:{auditEmailsEnabled:options.auditEmailsEnabled})}},
@@ -114,7 +115,8 @@ test('registration contact links confirm only the exact current address, includi
     const requestPath='/api/registration/contact-check';
     const addresses={ORIENTADOR_EMAIL:'orientador-teste@ufes.br',EXAMINADOR_2_EMAIL:'externa-teste@example.invalid',EXAMINADOR_3_EMAIL:'rejeitado-teste@example.invalid'};
     const answers={ALUNO_1_NOME:'Aluno Teste',ALUNO_1_EMAIL:registrationAuthor,TEM_ALUNO_2:'Não',TEM_COORIENTADOR:'Não',
-      ORIENTADOR_NOME:'Orientador Teste',EXAMINADOR_2_NOME:'Examinadora Teste',EXAMINADOR_2_INSTITUICAO:'Instituição de Teste',
+      ORIENTADOR_NOME:'Orientador Teste',EXAMINADOR_2_DOCENTE_ATIVO: 'Não',EXAMINADOR_2_NOME:'Examinadora Teste',EXAMINADOR_2_INSTITUICAO:'Instituição de Teste',
+      EXAMINADOR_3_DOCENTE_ATIVO: 'Não',
       EXAMINADOR_3_NOME:'Examinador Teste',EXAMINADOR_3_INSTITUICAO:'Instituição de Teste',
       TITULO:'Trabalho de teste',DEFESA_DATA_HORA:'2030-10-30T14:00',DEFESA_LOCAL:MANAGED_DEFENSE_LOCATIONS[0],...addresses};
     const saveDraft=(expectedRevision:number,extra:Record<string,unknown>={})=>f.request(draftPath,registrationAuthor,'PUT',{
@@ -211,6 +213,38 @@ test('HTTP: login sends the OTP only to the account holder with auditing enabled
   }finally{await f.close();}
 });
 
+test('HTTP: opt-in access notice reports delivery without sharing the code or copying the sender',{timeout:45000},async()=>{
+  const f=await fixture({otpDeliveryMode:'gmail'});
+  try{
+    const requestCode=async(email:string)=>{
+      const response=await f.request('/api/auth/request-code','','POST',{email});
+      assert.equal(response.status,200);
+      assert.equal((await response.json()).sent,true);
+    };
+    const save=(auditCopyEmail:string)=>f.request('/api/admin/settings',master,'PATCH',{emailConfig:{
+      auditEmailsEnabled:true, auditCopyEmail, auditEmailTypes:['access-code'],
+    }});
+    const auditor='auditor@audit-settings.invalid';
+    assert.equal((await save(auditor)).status,200);
+    await requestCode(student);
+    const [original,notice]=await f.messages(2);
+    assert.deepEqual(directTo(original),[student]);
+    assert.deepEqual(cc(original),[]);
+    const code=decodedMessage(original).match(/Seu código de acesso é (\d{6})/)?.[1];
+    assert.ok(code);
+    assert.deepEqual(directTo(notice),[auditor]);
+    assert.deepEqual(cc(notice),[]);
+    assert.match(decodedMessage(notice),/Gmail aceitou o envio/);
+    assert.ok(!decodedMessage(notice).includes(code));
+    await f.retry(5);
+    assert.deepEqual(cc((await f.messages(3))[2]),[],'access-code selection excludes operational mail');
+    assert.equal((await save('sender@audit-settings.invalid')).status,200);
+    await requestCode(examiner);
+    assert.deepEqual(directTo((await f.messages(4))[3]),[examiner]);
+    assert.deepEqual(f.unexpected,[]);
+  }finally{await f.close();}
+});
+
 test('HTTP: only Master can change the boolean audit switch, preserving configuration and persisted choice',{timeout:45000},async()=>{
   const f=await fixture({auditEmailsEnabled:false});
   try{
@@ -221,6 +255,8 @@ test('HTTP: only Master can change the boolean audit switch, preserving configur
     await f.toggle(true);
     for(const body of [null,[],false,'disabled',0])assert.equal((await f.request('/api/admin/settings',master,'PATCH',body)).status,400);
     for(const value of [null,'false',0,1,[],{}])assert.equal((await f.request('/api/admin/settings',master,'PATCH',{emailConfig:{auditEmailsEnabled:value}})).status,400);
+    for(const value of [null,'all',['unknown'],[{}]])assert.equal((await f.request('/api/admin/settings',master,'PATCH',{emailConfig:{auditEmailTypes:value}})).status,400);
+    assert.equal((await f.request('/api/admin/settings',student,'PATCH',{emailConfig:{auditEmailTypes:['signed-minutes']}})).status,403);
     for(const value of [null,[],false,'disabled',0])assert.equal((await f.request('/api/admin/settings',master,'PATCH',{emailConfig:value})).status,400);
     for(const value of ['',null,false,[],0,'invalid','one@ufes.br,two@ufes.br','one@ufes.br\r\nBcc:two@ufes.br'])assert.equal((await f.request('/api/admin/settings',master,'PATCH',{emailConfig:{auditCopyEmail:value}})).status,400);
     assert.deepEqual((await f.settings()).emailConfig,{...preservedEmailConfig,auditEmailsEnabled:true});
@@ -243,8 +279,8 @@ test('HTTP: destino de auditoria é editável somente pelo Master, durável e se
  }finally{await f.close();}
 });
 
-test('HTTP: audit ON and OFF control actual MIME copies for new messages and older retries copying personal codes only to the Master',{timeout:45000},async()=>{
-  const f=await fixture();
+test('HTTP: audit ON and OFF control MIME copies of operational messages and keep personal codes exclusive',{timeout:45000},async()=>{
+  const f=await fixture({auditEmailsEnabled:true});
   try{
     await f.retry(0);assert.deepEqual(cc((await f.messages(1))[0]),[master]);
     await f.toggle(false);
@@ -253,7 +289,7 @@ test('HTTP: audit ON and OFF control actual MIME copies for new messages and old
     await f.retry(0);assert.equal(f.sent.length,3,'a policy change does not resend an already accepted message');
     await f.toggle(true);
     const oldOn=await f.retry(3);assert.deepEqual(cc((await f.messages(4))[3]),[master]);assert.equal(oldOn.auditCopyEmail,master);
-    const sensitive=await f.retry(4);assert.deepEqual(cc((await f.messages(5))[4]),[master]);assert.equal(sensitive.auditCopyMode,'sensitive');assert.match(decodedMessage(f.sent[4]),/Seu código de acesso é 123456/);
+    const sensitive=await f.retry(4);assert.deepEqual(cc((await f.messages(5))[4]),[]);assert.equal(sensitive.auditCopyMode,'sensitive');assert.match(decodedMessage(f.sent[4]),/Seu código de acesso é 123456/);
     for(const raw of f.sent.slice(0,4))assert.deepEqual(directTo(raw).sort(),[recipient,advisor].sort());
     assert.deepEqual(directTo(f.sent[4]),[recipient],'personal access content stays exclusive to its addressee');
     assert.ok(f.sent.every(raw=>!directTo(raw).includes(previousMaster)&&!cc(raw).includes(previousMaster)&&!cc(raw).includes('ignored-destination@audit-settings.invalid')));
@@ -331,7 +367,7 @@ test('HTTP: contato de reserva desativado rejeita novas solicitações gerenciad
   assert.equal((await f.request('/api/admin/settings',master,'PATCH',{emailConfig:{roomReservationDepartmentEnabled:false}})).status,200);
   const before=await f.state();
   for(const local of MANAGED_DEFENSE_LOCATIONS){
-   const body={registrationAnswers:{ALUNO_1_NOME:'Aluno Fictício Novo',ALUNO_1_EMAIL:'new-author@audit-settings.invalid',TEM_ALUNO_2:'Não',TEM_COORIENTADOR:'Não',ORIENTADOR_NOME:'Orientador Fictício',ORIENTADOR_EMAIL:'qa-orientador-reserva@ufes.br',ORIENTADOR_TRATAMENTO:'Professor',ORIENTADOR_TITULACAO:'Doutor',EXAMINADOR_2_NOME:'Examinador Primeiro',EXAMINADOR_2_EMAIL:'one@audit-settings.invalid',EXAMINADOR_2_INSTITUICAO:'UFES',EXAMINADOR_2_TRATAMENTO:'Professor',EXAMINADOR_2_TITULACAO:'Doutor',EXAMINADOR_3_NOME:'Examinador Segundo',EXAMINADOR_3_EMAIL:'two@audit-settings.invalid',EXAMINADOR_3_INSTITUICAO:'UFES',EXAMINADOR_3_TRATAMENTO:'Professor',EXAMINADOR_3_TITULACAO:'Doutor',TITULO:'Práticas de cuidado em enfermagem',DEFESA_DATA_HORA:'2099-01-02T14:00',DEFESA_LOCAL:local}};
+   const body={registrationAnswers:{ALUNO_1_NOME:'Aluno Fictício Novo',ALUNO_1_EMAIL:'new-author@edu.ufes.br',TEM_ALUNO_2:'Não',TEM_COORIENTADOR:'Não',ORIENTADOR_NOME:'Orientador Fictício',ORIENTADOR_EMAIL:'qa-orientador-reserva@ufes.br',ORIENTADOR_TRATAMENTO:'Professor',ORIENTADOR_TITULACAO:'Doutor',EXAMINADOR_2_DOCENTE_ATIVO: 'Não',EXAMINADOR_2_NOME:'Examinador Primeiro',EXAMINADOR_2_EMAIL:'one@audit-settings.invalid',EXAMINADOR_2_INSTITUICAO:'UFES',EXAMINADOR_2_TRATAMENTO:'Professor',EXAMINADOR_2_TITULACAO:'Doutor',EXAMINADOR_3_DOCENTE_ATIVO: 'Não',EXAMINADOR_3_NOME:'Examinador Segundo',EXAMINADOR_3_EMAIL:'two@audit-settings.invalid',EXAMINADOR_3_INSTITUICAO:'UFES',EXAMINADOR_3_TRATAMENTO:'Professor',EXAMINADOR_3_TITULACAO:'Doutor',TITULO:'Práticas de cuidado em enfermagem',DEFESA_DATA_HORA:'2099-01-02T14:00',DEFESA_LOCAL:local}};
    const created=await f.request('/api/processes',master,'POST',body);assert.equal(created.status,409,await created.clone().text());assert.equal((await created.json()).code,'ROOM_RESERVATION_CONTACT_DISABLED');
    const current=before.processes[0];
    const changed=await f.request(`/api/processes/${current.id}/reservation-change`,student,'POST',{expectedDataRevision:current.dataRevision,date:'2099-01-02',time:'14:00',locationChoice:local});
