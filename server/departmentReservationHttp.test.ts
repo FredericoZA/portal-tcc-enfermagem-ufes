@@ -149,7 +149,11 @@ test('HTTP: departamento confirma sem sessão, sem upload e sem duplicar respost
   assert.equal((await publicRow()).defesa.local,roomConfirmed.defesa.local);assert.equal((await publicRow()).protocolo,p.protocolo);
 
   const advisorVenue=DEFAULT_DEFENSE_LOCATIONS[4];
-  const restart=await fetch(`${base}/api/processes/${custom.id}/reservation-change`,{method:'POST',headers:{'content-type':'application/json','x-demo-user-email':custom.aluno1.email},body:JSON.stringify({date:'2030-12-05',time:'09:00',locationChoice:advisorVenue,expectedDataRevision:customSaved.dataRevision})});
+  const customDetail=await fetch(`${base}/api/processes/${custom.id}/detail?includeAudit=false`,{headers:{'x-demo-user-email':custom.aluno1.email}});
+  assert.equal(customDetail.status,200);
+  const {process:{dataRevision:customRevision}}=await customDetail.json();
+  assert.equal(customRevision,customSaved.dataRevision);
+  const restart=await fetch(`${base}/api/processes/${custom.id}/reservation-change`,{method:'POST',headers:{'content-type':'application/json','x-demo-user-email':custom.aluno1.email},body:JSON.stringify({date:'2030-12-05',time:'09:00',locationChoice:advisorVenue,expectedDataRevision:customRevision})});
   assert.equal(restart.status,202,await restart.clone().text());
   await waitReservationEmails(custom.id,4);
   const masterEmail='master@portal.local';
