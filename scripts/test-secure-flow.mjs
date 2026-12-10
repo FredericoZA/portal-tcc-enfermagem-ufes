@@ -159,7 +159,7 @@ async function staticChecks() {
   });
 
   await check('convite usa o modelo de e-mail publicado pelo Master',()=>{
-    includesEvery(server, ['workflowEmailTemplateId(template.id)', 'processEmailMessage({process,recipient:input.recipient', 'studio:emailStudioWithPublicImages()']);
+    includesEvery(server, ['workflowEmailTemplateId(template.id)', 'processEmailMessage({process:presentedProcess,recipient:input.recipient', 'studio:emailStudioWithPublicImages()']);
     assert.ok(!server.includes('officialInvitationEmail('), 'o convite ainda possui um renderizador paralelo');
     assert.ok(!server.includes('const inviteSubject='), 'o assunto do convite continua fixo no servidor');
     assert.ok(!server.includes('const inviteText='), 'o corpo do convite continua fixo no servidor');

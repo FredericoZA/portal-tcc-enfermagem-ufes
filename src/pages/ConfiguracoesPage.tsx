@@ -18,6 +18,7 @@ import { getApiAuthHeaders } from '../services/apiClient';
 import { IntegrationStudioPanel } from '../components/IntegrationStudioPanel';
 import { InfrastructureIntegrationsPanel } from '../components/InfrastructureIntegrationsPanel';
 import { AuthorizedStudentsPanel } from '../components/AuthorizedStudentsPanel';
+import { DefenseLocationsPanel } from '../components/DefenseLocationsPanel';
 import { MasterDocumentModelsPanel } from '../components/MasterDocumentModelsPanel';
 import { updateRuntimeDocumentTemplates, BASE_DOCUMENT_TEMPLATES } from '../utils/documentTemplateEngine';
 
@@ -26,7 +27,7 @@ import { AuditLogsPage } from './AuditLogsPage';
 import { AstenLogsPage } from './AstenLogsPage';
 import { SettingsWorkspaceModal } from '../components/SettingsWorkspaceModal';
 import { FeedbackInboxPanel } from '../components/FeedbackInboxPanel';
-import { Lightbulb, FileText, Mail, CheckCircle2, FileCheck2, Layers, Sliders, ChevronRight, ClipboardList, Globe, Building2, Lock } from 'lucide-react';
+import { Lightbulb, FileText, Mail, CheckCircle2, FileCheck2, Layers, Sliders, ChevronRight, ClipboardList, Globe, Building2, Lock, MapPin } from 'lucide-react';
 
 export interface MatrixColumn {
   id: string;
@@ -202,7 +203,8 @@ const SETTINGS_GROUPS = [
       { id: 'models-documents', title: 'Documentos e Variáveis', text: 'Modelos oficiais, versões, variáveis detectadas, mescla e propagação em um único espaço.', icon: FileText },
       { id: 'emails', title: 'E-mails', text: 'Mensagens institucionais, destinatários, variáveis, anexos e prévia final.', icon: Mail },
       { id: 'forms', title: 'Formulários', text: 'Formulários, campos, regras, variáveis e prévia.', icon: ClipboardList },
-      { id: 'operation', title: 'Regras do processo', text: 'Locais, classificações, prazos e apresentação dos documentos.', icon: Sliders },
+      { id: 'locations', title: 'Locais', text: 'Edite e mescle os nomes dos espaços de defesa.', icon: MapPin },
+      { id: 'operation', title: 'Regras do processo', text: 'Classificações, prazos e apresentação dos documentos.', icon: Sliders },
       { id: 'workflow', title: 'Fluxos', text: 'Etapas, eventos e ações do processo de TCC.', icon: Layers },
     ],
   },
@@ -220,7 +222,7 @@ const SETTINGS_GROUPS = [
 
 type SettingsPanelId = typeof SETTINGS_GROUPS[number]['panels'][number]['id'];
 
-export const ConfiguracoesPage: React.FC = () => {
+export const ConfiguracoesPage: React.FC<{ openEmailLinks?: boolean }> = ({ openEmailLinks = false }) => {
   const { userEmail, settings, refreshAuth, isMasterAdmin } = useAuth();
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [localMirrorUnavailable, setLocalMirrorUnavailable] = useState(false);
@@ -230,7 +232,8 @@ export const ConfiguracoesPage: React.FC = () => {
     return saved;
   }, []);
 
-  const [activeSettingsPanel, setActiveSettingsPanel] = useState<SettingsPanelId | 'variables' | null>(null);
+  const [activeSettingsPanel, setActiveSettingsPanel] = useState<SettingsPanelId | 'variables' | null>(openEmailLinks ? 'access' : null);
+  const [openEmailMergeOnAccess, setOpenEmailMergeOnAccess] = useState(openEmailLinks);
 
   // Google Calendar & Workspace Sync State
   const [isSyncingCalendar, setIsSyncingCalendar] = useState(false);
@@ -955,6 +958,7 @@ export const ConfiguracoesPage: React.FC = () => {
                 : activeSettingsPanel === 'models-documents' ? 'Documentos e Variáveis'
                 : activeSettingsPanel === 'emails' ? 'E-mails'
                 : activeSettingsPanel === 'forms' ? 'Formulários'
+                : activeSettingsPanel === 'locations' ? 'Locais'
                 : activeSettingsPanel === 'operation' ? 'Regras do processo'
                 : activeSettingsPanel === 'workflow' ? 'Fluxos'
                 : activeSettingsPanel === 'variables' ? 'Variáveis'
@@ -969,6 +973,7 @@ export const ConfiguracoesPage: React.FC = () => {
                 : activeSettingsPanel === 'models-documents' ? FileText
                 : activeSettingsPanel === 'emails' ? Mail
                 : activeSettingsPanel === 'forms' ? ClipboardList
+                : activeSettingsPanel === 'locations' ? MapPin
                 : activeSettingsPanel === 'operation' ? Sliders
                 : activeSettingsPanel === 'workflow' ? Layers
                 : activeSettingsPanel === 'variables' ? Sliders
@@ -977,7 +982,10 @@ export const ConfiguracoesPage: React.FC = () => {
                 : activeSettingsPanel === 'feedback' ? Lightbulb
                 : ClipboardList
               }
-              onClose={() => setActiveSettingsPanel(null)}
+              onClose={() => {
+                setOpenEmailMergeOnAccess(false);
+                setActiveSettingsPanel(null);
+              }}
               sections={
                 activeSettingsPanel === 'identity' ? [
                   { id: 'identity', label: 'Rodapé e identidade', description: 'Responsáveis, contatos e identidade operacional.', icon: Building2, fullBleed: true, content: settings ? <CommissionIdentityPanel isMaster /> : null },
@@ -989,12 +997,14 @@ export const ConfiguracoesPage: React.FC = () => {
                   { id: 'emails', fullBleed: true, label: 'E-mails', description: 'Modelos, variáveis, anexos e pré-visualização.', icon: Mail, content: <div id="portal-models-workspace"><IntegrationStudioPanel key="studio-emails" initialTab="emails" hideTabs actorEmail={userEmail || ''} initialStudio={settings?.integrationStudioDraft||settings?.integrationStudio} reservationDepartmentEmail={settings?.emailConfig?.roomReservationDepartmentEmail} matrixColumns={matrixColumns} setMatrixColumns={setMatrixColumns} matrixRows={matrixRows} setMatrixRows={setMatrixRows} emailTemplates={emailTemplates} setEmailTemplates={setEmailTemplates} formTemplates={formTemplates} setFormTemplates={setFormTemplates} docTemplates={docTemplates} setDocTemplates={setDocTemplates} workflowStages={workflowStages} setWorkflowStages={setWorkflowStages} driveModelosFolderUrl={driveModelosFolderUrl} setDriveModelosFolderUrl={setDriveModelosFolderUrl} onConnectDrive={handleConnectGoogleDrive} onScanDrive={handleUpdateAllDocumentsAndFields} isScanningDrive={isUpdatingAllDocs} notify={showNotification} /></div> },
                 ] : activeSettingsPanel === 'forms' ? [
                   { id: 'forms', fullBleed: true, label: 'Formulários', description: 'Criação, exclusão, campos e regras dos formulários.', icon: ClipboardList, content: <div id="portal-models-workspace"><IntegrationStudioPanel key="studio-forms" initialTab="forms" hideTabs actorEmail={userEmail || ''} initialStudio={settings?.integrationStudioDraft||settings?.integrationStudio} reservationDepartmentEmail={settings?.emailConfig?.roomReservationDepartmentEmail} matrixColumns={matrixColumns} setMatrixColumns={setMatrixColumns} matrixRows={matrixRows} setMatrixRows={setMatrixRows} emailTemplates={emailTemplates} setEmailTemplates={setEmailTemplates} formTemplates={formTemplates} setFormTemplates={setFormTemplates} docTemplates={docTemplates} setDocTemplates={setDocTemplates} workflowStages={workflowStages} setWorkflowStages={setWorkflowStages} driveModelosFolderUrl={driveModelosFolderUrl} setDriveModelosFolderUrl={setDriveModelosFolderUrl} onConnectDrive={handleConnectGoogleDrive} onScanDrive={handleUpdateAllDocumentsAndFields} isScanningDrive={isUpdatingAllDocs} notify={showNotification} /></div> },
+                ] : activeSettingsPanel === 'locations' ? [
+                  { id: 'defense-locations', fullBleed: true, label: 'Locais de defesa', icon: MapPin, content: <DefenseLocationsPanel /> },
                 ] : activeSettingsPanel === 'workflow' || activeSettingsPanel === 'operation' ? [
                   { id: 'workflow', fullBleed: true, label: 'Fluxos', description: 'Etapas e ações do fluxo operacional.', icon: Layers, content: <div id="portal-models-workspace"><IntegrationStudioPanel key={activeSettingsPanel} initialTab={activeSettingsPanel} hideTabs actorEmail={userEmail || ''} initialStudio={settings?.integrationStudioDraft||settings?.integrationStudio} reservationDepartmentEmail={settings?.emailConfig?.roomReservationDepartmentEmail} matrixColumns={matrixColumns} setMatrixColumns={setMatrixColumns} matrixRows={matrixRows} setMatrixRows={setMatrixRows} emailTemplates={emailTemplates} setEmailTemplates={setEmailTemplates} formTemplates={formTemplates} setFormTemplates={setFormTemplates} docTemplates={docTemplates} setDocTemplates={setDocTemplates} workflowStages={workflowStages} setWorkflowStages={setWorkflowStages} driveModelosFolderUrl={driveModelosFolderUrl} setDriveModelosFolderUrl={setDriveModelosFolderUrl} onConnectDrive={handleConnectGoogleDrive} onScanDrive={handleUpdateAllDocumentsAndFields} isScanningDrive={isUpdatingAllDocs} notify={showNotification} /></div> },
                 ] : activeSettingsPanel === 'variables' ? [
                   { id: 'variables', fullBleed: true, label: 'Variáveis', description: 'Definições canônicas, usos, mescla e propagação.', icon: Sliders, content: <div id="portal-models-workspace"><IntegrationStudioPanel key="studio-variables" initialTab="variables" hideTabs actorEmail={userEmail || ''} initialStudio={settings?.integrationStudioDraft||settings?.integrationStudio} reservationDepartmentEmail={settings?.emailConfig?.roomReservationDepartmentEmail} matrixColumns={matrixColumns} setMatrixColumns={setMatrixColumns} matrixRows={matrixRows} setMatrixRows={setMatrixRows} emailTemplates={emailTemplates} setEmailTemplates={setEmailTemplates} formTemplates={formTemplates} setFormTemplates={setFormTemplates} docTemplates={docTemplates} setDocTemplates={setDocTemplates} workflowStages={workflowStages} setWorkflowStages={setWorkflowStages} driveModelosFolderUrl={driveModelosFolderUrl} setDriveModelosFolderUrl={setDriveModelosFolderUrl} onConnectDrive={handleConnectGoogleDrive} onScanDrive={handleUpdateAllDocumentsAndFields} isScanningDrive={isUpdatingAllDocs} notify={showNotification} /></div> },
                 ] : activeSettingsPanel === 'access' ? [
-                  { id: 'authorizations', label: 'Autorizações de acesso', description: 'Gerencie discentes e demais perfis autorizados.', icon: Lock, content: <AuthorizedStudentsPanel canManage embedded /> },
+                  { id: 'authorizations', label: 'Autorizações de acesso', description: 'Gerencie discentes e demais perfis autorizados.', icon: Lock, content: <AuthorizedStudentsPanel canManage embedded openEmailMerge={openEmailMergeOnAccess} /> },
                 ] : activeSettingsPanel === 'signatures' ? [
                   { id: 'signature-ledger', label: 'Registros de assinatura', description: 'Documentos enviados, método e situação.', icon: FileCheck2, content: <AstenLogsPage embedded /> },
                 ] : activeSettingsPanel === 'feedback' ? [

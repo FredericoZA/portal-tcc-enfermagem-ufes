@@ -47,3 +47,20 @@ test('refazer reserva recusada preserva a solicitação antiga no histórico sem
   assert.deepEqual(before,original,'reiniciar não altera o objeto original');
  }
 });
+
+test('locais renomeados ou mesclados preservam uma reserva no mesmo horário e espaço', () => {
+  const before = structuredClone(DEMO_PROCESSES[0]);
+  before.defesa.local = 'Auditório antigo';
+  before.defesa.alternateLocation = 'Sala 2 antiga';
+  const after = structuredClone(before);
+  after.defesa.local = 'Auditório de Enfermagem';
+  after.defesa.alternateLocation = 'Sala de Aula 2';
+  const venues = [
+    {id:'auditorium', label:after.defesa.local, aliases:[before.defesa.local], active:true, department:true},
+    {id:'room', label:after.defesa.alternateLocation, aliases:[before.defesa.alternateLocation], active:true, department:false},
+  ];
+  assert.equal(reservationScheduleChanged(before, after, venues), false);
+
+  after.defesa.local = 'Outro auditório';
+  assert.equal(reservationScheduleChanged(before, after, venues), true);
+});

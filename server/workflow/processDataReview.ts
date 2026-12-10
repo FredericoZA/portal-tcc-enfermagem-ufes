@@ -10,7 +10,7 @@ import { normalizeRegistrationValue } from '../../src/utils/registrationNormaliz
 import { validateStudioAnswer } from '../../src/utils/courseStudioValidator';
 import { AUTHOR_ORDER_OPTIONS } from '../../src/utils/personPresentation';
 import { isEmailAddress } from '../../src/utils/emailAddress';
-import { CUSTOM_DEFENSE_LOCATION } from '../../src/utils/reservationLocation';
+import { CUSTOM_DEFENSE_LOCATION, findDefenseVenue, type DefenseVenue } from '../../src/utils/reservationLocation';
 
 import { isProcessReviewMetadataField } from '../../src/utils/processDataReview';
 export { isProcessReviewMetadataField } from '../../src/utils/processDataReview';
@@ -20,6 +20,7 @@ export function mergeProcessReviewAnswers(
   patch: unknown,
   studio?: Partial<IntegrationStudioSettings>,
   customLocation?: boolean,
+  venues?: DefenseVenue[],
 ): RegistrationAnswers {
   if (
     patch !== undefined &&
@@ -87,9 +88,7 @@ export function mergeProcessReviewAnswers(
     { ...process, registrationAnswers: merged },
     studio?.operationsPolicy?.timezone || 'America/Sao_Paulo',
     customLocation ??
-      !operationalConfig(studio).reservation.locations.includes(
-        process.defesa.local,
-      ),
+      !(findDefenseVenue(process.defesa.local,venues) || operationalConfig(studio,venues).reservation.locations.includes(process.defesa.local)),
   );
 }
 

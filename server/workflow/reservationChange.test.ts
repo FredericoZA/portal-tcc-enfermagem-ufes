@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ProcessData } from '../../src/types';
 import { OTHER_DEFENSE_LOCATION } from '../../src/utils/customDefenseLocation';
+import { MANAGED_DEFENSE_LOCATIONS, publishedDefenseLocations } from '../../src/utils/reservationLocation';
 import { buildReservationChangeEmail, validateReservationChange } from './reservationChange';
 
 const process = {
@@ -17,7 +18,7 @@ const process = {
     localStatus: 'CONFIRMADO',
   },
 } as unknown as ProcessData;
-const fixedLocations = ['Auditório do Departamento', 'Sala de Reuniões'];
+const fixedLocations = publishedDefenseLocations(['Auditório do Departamento', 'Sala de Reuniões']);
 
 test('novo pedido retorna dados propostos sem modificar a reserva vigente', () => {
   const before = JSON.stringify(process.defesa);
@@ -27,7 +28,7 @@ test('novo pedido retorna dados propostos sem modificar a reserva vigente', () =
   );
   assert.equal(next.startAt, '2026-11-06T17:00:00.000Z');
   assert.equal(next.endAt, '2026-11-06T18:30:00.000Z');
-  assert.equal(next.local, 'Sala de Reuniões');
+  assert.equal(next.local, MANAGED_DEFENSE_LOCATIONS[1]);
   assert.equal(JSON.stringify(process.defesa), before);
 });
 

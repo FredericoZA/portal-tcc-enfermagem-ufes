@@ -71,7 +71,7 @@ function CompactModal({ title, onClose, children }: { title: string; onClose: ()
   >{children}</PortalModalShell>;
 }
 
-export const AuthorizedStudentsPanel: React.FC<{ canManage: boolean; embedded?: boolean }> = ({ canManage, embedded = false }) => {
+export const AuthorizedStudentsPanel: React.FC<{ canManage: boolean; embedded?: boolean; openEmailMerge?: boolean }> = ({ canManage, embedded = false, openEmailMerge = false }) => {
   const initialConfig = loadTableConfig('authorized_access', DEFAULT_ORDER, DEFAULT_VISIBLE, 25);
   const [entries, setEntries] = useState<AuthorizedStudent[]>([]);
   const [loading, setLoading] = useState(true);
@@ -93,7 +93,7 @@ export const AuthorizedStudentsPanel: React.FC<{ canManage: boolean; embedded?: 
   const issues=useMemo(()=>accessImportIssues(importRows),[importRows]);
   const sourceChanged=()=>{importRevision.current++;setReading(false);setImportRows([]);setImportError('');};
   const [dragging,setDragging]=useState(false);
-  const [modal, setModal] = useState<'add' | 'edit' | 'list' | 'link' | 'linked' | null>(null);
+  const [modal, setModal] = useState<'add' | 'edit' | 'list' | 'link' | 'linked' | null>(canManage && openEmailMerge ? 'link' : null);
   const [managedLinkGroup, setManagedLinkGroup] = useState('');
   const [editingAccess, setEditingAccess] = useState<AuthorizedStudent | null>(null);
   const [editError, setEditError] = useState('');
@@ -296,7 +296,7 @@ export const AuthorizedStudentsPanel: React.FC<{ canManage: boolean; embedded?: 
       </TableScrollWrapper>
     </div>
 
-    {modal === 'link' && <AccessEmailMergeDialog groups={accessGroups} onClose={() => setModal(null)}
+    {canManage && !loading && modal === 'link' && <AccessEmailMergeDialog groups={accessGroups} onClose={() => setModal(null)}
       onMerged={async () => { setModal(null); await load(); }} />}
     {modal === 'linked' && <CompactModal title="E-mails vinculados" onClose={() => { if (!saving) setModal(null); }}>
       {managedEntries.length === 0 && <p className="text-sm">Nenhum endereço vinculado.</p>}

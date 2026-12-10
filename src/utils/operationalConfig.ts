@@ -2,7 +2,7 @@ import {normalizeReviewedTccTitle} from './reviewedTccTitle';
 import {ACTIVE_FACULTY_PREFIXES, activeFacultyField, isActiveFacultyField} from './registrationInstitutionalEmail';
 import {isEmailAddress} from './emailAddress';
 import {renderInstitutionName} from './institutionName';
-import {CUSTOM_DEFENSE_LOCATION} from './reservationLocation';
+import {CUSTOM_DEFENSE_LOCATION, DEFAULT_DEFENSE_LOCATIONS, publishedDefenseLocations, type DefenseVenue} from './reservationLocation';
 import {ACADEMIC_PERIOD_FIELD, ACADEMIC_PERIOD_LABEL, academicPeriodHelpText, academicPeriodOptions} from './academicPeriod';
 import {normalizePersonName} from './personNameCase';
 import {AUTHOR_REFERENCE_OPTIONS,authorReferenceOptions,withAuthorReference} from './registrationIdentity';
@@ -73,10 +73,7 @@ export const DEFAULT_OPERATIONAL_CONFIG: OperationalConfig = {
     recipientName: 'Departamento de Enfermagem',
     emailSubject: 'Solicitação de reserva de local para defesa de TCC — {{TITULO}}',
     emailBody: 'Prezados(as),\n\nSolicitamos a reserva de sala ou auditório para a defesa do TCC “{{TITULO}}”, prevista para {{DEFESA_DATA_HORA}}.\n\nLocal: {{DEFESA_LOCAL}}.\nLocal alternativo: {{LOCAL_ALTERNATIVO}}.\n\nAlunos(as): {{ALUNOS_NOMES}}.\nOrientador(a): {{ORIENTADOR_NOME}}.\n\nAtenciosamente,\nSecretaria do Curso de Graduação em Enfermagem e Obstetrícia.',
-    locations: [
-      'Auditório do Prédio do Departamento de Enfermagem - CCS/UFES',
-      'Sala de reuniões do Departamento de Enfermagem - CCS/UFES'
-    ]
+    locations: DEFAULT_DEFENSE_LOCATIONS
   },
   catalogs: DEFAULT_CLASSIFICATION_CATALOGS,
   diagnostics: { staleDays: 30, minimumCoverage: 70, priority: 'P2' },
@@ -100,7 +97,7 @@ export function registrationAnswersWithoutIdentifiers(answers: RegistrationAnswe
   return Object.fromEntries(Object.entries(answers).filter(([key]) => !isRegistrationIdentifierField(key)));
 }
 
-export function operationalConfig(studio?: Partial<IntegrationStudioSettings>): OperationalConfig {
+export function operationalConfig(studio?: Partial<IntegrationStudioSettings>, venues = studio?.operationalConfig?.reservation?.venues): OperationalConfig {
   const config = studio?.operationalConfig;
   const reservationRecipient=String(studio?.emailTemplates?.find(item=>item.id==='email-reserva')?.recipient||'').trim();
   const departmentFallback=isEmailAddress(reservationRecipient)?reservationRecipient.toLowerCase():'';
@@ -113,7 +110,11 @@ export function operationalConfig(studio?: Partial<IntegrationStudioSettings>): 
   return {
     ...DEFAULT_OPERATIONAL_CONFIG,
     ...config,
-    reservation: { ...DEFAULT_OPERATIONAL_CONFIG.reservation, ...config?.reservation,departmentEmail:config?.reservation?.departmentEmail||departmentFallback },
+    reservation: { ...DEFAULT_OPERATIONAL_CONFIG.reservation, ...config?.reservation,
+      departmentEmail: config?.reservation?.departmentEmail || departmentFallback,
+      locations: publishedDefenseLocations(config?.reservation?.locations, venues),
+      venues,
+    },
     diagnostics: { ...DEFAULT_OPERATIONAL_CONFIG.diagnostics, ...config?.diagnostics },
     catalogs,
     presentations: config?.presentations || {}
@@ -207,7 +208,7 @@ export const REGISTRATION_QUESTIONS: RegistrationQuestion[] = [
 
   q('DEFESA_DATA_HORA', 'Data e hora pretendidas para a defesa', 'Reserva do local', 'datetime-local'),
   q('DEFESA_LOCAL', 'Local que pretende reservar', 'Reserva do local', 'select'),
-  { ...q('DEFESA_LOCAL_PERSONALIZADO', 'Nome completo do local', 'Reserva do local', 'text'), visibleWhen:{fieldKey:'DEFESA_LOCAL',operator:'EQUALS',value:CUSTOM_DEFENSE_LOCATION}, helpText:'Escreva o nome correto do local: ele será usado na ata e nos documentos. O orientador receberá o pedido para aceitar ou recusar o agendamento.' }
+  { ...q('DEFESA_LOCAL_PERSONALIZADO', 'Nome completo do local', 'Reserva do local', 'text'), visibleWhen:{fieldKey:'DEFESA_LOCAL',operator:'EQUALS',value:CUSTOM_DEFENSE_LOCATION}, helpText:'Informe o nome completo do local que deve aparecer na ata e nos demais documentos.' }
 ];
 
 const aliases: Record<string, string> = {
@@ -231,7 +232,7 @@ export function resolveCatalogValue(entries: CatalogEntry[], kind: string, value
   return entries.find(e => e.kind === kind && catalogIsValid(e, at) && [e.label, ...e.aliases].some(v => canonicalKey(v) === needle))?.label || '';
 }
 
-export function registrationQuestions(studio?: Partial<IntegrationStudioSettings>,answers?:RegistrationAnswers): RegistrationQuestion[] {
+export function registrationQuestions(studio?: Partial<IntegrationStudioSettings>,answers?:RegistrationAnswers, venues?: DefenseVenue[]): RegistrationQuestion[] {
   const published = studio?.formTemplates?.find(f => f.id === 'form-reserva-aluno');
   const configured = (Array.isArray(published?.questions) ? published.questions : []) as RegistrationQuestion[];
   const result: RegistrationQuestion[] = [];
@@ -261,7 +262,7 @@ export function registrationQuestions(studio?: Partial<IntegrationStudioSettings
     result.push({ ...core });
   }
 
-  const config = operationalConfig(studio);
+  const config = operationalConfig(studio, venues);
   const ordered: RegistrationQuestion[] = [];
   const visited = new Set<string>();
   const visit = (field: RegistrationQuestion) => {

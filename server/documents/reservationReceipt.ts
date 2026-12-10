@@ -100,7 +100,7 @@ export async function createReservationReceiptPdf(process:ProcessData,settings:G
  const dateRows=wrap(date,bold,11,240);const height=Math.max(60,dateRows.length*16+36);ensure(height+8);
  page.drawRectangle({x:margin,y:y-height+16,width,height,color:paper});draw('DATA',margin+12,y,8,bold,muted);draw('HORÁRIO',310,y,8,bold,muted);
  dateRows.forEach((row,i)=>draw(row,margin+12,y-20-i*16,11,bold));draw(time,310,y-20,11,bold);draw('Duração: 1 hora e 30 minutos',310,y-37,8,regular,muted);y-=height;
- field(confirmed?'Local autorizado':'Local solicitado',confirmed?(response.local||snapshot.get('Local')||process.defesa.local):process.defesa.local);
+ field(confirmed?'Local autorizado':'Local solicitado',response.local||snapshot.get('Local')||process.defesa.local);
  section('Registro da resposta');
  if(!options.publicView||('departmentEmail' in response&&response.departmentEmail===response.respondedBy))field('attribution' in response&&response.attribution==='EMAIL_LINK'?'Resposta registrada pelo link enviado a':'Resposta registrada por',response.respondedBy);
  const registered=new Intl.DateTimeFormat('pt-BR',{timeZone:timezone,weekday:'long',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(response.respondedAt));

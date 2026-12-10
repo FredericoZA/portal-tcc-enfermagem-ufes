@@ -17,7 +17,7 @@ function calendarDay(processes:any[],events:any[],selection:readonly string[]|nu
   const end=source.indexOf('\n  };', start);
   assert.ok(start >= 0 && end > start, 'calendar-day selector exists');
   const code=ts.transpileModule(`(function(){${source.slice(start,end + 5)};return getEventsForDate;})()`,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
-  return vm.runInNewContext(code,{filteredProcesses:processes,processes,googleEvents:events,standaloneGoogleEvents:calendarStandaloneGoogleEvents(processes,events),calendarLocations:selection,ownsCalendarData,isDefenseOnCalendar,calendarEventMatchesProcess,matchesCalendarLocation,calendarGoogleEventLocation,formatStudentsString,year:2026,month:10,Date})(6);
+  return vm.runInNewContext(code,{filteredProcesses:processes,processes,googleEvents:events,standaloneGoogleEvents:calendarStandaloneGoogleEvents(processes,events),calendarLocations:selection,venues:undefined,ownsCalendarData,isDefenseOnCalendar,calendarEventMatchesProcess,matchesCalendarLocation,calendarGoogleEventLocation,formatStudentsString,year:2026,month:10,Date})(6);
 }
 
 test('todos preserva o conjunto anterior do calendário, sem ressuscitar eventos Google de processos excluídos do filtro',()=>{
@@ -53,9 +53,11 @@ test('Google usa a mesma localização que a apresentação e oferece opção ex
 test('multisseleção, limpar e todos não fazem consultas e todos abrange locais de uma atualização futura',()=>{
   const options=calendarDefenseLocationOptions([],[],['Sala A','Sala B']);
   const a=calendarLocationKey('Sala A'),b=calendarLocationKey('Sala B');
-  assert.deepEqual(toggleCalendarLocation(null,a,options),[b]);
+  const allExceptA=options.filter(option=>option.key!==a).map(option=>option.key);
+  assert.deepEqual(toggleCalendarLocation(null,a,options),allExceptA);
   assert.deepEqual(toggleCalendarLocation([],a,options),[a]);
-  assert.equal(toggleCalendarLocation([a],b,options),null);
+  assert.equal(toggleCalendarLocation(allExceptA,a,options),null);
+  assert.ok(allExceptA.includes(b));
   assert.equal(matchesCalendarLocation('Novo local',null),true);
   assert.equal(matchesCalendarLocation('Sala A',[]),false);
   assert.equal(matchesCalendarLocation(' sála a ',[a]),true);
@@ -145,7 +147,7 @@ test('cópia Google legada sem identificador não ressuscita ao selecionar sua s
   const start=source.indexOf('  const selectedDayGcalEvents = useMemo('),end=source.indexOf('\n\n  useEffect(',start);
   assert.ok(start>0&&end>start);
   const code=ts.transpileModule(`(function(){${source.slice(start,end)};return selectedDayGcalEvents;})()`,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
-  const selected=vm.runInNewContext(code,{ownsCalendarData:true,selectedDayGoogleSelection:[old],standaloneGoogleEvents:calendarStandaloneGoogleEvents([current],[old]),calendarLocations:[calendarLocationKey('Sala B')],useMemo:(callback:Function)=>callback(),calendarGoogleEventLocation,matchesCalendarLocation,Date});
+  const selected=vm.runInNewContext(code,{ownsCalendarData:true,selectedDayGoogleSelection:[old],standaloneGoogleEvents:calendarStandaloneGoogleEvents([current],[old]),calendarLocations:[calendarLocationKey('Sala B')],venues:undefined,useMemo:(callback:Function)=>callback(),calendarGoogleEventLocation,matchesCalendarLocation,Date});
   assert.equal(selected,null,'pop-up já aberto também acompanha a mesma deduplicação');
 });
 

@@ -47,6 +47,8 @@ function PageLoadingFallback() {
 
 export default function App() {
   const [currentTab, setCurrentTab] = useState('home');
+  const [loginRequest, setLoginRequest] = useState(0);
+  const [openEmailLinksInSettings, setOpenEmailLinksInSettings] = useState(false);
   const [selectedProcessId, setSelectedProcessId] = useState<string | null>(null);
   const [selectedProcessReadOnly, setSelectedProcessReadOnly] = useState<boolean>(false);
   const [isOpenMobileSidebar, setIsOpenMobileSidebar] = useState(false);
@@ -69,14 +71,16 @@ export default function App() {
     window.setTimeout(() => previousFocusRef.current?.focus(), 0);
   };
 
-  const handleNavigate = (tab: string) => {
+  const handleNavigate = (tab: string, openEmailLinks = false) => {
     if(tab!=='acessar-portal')setProcessLink(null);
     setSelectedProcessId(null);
+    setOpenEmailLinksInSettings(openEmailLinks);
     if (tab === 'novo-processo') {
       setIsRegistrationModalOpen(true);
       return;
     }
     setIsRegistrationModalOpen(false);
+    if (tab === 'acessar-portal') setLoginRequest(request => request + 1);
     setCurrentTab(tab);
   };
 
@@ -96,12 +100,6 @@ export default function App() {
     window.addEventListener('portal:navigate', navigate);
     return () => window.removeEventListener('portal:navigate', navigate);
   }, []);
-
-  useEffect(() => {
-    if (currentTab !== 'acessar-portal') return;
-    const timer = window.setTimeout(() => document.getElementById('open-login-modal-btn')?.click(), 120);
-    return () => window.clearTimeout(timer);
-  }, [currentTab]);
 
   useEffect(() => {
     if (!selectedProcessId) return;
@@ -126,9 +124,11 @@ export default function App() {
       case 'replicar':
         return <PortalReplicationPage />;
       case 'acessar-portal':
-        return <HomePage onNavigate={handleNavigate} />;
+        return <HomePage onNavigate={handleNavigate} loginRequest={loginRequest} />;
       case 'meus-processos':
-        return <MeusProcessosPage onSelectProcess={(id) => handleSelectProcess(id, false)} onNavigateToWizard={() => handleNavigate('novo-processo')} />;
+        return <MeusProcessosPage onSelectProcess={(id) => handleSelectProcess(id, false)}
+          onNavigateToWizard={() => handleNavigate('novo-processo')}
+          onManageEmailLinks={() => handleNavigate('configuracoes', true)} />;
       case 'novo-processo':
         return <WizardCadastroPage onSuccess={(newId) => handleSelectProcess(newId, false)} onCancel={() => handleNavigate('meus-processos')} />;
       case 'agenda':
@@ -140,7 +140,7 @@ export default function App() {
       case 'coordenador':
         return <CoordenadorPage onSelectProcess={(id) => handleSelectProcess(id, false)} />;
       case 'configuracoes':
-        return <ConfiguracoesPage />;
+        return <ConfiguracoesPage openEmailLinks={openEmailLinksInSettings} />;
       case 'logs':
         return <AuditLogsPage />;
       case 'asten-logs':
@@ -169,12 +169,7 @@ export default function App() {
         <div className="flex-1 flex overflow-hidden">
           <Sidebar
             currentTab={currentTab}
-            setCurrentTab={(tab) => {
-              if(tab!=='acessar-portal')setProcessLink(null);
-              setSelectedProcessId(null);
-              setIsRegistrationModalOpen(false);
-              setCurrentTab(tab);
-            }}
+            setCurrentTab={handleNavigate}
             isOpenMobile={isOpenMobileSidebar}
             setIsOpenMobile={setIsOpenMobileSidebar}
           />

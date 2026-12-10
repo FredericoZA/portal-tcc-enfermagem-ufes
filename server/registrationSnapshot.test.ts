@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createRegistrationSnapshotPdf,prepareRegistrationSnapshot,renderRegistrationSnapshot,registrationSnapshotSections} from './documents/registrationSnapshot';
+import {createRegistrationSnapshotPdf,prepareRegistrationSnapshot,renderRegistrationSnapshot,registrationSnapshotSections,registrationSnapshotWithVenueNames} from './documents/registrationSnapshot';
 import {DEMO_PROCESSES,INITIAL_SETTINGS} from '../src/services/demoSeed';
 import {DEFAULT_BRAND_KIT} from '../src/services/integrationStudioService';
 
@@ -66,4 +66,19 @@ test('a entrada persistida do cadastro recompõe o mesmo PDF em uma retomada',as
  const original=await renderRegistrationSnapshot(prepared);
  const retried=await renderRegistrationSnapshot(restored);
  assert.ok(original.equals(retried));
+});
+
+test('PDFs pending generation use the current venue name and issued snapshots retain their original bytes',async()=>{
+ const process=structuredClone(DEMO_PROCESSES[0]);
+ process.defesa.local='Sala de estudos anterior';
+ const recorded=prepareRegistrationSnapshot(process,INITIAL_SETTINGS);
+ const issued=await renderRegistrationSnapshot(recorded);
+ const name='Sala de Estudos do Bloco de Enfermagem';
+ const catalog={revision:2,entries:[{id:'study-room',label:name,aliases:[process.defesa.local],active:true,department:false}]};
+ const pending=await renderRegistrationSnapshot(registrationSnapshotWithVenueNames(recorded,catalog));
+ const text=(await pagesOf(pending)).flatMap(page=>page.items.map(item=>'str' in item ? item.str : '')).join(' ');
+ assert.ok(text.includes(name));
+ assert.ok(!text.includes(process.defesa.local));
+ assert.ok(issued.equals(await renderRegistrationSnapshot(recorded)));
+ assert.equal(process.defesa.local,'Sala de estudos anterior');
 });

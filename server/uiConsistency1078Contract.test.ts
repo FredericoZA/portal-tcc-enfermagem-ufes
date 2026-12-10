@@ -95,7 +95,7 @@ test('e-mail usa cabeçalho configurável, acesso por links e sintaxe canônica'
 test('registros administrativos são planilhas full-bleed',()=>{
   const config=read('src/pages/ConfiguracoesPage.tsx');
   const app=read('src/App.tsx');
-  assert.match(config,/<AuthorizedStudentsPanel canManage embedded \/>/);
+  assert.match(config,/<AuthorizedStudentsPanel canManage embedded\b[^>]*\/>/);
   assert.match(config,/<AstenLogsPage embedded \/>/);
   assert.match(config,/<AuditLogsPage embedded \/>/);
   assert.match(app,/\['logs','asten-logs'\]\.includes\(currentTab\) \? 'p-0 max-w-none'/);

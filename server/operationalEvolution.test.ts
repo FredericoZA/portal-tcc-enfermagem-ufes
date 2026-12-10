@@ -5,6 +5,7 @@ import type { IntegrationStudioSettings } from '../src/types/integrationStudio';
 import { DEFAULT_OPERATIONAL_CONFIG, registrationQuestions, localDateTimeToIso, presentVariables, resolveCatalogValue } from '../src/utils/operationalConfig';
 import { acceptRegistration } from './workflow/registration';
 import { OTHER_DEFENSE_LOCATION, CUSTOM_LOCATION_FIELD } from '../src/utils/customDefenseLocation';
+import { DEFAULT_DEFENSE_LOCATIONS } from '../src/utils/reservationLocation';
 import { ataArchived, declarationReady } from './workflow/gates';
 import { simulateWorkflow } from './workflow/simulator';
 import { buildMarkerBoldRequests } from './integrations/googleDocsStyles';
@@ -27,7 +28,7 @@ test('horário do formulário respeita o fuso institucional e rejeita data inexi
 });
 test('cadastro publicado dispensa registros pessoais, mantém opções do Master e valida os demais obrigatórios',()=>{
   const s=studio();s.formTemplates=[{id:'form-reserva-aluno',questions:[{id:'extra',fieldKey:'PERGUNTA_NOVA',label:'Pergunta da secretaria',required:true,fieldType:'text'}]}];
-  const fields=registrationQuestions(s);assert.ok(!fields.some(f=>/MATRICULA|SIAPE|CIAP|CPF/.test(f.fieldKey)));assert.deepEqual(fields.find(f=>f.fieldKey==='DEFESA_LOCAL')?.options,['Sala','Auditório','__OUTRO_LOCAL__']);
+  const fields=registrationQuestions(s);assert.ok(!fields.some(f=>/MATRICULA|SIAPE|CIAP|CPF/.test(f.fieldKey)));assert.deepEqual(fields.find(f=>f.fieldKey==='DEFESA_LOCAL')?.options,[...DEFAULT_DEFENSE_LOCATIONS,'Sala',OTHER_DEFENSE_LOCATION]);
   assert.throws(()=>acceptRegistration({registrationAnswers:{}},s),/Pergunta da secretaria/);
 });
 test('a mesma data tem apresentação numérica e por extenso sem mudar sua origem',()=>{

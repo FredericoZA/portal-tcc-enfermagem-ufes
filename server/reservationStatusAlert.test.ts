@@ -174,12 +174,12 @@ test('aviso orienta a consultar o próprio e-mail apenas na visão do orientador
   pending.defesa.reservationChangeRequest!.recipient = 'Orientador@Example.Invalid';
   const advisor = 'orientador@example.invalid';
 
-  assert.match(reservationStatusAlert(pending, 'other', undefined, advisor)?.text || '', /pedido enviado para o seu e-mail/);
+  assert.match(reservationStatusAlert(pending, 'other', advisor)?.text || '', /pedido enviado para o seu e-mail/);
   assert.match(reservationStatusAlert(pending)?.text || '', /do orientador/);
-  assert.match(reservationStatusAlert(pending, 'other', undefined, 'outro@example.invalid')?.text || '', /do orientador/);
+  assert.match(reservationStatusAlert(pending, 'other', 'outro@example.invalid')?.text || '', /do orientador/);
 
   pending.defesa.reservationChangeRequest!.locationChoice = 'Auditório do Departamento de Enfermagem';
-  assert.match(reservationStatusAlert(pending, 'other', undefined, advisor)?.text || '', /do departamento/);
+  assert.match(reservationStatusAlert(pending, 'other', advisor)?.text || '', /do departamento/);
 });
 
 test('atalho para a caixa de entrada aparece somente para o orientador destinatário enquanto aguarda resposta', () => {

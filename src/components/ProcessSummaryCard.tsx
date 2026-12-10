@@ -11,7 +11,7 @@ import { hasUppercaseTitlePassage, normalizeReviewedTccTitle, UPPERCASE_TCC_TITL
 import { formatDateWithWeekday, formatDateNumericWithWeekday, formatTime24h } from '../utils/formatters';
 import { isOtherDefenseLocation, OTHER_DEFENSE_LOCATION, renderCustomLocationName } from '../utils/customDefenseLocation';
 import { operationalConfig } from '../utils/operationalConfig';
-import { isManagedDefenseLocation } from '../utils/reservationLocation';
+import { isManagedDefenseLocation, type DefenseVenue } from '../utils/reservationLocation';
 import { effectiveDefenseReservationStatus } from '../utils/defenseReservationState';
 import { reservationStatusAlert } from '../utils/reservationStatusAlert';
 import type { IntegrationStudioSettings } from '../types/integrationStudio';
@@ -25,6 +25,7 @@ type ProcessSummaryProps = {
   isAuthenticated?: boolean;
   onEditingChange?: (editing:boolean)=>void;
   studio?: Partial<IntegrationStudioSettings>;
+  venues?: DefenseVenue[];
   onUpdated: () => Promise<void>;
   onReservationSaved?: (saved:ProcessData)=>void;
 };
@@ -56,7 +57,7 @@ const fieldValue = 'text-[11px] font-semibold leading-4 text-slate-900';
 const summaryActionClass = 'inline-flex min-h-9 items-center justify-center gap-1.5 rounded-full border border-red-700 bg-red-700 px-3 py-1.5 text-[10px] font-bold text-white shadow-sm hover:bg-red-800 disabled:cursor-not-allowed disabled:opacity-60';
 
 export const ProcessSummaryCard: React.FC<ProcessSummaryProps> = ({
-  process, canEdit, confirmInvitationRevalidation, canEditReservation=false, advisorViewerEmail, isAuthenticated=false, onEditingChange, studio, onUpdated,onReservationSaved,
+  process, canEdit, confirmInvitationRevalidation, canEditReservation=false, advisorViewerEmail, isAuthenticated=false, onEditingChange, studio, venues, onUpdated,onReservationSaved,
 }) => {
   const [titleEditing, setTitleEditing] = useState(false);
   const [title, setTitle] = useState(process.titulo);
@@ -75,9 +76,9 @@ export const ProcessSummaryCard: React.FC<ProcessSummaryProps> = ({
   const [requested, setRequested] = useState(() => dateTimeForInput(process.defesa?.startAt || ''));
   const [locationChoice, setLocationChoice] = useState(process.defesa?.local || '');
   const [customLocation, setCustomLocation] = useState('');
-  const publishedLocations = operationalConfig(studio).reservation.locations.filter(Boolean);
-  const departmentManagesSelection = isManagedDefenseLocation(locationChoice, publishedLocations);
-  const alert = reservationStatusAlert(process, canEditReservation ? 'author' : isAuthenticated ? 'other' : 'visitor', publishedLocations, advisorViewerEmail);
+  const publishedLocations = operationalConfig(studio,venues).reservation.locations;
+  const departmentManagesSelection = isManagedDefenseLocation(locationChoice,venues);
+  const alert = reservationStatusAlert(process, canEditReservation ? 'author' : isAuthenticated ? 'other' : 'visitor', advisorViewerEmail,venues);
   const webmailUrl = alert?.awaitsViewerResponse
     ? webmailByDomain.get(advisorViewerEmail?.split('@')[1] || '')
     : undefined;

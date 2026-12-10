@@ -16,8 +16,13 @@ const output=path.resolve(process.env.PORTAL_LINK_TEST_OUTPUT||'.portal-data/ema
 
 const dir=await mkdtemp(path.join(tmpdir(),'portal-browser-session-'));
 const master='master-browser@portal.local',secret='browser-active-session-secret-0123456789abcdef';
+const participant='pessoa@ufes.br',secondAddress='pessoa@example.invalid';
+const testAccess=[participant,secondAddress].map((email,index)=>({
+ id:'link-browser-'+index,email,nome:'Pessoa de Teste',active:true,origin:'MASTER_LIST',roles:['ADVISOR'],processIds:[],
+ createdAt:'2026-10-01T00:00:00Z',updatedAt:'2026-10-01T00:00:00Z',createdBy:master,
+}));
 const baseProcess={...structuredClone(DEMO_PROCESSES[0]),id:'browser-deletable',driveFolderId:undefined,defesa:{...structuredClone(DEMO_PROCESSES[0].defesa),invitationDriveFileId:undefined}};
-await writeFile(path.join(dir,'portal-state.json'),JSON.stringify({settings:{...INITIAL_SETTINGS,masterEmail:master,ownerEmail:master},processes:[baseProcess,{...structuredClone(baseProcess),id:'browser-protected',protocolo:'TCC-2026-9001',status:'CONCLUIDO',etapaAtual:'CONCLUIDO',driveFolderId:'institutional-record'}],memberships:[],signatureJobs:[]}));
+await writeFile(path.join(dir,'portal-state.json'),JSON.stringify({settings:{...INITIAL_SETTINGS,masterEmail:master,ownerEmail:master},processes:[baseProcess,{...structuredClone(baseProcess),id:'browser-protected',protocolo:'TCC-2026-9001',status:'CONCLUIDO',etapaAtual:'CONCLUIDO',driveFolderId:'institutional-record'}],memberships:[],signatureJobs:[],authorizedStudents:testAccess}));
 const port=40700+Math.floor(Math.random()*500),base=`http://127.0.0.1:${port}`;
 const child=spawn(process.execPath,['dist/server/server.cjs'],{cwd:process.cwd(),env:{...process.env,NODE_ENV:'development',HOST:'127.0.0.1',PORT:String(port),PORTAL_DATA_DIR:dir,PORTAL_PUBLIC_URL:base,APP_URL:base,PORTAL_PERSISTENCE_PROVIDER:'local_file',PORTAL_ALLOW_INSECURE_DEMO_AUTH:'false',PORTAL_TEST_DOCUMENT_RENDERER:'true',PORTAL_SERVE_COMPILED_CLIENT:'true',PORTAL_OTP_DELIVERY_MODE:'log',PORTAL_ALLOW_LOCAL_OTP_STORE:'true',PORTAL_ALLOW_LOCAL_SECRET_STORE:'true',PORTAL_SESSION_SECRET:secret,PORTAL_OTP_PEPPER:'browser-session-otp-pepper-0123456789abcdef',ASTEN_INTEGRATION_ENABLED:'false',SUPABASE_URL:'',SUPABASE_SECRET_KEY:'',SUPABASE_SERVICE_ROLE_KEY:'',VERCEL:''},stdio:['ignore','pipe','pipe']});
 let browser,page;let serverOutput='';child.stdout?.on('data',chunk=>{serverOutput+=chunk.toString();});
@@ -56,7 +61,12 @@ try{
  const [guidanceBox,googleBox,codeBox]=await Promise.all([guidance.boundingBox(),googleButton.boundingBox(),codeOption.boundingBox()]);
  assert.ok(guidanceBox && googleBox && codeBox,'Guidance and both access choices are visible');
  assert.ok(guidanceBox.y+guidanceBox.height<=googleBox.y && googleBox.y+googleBox.height<=codeBox.y,'Guidance appears above Google and the email code option');
+ assert.equal(await login.getByRole('button',{name:'Cancelar',exact:true}).count(),0);
  await login.screenshot({path:path.join(output,'google-first-login.png')});
+ await page.mouse.click(4,4);
+ await login.waitFor({state:'hidden'});
+ await page.getByRole('button',{name:'Entrar no Portal',exact:true}).click();
+ await googleButton.waitFor();
  await codeOption.click();
  await emailField.fill('nao-usar@example.invalid');
  await googleButton.click();
@@ -97,7 +107,7 @@ try{
  assert.equal(privateRequests,0);
  await tcc.waitFor();
  await page.screenshot({path:path.join(output,'email-link-public.png')});
- await login.getByRole('button',{name:'Cancelar',exact:true}).click();
+ await page.mouse.click(4,4);
  await login.waitFor({state:'hidden'});
  await tcc.waitFor();
  assert.equal(page.url(),target);
@@ -133,9 +143,42 @@ try{
  await page.goto(base+'/');await page.getByRole('button',{name:'Configurações',exact:true}).click();await page.getByRole('button',{name:'E-mails Mensagens institucionais',exact:false}).click();
  const emailSelect=page.getByRole('combobox',{name:'Selecionar e-mail',exact:true});await emailSelect.waitFor();assert.equal(await emailSelect.locator('option').count(),8);await page.screenshot({path:path.join(output,'settings-email-templates.png')});await page.keyboard.press('Escape');
  await page.getByRole('button',{name:'Formulários Formulários, campos',exact:false}).click();const formSelect=page.getByRole('combobox',{name:'Selecionar formulário',exact:true});await formSelect.waitFor();assert.equal(await formSelect.locator('option').count(),2);await formSelect.selectOption('form-reserva-departamento');await page.screenshot({path:path.join(output,'settings-department-form.png')});await page.keyboard.press('Escape');
+ await page.getByRole('button',{name:'Meus TCCs',exact:true}).click();
+ await page.getByRole('button',{name:'Vincular e-mails',exact:true}).click();
+ const accessDialog=page.getByRole('dialog',{name:'Acesso',exact:true});
+ const mergeDialog=page.getByRole('dialog',{name:'Vincular e-mails',exact:true});
+ await accessDialog.waitFor();
+ await mergeDialog.getByRole('heading',{name:'Sugestões por nome',exact:true}).waitFor();
+ await mergeDialog.screenshot({path:path.join(output,'master-vincular-emails.png')});
+ await mergeDialog.getByRole('button',{name:/Pessoa de Teste/}).click();
+ await mergeDialog.getByRole('button',{name:'Conferir seleção',exact:true}).click();
+ assert.ok((await mergeDialog.innerText()).includes(secondAddress));
+ await mergeDialog.getByRole('button',{name:'Confirmar vínculo',exact:true}).click();
+ await mergeDialog.waitFor({state:'hidden'});
+ const mergedRow=accessDialog.getByRole('row').filter({hasText:participant}).filter({hasText:secondAddress});
+ await mergedRow.waitFor();
+ assert.equal(await mergedRow.count(),1);
+ await accessDialog.getByRole('button',{name:'Vincular e-mails',exact:true}).click();
+ await mergeDialog.getByRole('searchbox',{name:'Buscar por nome ou e-mail'}).waitFor();
+ await mergeDialog.getByRole('button',{name:'Fechar',exact:true}).last().click();
  await page.goto(base+'/?tcc=browser-protected&secao=avaliacao');await concept.waitFor();
  await context.clearCookies();await page.reload();await emailField.waitFor();assert.equal(new URL(page.url()).searchParams.get('tcc'),'browser-protected');assert.equal(new URL(page.url()).searchParams.get('secao'),'avaliacao');
  await page.screenshot({path:path.join(output,'email-link-login.png')});
  await writeFile(path.join(output,'email-link-result.json'),JSON.stringify({repositoryButtonOpensPublicDetail:true,anonymousShowsLogin:true,publicDetailBehindLogin:true,cancellationKeepsPublicView:true,publicViewHidesContactAndRegistration:true,noPrivateRequestBeforeLogin:true,cancellationPreservesDestination:true,realLocalOtpLogin:true,opensOriginalProcessAndSection:true,activeSessionSkipsOtp:true,expiredSessionPreservesDestination:true,otpRequests:loginRequests,productionTouched:false},null,2));
- console.log('Email link browser -> real local OTP -> original TCC/Conceito e Ata; cancel, reload, geral and expired-session destination verified. No real emails or production changes.');
+ await page.goto(base+'/');
+ await page.getByRole('button',{name:'Entrar no Portal',exact:true}).click();
+ await emailField.fill(participant);
+ await login.getByRole('button',{name:'Enviar código',exact:true}).click();
+ await login.getByPlaceholder('000000').waitFor();
+ const participantCode=serverOutput.match(/\[Portal OTP desenvolvimento\] pessoa@ufes\.br: (\d{6})/)?.[1];
+ assert.ok(participantCode,'Development-only participant OTP was generated locally');
+ await login.getByPlaceholder('000000').fill(participantCode);
+ await login.getByRole('button',{name:'Entrar',exact:true}).click();
+ await login.waitFor({state:'hidden'});
+ await page.getByRole('button',{name:'Meus TCCs',exact:true}).click();
+ await page.getByRole('button',{name:'Vincular e-mails',exact:true}).click();
+ await mergeDialog.getByText(secondAddress,{exact:true}).waitFor();
+ await mergeDialog.getByRole('button',{name:'Enviar código',exact:true}).waitFor();
+ await mergeDialog.screenshot({path:path.join(output,'participante-vincular-emails.png')});
+ console.log('Portal access, original TCC destination, Master link shortcut, grouped addresses and participant self-service verified with local data.');
 }catch(error){if(page){console.log(await page.locator('body').innerText());await page.screenshot({path:path.join(output,'email-link-failure.png')});}throw error;}finally{if(browser)await browser.close();if(child.exitCode===null){const stopped=new Promise(r=>child.once('exit',r));child.kill('SIGTERM');await stopped;}await rm(dir,{recursive:true,force:true});}
