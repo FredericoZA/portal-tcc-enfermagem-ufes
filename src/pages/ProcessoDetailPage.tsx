@@ -568,7 +568,7 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
 
   // Calculate roles of current user for this process
   const authenticatedAddress = normalizeEmail(userEmail);
-  const registeredAddresses = [...new Set(memberships.filter(membership => membership.active && membership.processId === process.id)
+  const registeredAddresses = [...new Set<string>(memberships.filter(membership => membership.active && membership.processId === process.id)
     .map(membership => normalizeEmail(membership.email)))];
   const normEmail = registeredAddresses.includes(authenticatedAddress) || registeredAddresses.length !== 1
     ? authenticatedAddress : registeredAddresses[0];
