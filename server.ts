@@ -2037,7 +2037,7 @@ function recoverableInvitation(processes:readonly ProcessData[]){
   const studio=currentSettings.integrationStudio;
   return selectConfirmedInvitationRecovery({processes,runs:workflowRunsStore,archives:formArchiveJobsStore,
     emails:emailDeliveriesStore,signatures:signatureJobsStore,studioRevision:studio?.revision,studio,
-    departmentEmail:configuredRoomReservationDepartmentEmail(studio),presidentEmail:currentSettings.commissionPresidentEmail});
+    departmentEmail:configuredRoomReservationDepartmentEmail(studio),presidentEmail:currentSettings.commissionPresidentEmail,defenseVenues:currentSettings.defenseLocationCatalog?.entries});
 }
 function recoverableAtaSignature(process:ProcessData){
   const intent=process.astenSignatureIntent;
@@ -2113,13 +2113,13 @@ async function runWorkflowMaintenance(processId?:string){
   // Resume one recorded transient reservation/document failure through its original
   // archive + configured workflow. No new event or academic state is invented.
   const reservationRecovery=selectConfirmedInvitationRecovery({processes:selectedProcesses,runs:workflowRunsStore,archives:formArchiveJobsStore,
-    emails:emailDeliveriesStore,signatures:signatureJobsStore,studioRevision:studio?.revision,studio,departmentEmail:configuredRoomReservationDepartmentEmail(studio),presidentEmail:currentSettings.commissionPresidentEmail});
+    emails:emailDeliveriesStore,signatures:signatureJobsStore,studioRevision:studio?.revision,studio,departmentEmail:configuredRoomReservationDepartmentEmail(studio),presidentEmail:currentSettings.commissionPresidentEmail,defenseVenues:currentSettings.defenseLocationCatalog?.entries});
   if(reservationRecovery){
     const {process,run,archive}=reservationRecovery;
     try{
       const archived=await retryExistingFormArchiveJob(archive,process);
       const stillCurrent=selectConfirmedInvitationRecovery({processes:[process],runs:workflowRunsStore,archives:formArchiveJobsStore,
-        emails:emailDeliveriesStore,signatures:signatureJobsStore,studioRevision:currentSettings.integrationStudio?.revision,studio:currentSettings.integrationStudio,departmentEmail:configuredRoomReservationDepartmentEmail(),presidentEmail:currentSettings.commissionPresidentEmail});
+        emails:emailDeliveriesStore,signatures:signatureJobsStore,studioRevision:currentSettings.integrationStudio?.revision,studio:currentSettings.integrationStudio,departmentEmail:configuredRoomReservationDepartmentEmail(),presidentEmail:currentSettings.commissionPresidentEmail,defenseVenues:currentSettings.defenseLocationCatalog?.entries});
       if(archived.status==='ARCHIVED'&&processesStore.includes(process)&&stillCurrent&&stillCurrent.run===run&&stillCurrent.archive===archive){
         await resumeWorkflowAfterNativeFormArchive(process,'CONFIRMACAO_LOCAL',reservationRecovery.actorEmail,run);
       }

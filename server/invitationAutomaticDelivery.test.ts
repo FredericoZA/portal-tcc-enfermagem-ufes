@@ -83,3 +83,25 @@ test('automatic recovery recognizes acknowledged configured To/Cc without dispat
  assert.equal(selectConfirmedInvitationRecovery(input)?.run,run);
  mail.additionalRecipients=mail.additionalRecipients.filter((email:string)=>email!==to[1]);assert.equal(selectConfirmedInvitationRecovery(input),undefined);
 });
+
+test('recuperação reconhece o convite enviado ao departamento após renomear o local', () => {
+  const {p,run,mail} = fixture();
+  const departmentEmail = 'department@invitation.invalid';
+  p.defesa.local = 'Auditório de Enfermagem renomeado';
+  delete p.defesa.invitationSentAt;
+  p.status = 'AGUARDANDO_CONFIRMACAO_LOCAL';
+  p.avaliacao = {status:'PENDENTE'};
+  p.defesa.localStatus = 'CONFIRMADO';
+  p.defesa.departmentResponse = {revision:1,decision:'CONFIRMED',respondedBy:departmentEmail} as any;
+  Object.assign(run,{studioRevision:8,actorEmail:departmentEmail,startedAt:'2026-11-07T12:00:00Z'});
+  mail.additionalRecipients.push(departmentEmail);
+  mail.workflowCc = [];
+  const input = {
+    processes:[p], runs:[run], emails:[mail], signatures:[], studioRevision:8, departmentEmail,
+    archives:[{id:'archive',processId:p.id,formType:'CONFIRMACAO_LOCAL',version:4,reservationRevision:1,status:'ARCHIVED' as const,updatedAt:'2026-11-07T12:00:00Z'}],
+    studio:{emailTemplates:[{id:'email-convite',recipientRoles:['EXAMINERS','RESERVATION_RESPONSIBLE'],ccRoles:[]}]} as any,
+  };
+  const defenseVenues = [{id:'auditorium',label:p.defesa.local,aliases:['Auditório antigo'],active:true,department:true}];
+  assert.equal(selectConfirmedInvitationRecovery({...input,defenseVenues})?.run, run);
+  assert.equal(selectConfirmedInvitationRecovery(input), undefined);
+});

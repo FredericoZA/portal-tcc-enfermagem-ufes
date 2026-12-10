@@ -1,6 +1,6 @@
 import type {IntegrationStudioSettings} from '../../src/types/integrationStudio';
 import {configuredEmailAudience} from '../../src/utils/emailRecipientRoles';
-import {isManagedDefenseLocation} from '../../src/utils/reservationLocation';
+import {isManagedDefenseLocation,type DefenseVenue} from '../../src/utils/reservationLocation';
 import type {ProcessData,SignatureJob} from '../../src/types';
 import type {EmailDeliveryRecord,WorkflowRun} from '../../src/types/automation';
 import {confirmedInvitationDelivery} from './invitationDelivery';
@@ -27,7 +27,7 @@ const transientTimeout=(value:unknown)=>/timeout|timed?\s*out|operation was abor
 /** Resume one recorded confirmation through its own archive and configured event. */
 export function selectConfirmedInvitationRecovery<A extends ReservationRecoveryArchive>(input:{
  processes:readonly ProcessData[];runs:readonly WorkflowRun[];archives:readonly A[];
- emails:readonly EmailDeliveryRecord[];signatures:SignatureJob[];studioRevision:number|undefined;studio?:Partial<IntegrationStudioSettings>;departmentEmail?:string;presidentEmail?:string;now?:Date;
+ emails:readonly EmailDeliveryRecord[];signatures:SignatureJob[];studioRevision:number|undefined;studio?:Partial<IntegrationStudioSettings>;departmentEmail?:string;presidentEmail?:string;defenseVenues?:readonly DefenseVenue[];now?:Date;
 }):{process:ProcessData;run:WorkflowRun|undefined;archive:A;actorEmail:string}|undefined{
  const candidates=input.processes.flatMap(process=>{
   if(process.legacyRecord||process.avaliacao.status==='CONCLUIDO'||process.defesa.invitationSentAt
@@ -45,7 +45,7 @@ export function selectConfirmedInvitationRecovery<A extends ReservationRecoveryA
       let audience:ReturnType<typeof configuredEmailAudience>;
       const template=input.studio?.emailTemplates?.find(item=>['email-convite','CARTA_CONVITE'].includes(String(item.id)));
       try{
-        if(template)audience=configuredEmailAudience(template,process,isManagedDefenseLocation(process.defesa.local)?input.departmentEmail||'':process.orientador.email,input.presidentEmail);
+        if(template)audience=configuredEmailAudience(template,process,isManagedDefenseLocation(process.defesa.local,input.defenseVenues)?input.departmentEmail||'':process.orientador.email,input.presidentEmail);
         acknowledged=Boolean(confirmedInvitationDelivery(process,run,input.emails,audience));
       }catch{return [];}
     }
