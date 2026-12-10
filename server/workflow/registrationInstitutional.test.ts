@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { acceptRegistration } from './registration';
+import { MANAGED_DEFENSE_LOCATIONS } from '../../src/utils/reservationLocation';
 
 const validAnswers = () => ({
   ALUNO_1_NOME: '  MARIA   DAS DORES SILVA  ',
@@ -68,7 +69,7 @@ test('cadastro permite defesa no sábado pelo fluxo normal', () => {
   answers.DEFESA_DATA_HORA = '2026-09-26T09:00';
   const accepted=acceptRegistration({registrationAnswers:answers});
   assert.ok(accepted.defesa.startAt);
-  assert.equal(accepted.defesa.local,answers.DEFESA_LOCAL);
+  assert.equal(accepted.defesa.local,MANAGED_DEFENSE_LOCATIONS[0]);
 });
 
 test('cadastro permite defesa no domingo pelo fluxo normal', () => {
@@ -76,7 +77,7 @@ test('cadastro permite defesa no domingo pelo fluxo normal', () => {
   answers.DEFESA_DATA_HORA = '2026-09-27T09:00';
   const accepted=acceptRegistration({registrationAnswers:answers});
   assert.ok(accepted.defesa.startAt);
-  assert.equal(accepted.defesa.local,answers.DEFESA_LOCAL);
+  assert.equal(accepted.defesa.local,MANAGED_DEFENSE_LOCATIONS[0]);
 });
 test('instituição interpreta siglas marcadas no servidor e remove asteriscos dos dados persistidos',()=>{
  const result=acceptRegistration({registrationAnswers:{...validAnswers(),EXAMINADOR_2_INSTITUICAO:'*faesa*',EXAMINADOR_3_INSTITUICAO:'Centro de Pesquisa *ucl*'}});
