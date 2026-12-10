@@ -15,6 +15,7 @@ import {buildProcessVariables} from './workflow/runtime';
 import {hasPersonalEmailAccess} from './integrations/emailAuditCopy';
 import {processEmailApplicable,isConsolidatedEmailNotice} from '../src/utils/consolidatedEmailNotifications';
 import {isReservationDecisionEmail} from '../src/utils/studioOperationalCatalog';
+import {processWithDefenseLocationNames} from '../src/utils/reservationLocation';
 
 function fixture(){
  const p=structuredClone(DEMO_PROCESSES[0]);p.aluno2={...p.aluno1,nome:'Segundo autor',email:'second-author@invitation.invalid'};p.dataRevision=4;p.defesa.reservationRevision=1;
@@ -37,6 +38,7 @@ test('actual server invitation dispatch builds one MIME message with two To exam
  const journal=new Map<string,any>(),raw:string[]=[];
  const server=readFileSync('server.ts','utf8'),start=server.indexOf('async function sendTrackedPortalEmail('),source=server.slice(start,server.indexOf('\n}\n',start)+2);
  const send=runInNewContext(ts.transpileModule('('+source+')',{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText,{
+  processWithDefenseLocationNames,
   selectedEmailAudience:()=>undefined,REPOSITORY_DELIVERY_EMAIL_ID,processEmailApplicable,isConsolidatedEmailNotice,normalizeEmail:(s:string)=>String(s||'').trim().toLowerCase(),operationalEmailRecipients,invitationEmailCopies,isReservationDecisionEmail,processEmailMessage,buildProcessVariables,hasPersonalEmailAccess,dispatchTrackedEmail,
   currentSettings:{masterEmail:master},emailAuditTypeForTemplate:()=>'committee-invitation',configuredAuditRecipient:async()=>master,emailStudioWithPublicImages:()=>undefined,historicalStudioAnswers:()=>({}),configuredRoomReservationDepartmentEmail:()=> 'department@invitation.invalid',publicPortalBaseUrl:()=> 'https://portal.example.invalid',resolveInstallationProfile:()=>({courseName:'Enfermagem'}),operationalConfig:()=>({reservation:{locations:[]}}),isManagedDefenseLocation:()=>false,
   emailDeliveryJournal:{findByIdempotencyKey:async(key:string)=>journal.get(key)||null,save:async(record:any)=>{journal.set(record.idempotencyKey,structuredClone(record));}},

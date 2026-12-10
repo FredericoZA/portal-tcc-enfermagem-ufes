@@ -5,6 +5,7 @@ import {mkdtemp,writeFile,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {DEMO_PROCESSES,DEMO_MEMBERSHIPS,INITIAL_SETTINGS} from '../src/services/demoSeed';
+import {DEFAULT_DEFENSE_LOCATIONS,MANAGED_DEFENSE_LOCATIONS} from '../src/utils/reservationLocation';
 
 import {reservationToken} from './workflow/reservationConfirmation';
 test('HTTP: departamento confirma sem sessão, sem upload e sem duplicar respostas',{timeout:45000},async()=>{
@@ -133,7 +134,7 @@ test('HTTP: departamento confirma sem sessão, sem upload e sem duplicar respost
   const roomChange=await fetch(`${base}/api/processes/${p.id}/reservation-change`,{method:'POST',headers:{'content-type':'application/json','x-demo-user-email':p.aluno1.email},body:JSON.stringify({date:'2030-12-04',time:'10:00',locationChoice:'Sala de reuniões do Departamento de Enfermagem - CCS/UFES',expectedDataRevision:rebooked.dataRevision})});
   assert.equal(roomChange.status,202,await roomChange.clone().text());await roomChange.json();await waitReservationEmails(p.id,6);
   const roomPending=(await disk()).processes.find((item:any)=>item.id===p.id);
-  assert.match(roomPending.defesa.local,/Sala de reuni/i);assert.equal(roomPending.defesa.localStatus,'PENDENTE');
+  assert.equal(roomPending.defesa.local,MANAGED_DEFENSE_LOCATIONS[1]);assert.equal(roomPending.defesa.localStatus,'PENDENTE');
   const roomToken=reservationToken({processId:p.id,revision:roomPending.defesa.reservationRevision||0,recipient:'new-department@example.invalid',expiresAt:Date.now()+600000},secret);
   const roomAccepted=await fetch(base+'/api/reservation-confirmation/'+roomToken,{method:'POST',headers:{'content-type':'application/x-www-form-urlencoded',origin:base,accept:'application/json'},body:'decision=accept&confirmed=yes'});
   assert.equal(roomAccepted.status,200,await roomAccepted.clone().text());
@@ -147,11 +148,13 @@ test('HTTP: departamento confirma sem sessão, sem upload e sem duplicar respost
   assert.equal((await calendarRow()).defesa.local,roomConfirmed.defesa.local);assert.equal((await calendarRow()).defesa.localStatus,'CONFIRMADO');
   assert.equal((await publicRow()).defesa.local,roomConfirmed.defesa.local);assert.equal((await publicRow()).protocolo,p.protocolo);
 
-  const restart=await fetch(`${base}/api/processes/${custom.id}/reservation-change`,{method:'POST',headers:{'content-type':'application/json','x-demo-user-email':custom.aluno1.email},body:JSON.stringify({date:'2030-12-05',time:'09:00',locationChoice:custom.defesa.local,expectedDataRevision:customSaved.dataRevision})});
+  const advisorVenue=DEFAULT_DEFENSE_LOCATIONS[4];
+  const restart=await fetch(`${base}/api/processes/${custom.id}/reservation-change`,{method:'POST',headers:{'content-type':'application/json','x-demo-user-email':custom.aluno1.email},body:JSON.stringify({date:'2030-12-05',time:'09:00',locationChoice:advisorVenue,expectedDataRevision:customSaved.dataRevision})});
   assert.equal(restart.status,202,await restart.clone().text());
   await waitReservationEmails(custom.id,4);
   const masterEmail='master@portal.local';
   const pending=(await disk()).processes.find((item:any)=>item.id===custom.id);
+  assert.equal(pending.defesa.local,advisorVenue);
   const masterHeaders={'content-type':'application/json','x-demo-user-email':masterEmail,origin:base};
   const operations=await fetch(`${base}/api/admin/workflow/operations?processId=${custom.id}`,{headers:masterHeaders});
   assert.equal(operations.status,200);

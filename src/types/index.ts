@@ -403,6 +403,7 @@ export interface CommissionMemberInfo {
 }
 
 export interface GlobalSettings {
+  defenseLocationCatalog?: import('../utils/reservationLocation').DefenseLocationCatalog;
   installationProfile?: InstallationProfile;
   academicCycles?: AcademicCycle[];
   featureFlags?: PortalFeatureFlag[];

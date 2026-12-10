@@ -9,6 +9,7 @@ import {resolveInstallationProfile} from '../../src/utils/installationProfile';
 import {academicName} from '../../src/utils/personPresentation';
 import {formatDateWithWeekday,formatTime24h} from '../../src/utils/formatters';
 import {registrationQuestions} from '../../src/utils/operationalConfig';
+import {displayDefenseLocation,type DefenseLocationCatalog} from '../../src/utils/reservationLocation';
 
 const fontBytes=Promise.all(['Regular','Bold'].map(weight=>readFile(path.join(process.cwd(),'server/documents/fonts',`NotoSans-${weight}.ttf`))));
 const logoBytes=readFile(path.join(process.cwd(),'server/documents/assets/national-arms.png'));
@@ -43,7 +44,18 @@ export function registrationSnapshotSections(process:ProcessData,settings:Global
 }
 
 export function prepareRegistrationSnapshot(process:ProcessData,settings:GlobalSettings) {
- return {title:'Cadastro inicial de TCC',protocol:process.protocolo,revision:process.registrationRevision||1,issuedAt:process.createdAt,sections:registrationSnapshotSections(process,settings),note:'Agendamento sujeito ao aceite do responsável pelo local.',footer:'Registro do cadastro inicial · Portal TCC',...recordBrand(settings)};
+ const snapshot={title:'Cadastro inicial de TCC',protocol:process.protocolo,revision:process.registrationRevision||1,issuedAt:process.createdAt,sections:registrationSnapshotSections(process,settings),note:'Agendamento sujeito ao aceite do responsável pelo local.',footer:'Registro do cadastro inicial · Portal TCC',...recordBrand(settings)};
+ return registrationSnapshotWithVenueNames(snapshot,settings.defenseLocationCatalog);
+}
+
+export function registrationSnapshotWithVenueNames<T extends {sections:Section[]}>(
+ record:T, catalog?: DefenseLocationCatalog,
+):T{
+ if(!catalog)return record;
+ return {...record,sections:record.sections.map(section=>section.title==='Agendamento solicitado'
+  ? {...section,fields:section.fields.map(field=>['Local','Local alternativo'].includes(field.label)
+    ? {...field,value:displayDefenseLocation(field.value,catalog)} : field)}
+  : section)};
 }
 
 export function renderRegistrationSnapshot(record:ReturnType<typeof prepareRegistrationSnapshot>):Promise<Buffer>{

@@ -62,6 +62,7 @@ import { PORTAL_SEMANTIC_COLORS } from '../utils/portalSemanticTokens';
 interface MeusProcessosPageProps {
   onSelectProcess: (processId: string) => void;
   onNavigateToWizard: () => void;
+  onManageEmailLinks: () => void;
 }
 
 const ALL_MEUS_PROCESSOS_COLUMNS: ColumnDef[] = [
@@ -125,7 +126,8 @@ const ROLE_TONES: Record<ProcessRoleCategory, string> = {
 
 export const MeusProcessosPage: React.FC<MeusProcessosPageProps> = ({
   onSelectProcess,
-  onNavigateToWizard
+  onNavigateToWizard,
+  onManageEmailLinks,
 }) => {
   const { userEmail, memberships, isMasterAdmin, isCommissionPresident, isAuthenticated, viewingAccount, canRegisterProcess, settings, refreshAuth } = useAuth();
   const [showEmailLink, setShowEmailLink] = useState(false);
@@ -654,8 +656,8 @@ export const MeusProcessosPage: React.FC<MeusProcessosPageProps> = ({
                       <span>Cadastrar TCC</span>
                     </button>
                   )}
-                  {isAuthenticated && !isMasterAdmin && !isCommissionPresident && !viewingAccount && (
-                    <button type="button" onClick={() => setShowEmailLink(true)} className="portal-primary-register-btn">
+                  {isAuthenticated && !viewingAccount && (isMasterAdmin || !isCommissionPresident) && (
+                    <button type="button" onClick={isMasterAdmin ? onManageEmailLinks : () => setShowEmailLink(true)} className="portal-primary-register-btn">
                       <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>Vincular e-mails</span>
                     </button>

@@ -53,9 +53,11 @@ test('Google usa a mesma localização que a apresentação e oferece opção ex
 test('multisseleção, limpar e todos não fazem consultas e todos abrange locais de uma atualização futura',()=>{
   const options=calendarDefenseLocationOptions([],[],['Sala A','Sala B']);
   const a=calendarLocationKey('Sala A'),b=calendarLocationKey('Sala B');
-  assert.deepEqual(toggleCalendarLocation(null,a,options),[b]);
+  const allExceptA=options.filter(option=>option.key!==a).map(option=>option.key);
+  assert.deepEqual(toggleCalendarLocation(null,a,options),allExceptA);
   assert.deepEqual(toggleCalendarLocation([],a,options),[a]);
-  assert.equal(toggleCalendarLocation([a],b,options),null);
+  assert.equal(toggleCalendarLocation(allExceptA,a,options),null);
+  assert.ok(allExceptA.includes(b));
   assert.equal(matchesCalendarLocation('Novo local',null),true);
   assert.equal(matchesCalendarLocation('Sala A',[]),false);
   assert.equal(matchesCalendarLocation(' sála a ',[a]),true);

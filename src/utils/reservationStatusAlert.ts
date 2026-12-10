@@ -1,7 +1,7 @@
 import type { ProcessData } from '../types';
 import {effectiveDefenseReservationStatus} from './defenseReservationState';
 import { normalizeEmail } from './formatters';
-import { isManagedDefenseLocation } from './reservationLocation';
+import { isManagedDefenseLocation, type DefenseVenue } from './reservationLocation';
 
 export type ReservationStatusAlert = {
   kind: 'denied' | 'waiting' | 'delivery-failed';
@@ -19,8 +19,8 @@ const WAITING_STATUSES = new Set(['PENDING', 'SENT']);
 export function reservationStatusAlert(
   process: Pick<ProcessData, 'defesa' | 'registrationAnswers'>,
   access: 'visitor' | 'author' | 'other' = 'other',
-  managedLocations?: string[],
   advisorViewerEmail?: string,
+  venues?: DefenseVenue[],
 ): ReservationStatusAlert | null {
   const response = process.defesa?.departmentResponse;
   const currentDecision = response && response.revision === (process.defesa.reservationRevision || 0);
@@ -43,7 +43,7 @@ export function reservationStatusAlert(
   if (WAITING_STATUSES.has(requestStatus) || (localStatus === 'PENDENTE' && !requestStatus)) {
     // O local vigente pode ter mudado desde a inscrição original.
     const location = request?.locationChoice || process.defesa?.local || String(process.registrationAnswers?.DEFESA_LOCAL ?? '');
-    const approver = isManagedDefenseLocation(location, managedLocations) ? 'departamento' : 'orientador';
+    const approver = isManagedDefenseLocation(location, venues) ? 'departamento' : 'orientador';
     const recipient = normalizeEmail(request?.recipient || process.defesa?.reservationRequestRecipient || '');
     if (approver === 'orientador' && advisorViewerEmail && (!recipient || recipient === advisorViewerEmail)) {
       return {

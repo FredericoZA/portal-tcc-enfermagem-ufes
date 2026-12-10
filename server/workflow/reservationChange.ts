@@ -4,6 +4,7 @@ import { formatDateWithWeekday, formatTime24h } from '../../src/utils/formatters
 import { officialParticipantLines } from '../../src/utils/officialParticipants';
 import { localDateTimeToIso } from '../../src/utils/operationalConfig';
 import type { ProcessData } from '../../src/types';
+import { findDefenseVenue, knownDefenseLocation, type DefenseVenue } from '../../src/utils/reservationLocation';
 
 export type ReservationChangeInput = {
   date?: string;
@@ -17,6 +18,7 @@ export function validateReservationChange(
   current: ProcessData,
   publishedLocations: string[],
   slotDurationMinutes: number,
+  venues?: DefenseVenue[],
 ): { startAt: string; endAt: string; local: string; custom: boolean } {
   const date = String(input.date ?? '').trim();
   const time = String(input.time ?? '').trim();
@@ -31,9 +33,10 @@ export function validateReservationChange(
   }
 
   const custom = isOtherDefenseLocation(choice);
-  const allowed = publishedLocations.includes(choice) || choice === current.defesa.local;
+  const selectedLocation = choice === current.defesa.local ? choice : knownDefenseLocation(choice, venues) ?? choice;
+  const allowed = publishedLocations.includes(selectedLocation) || choice === current.defesa.local;
   if (!custom && !allowed) throw new Error('Selecione um local publicado pela instituição.');
-  let local = choice;
+  let local = selectedLocation;
   if (custom) {
     const raw = String(input.customLocation ?? '').trim();
     if (!raw || raw.length > 200) throw new Error('Informe o nome completo do outro local (até 200 caracteres).');
@@ -42,14 +45,16 @@ export function validateReservationChange(
     if (!/[\p{L}]{2}/u.test(local)) throw new Error('Informe um nome válido para o outro local.');
   }
   if (!local) throw new Error('Informe o local da nova reserva.');
+  const known = custom ? findDefenseVenue(local, venues) : undefined;
+  if (known && !known.active) throw new Error('Este local está inativo. Escolha um espaço ativo na lista.');
 
   const duration = Number.isFinite(slotDurationMinutes) && slotDurationMinutes > 0
     ? slotDurationMinutes : 90;
   return {
     startAt: requested.toISOString(),
     endAt: new Date(requested.getTime() + duration * 60_000).toISOString(),
-    local,
-    custom,
+    local: known?.label ?? local,
+    custom: custom && !known,
   };
 }
 

@@ -1,3 +1,4 @@
+import {displayDefenseLocation,type DefenseLocationCatalog} from './reservationLocation';
 import type { ProcessData } from '../types';
 import type { LegacyAcademicRecord } from '../types/legacyArchive';
 import {normalizePersonName} from './personNameCase';
@@ -170,7 +171,7 @@ function legacySpreadsheetMarkdown(record:LegacyAcademicRecord):string[] {
 }
 
 /** Explicit academic projection: never serialize raw process/provenance, contacts or credentials. */
-export function buildDriveProcessDataMarkdown(record:ProcessData|LegacyAcademicRecord):string {
+export function buildDriveProcessDataMarkdown(record:ProcessData|LegacyAcademicRecord,catalog?:DefenseLocationCatalog):string {
   const legacy='autores' in record;
   const authors=legacy?record.autores:[record.aluno1?.nome,record.aluno2?.nome].filter(Boolean) as string[];
   const advisor=legacy?record.orientador:record.orientador?.nome;
@@ -181,12 +182,13 @@ export function buildDriveProcessDataMarkdown(record:ProcessData|LegacyAcademicR
   const keywords=(legacy?record.palavrasChave:record.acervo?.palavrasChave||[]).filter(word=>String(word).trim()).slice(0,5);
   const summary=legacy?record.resumo:record.acervo?.resumoSintese;
   const field=(label:string,value:unknown)=>`- **${label}:** ${markdownText(value)}`;
+  const venue=(value?:string)=>value && displayDefenseLocation(value,catalog);
   const readable=(value:string|undefined)=>value?value.charAt(0).toUpperCase()+value.slice(1).toLowerCase().replace(/_/g,' '):'';
   const defense=legacy?undefined:record.defesa;
   const history=defense?.reservationHistory||[];
   const historyLines=history.flatMap((entry,index)=>[
     `### Reserva anterior ${index+1}`,'',field('Revisão',entry.reservationRevision),
-    field('Início da defesa',entry.startAt),field('Fim da defesa',entry.endAt),field('Local',entry.local),field('Local alternativo',entry.alternateLocation),
+    field('Início da defesa',entry.startAt),field('Fim da defesa',entry.endAt),field('Local',venue(entry.local)),field('Local alternativo',venue(entry.alternateLocation)),
     field('Situação do local',readable(entry.localStatus)),field('Confirmação do local',entry.localConfirmedAt),
     field('Resposta à reserva',readable(entry.departmentResponse?.decision)),field('Data da resposta',entry.departmentResponse?.respondedAt),
     field('Reserva substituída em',entry.invalidatedAt),''
@@ -202,12 +204,12 @@ export function buildDriveProcessDataMarkdown(record:ProcessData|LegacyAcademicR
     field('Coorientador',coadvisor),field('Instituição do coorientador',legacy?record.coorientadorInstituicao:record.coorientador?.instituicao),'',
     '## Banca examinadora','',...(board?.length?board.flatMap((person,index)=>[field(`Examinador ${index+1}`,person.nome),field(`Instituição do examinador ${index+1}`,person.instituicao)]):[field('Examinadores',undefined)]),'',
     '## Defesa e reserva','',field('Início da defesa',date),field('Fim da defesa',defense?.endAt),field('Formato da defesa',defense?.formato),
-    field('Local da defesa',location),field('Local alternativo',defense?.alternateLocation),field('Revisão da reserva',defense?.reservationRevision),
+    field('Local da defesa',venue(location)),field('Local alternativo',venue(defense?.alternateLocation)),field('Revisão da reserva',defense?.reservationRevision),
     field('Situação do local',readable(defense?.localStatus)),field('Confirmação do local',defense?.localConfirmedAt),
     field('Resposta à reserva',readable(defense?.departmentResponse?.decision)),field('Data da resposta',defense?.departmentResponse?.respondedAt),'',
     '## Histórico de reservas','',...(historyLines.length?historyLines:['Não cadastrado','']),
     '## Solicitação de alteração da reserva','',...(request?[
-      field('Situação',readable(request.status)),field('Solicitada em',request.requestedAt),field('Início solicitado',request.startAt),field('Fim solicitado',request.endAt),field('Local solicitado',request.local),field('Resolvida em',request.resolvedAt)
+      field('Situação',readable(request.status)),field('Solicitada em',request.requestedAt),field('Início solicitado',request.startAt),field('Fim solicitado',request.endAt),field('Local solicitado',venue(request.local)),field('Resolvida em',request.resolvedAt)
     ]:['Não cadastrado']),'',
     '## Resumo','',markdownText(summary),'','## Palavras-chave','',keywords.length?keywords.map(word=>`- ${markdownText(word)}`).join('\n'):'Não cadastrado','',
     ...(legacy?legacySpreadsheetMarkdown(record):[])

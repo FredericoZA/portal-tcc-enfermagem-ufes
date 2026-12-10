@@ -7,6 +7,7 @@ import { buildCalendarMonthGrid, CALENDAR_WEEKDAY_LABELS } from '../utils/calend
 import { getDefenseCalendarSummaryParts, getDefenseState } from '../utils/defenseSemantics';
 import { getPortalToneCssVars } from '../utils/portalSemanticTokens';
 import { PortalModalShell } from './PortalModalShell';
+import type { DefenseVenue } from '../utils/reservationLocation';
 
 const dayFormat = (timezone:string) => new Intl.DateTimeFormat('sv-SE', {timeZone:timezone, year:'numeric', month:'2-digit', day:'2-digit'});
 const utcDay = (date:Date) => date.toISOString().slice(0,10);
@@ -18,8 +19,8 @@ const monthLabel = new Intl.DateTimeFormat('pt-BR', {month:'long', year:'numeric
 type CalendarProcess = Awaited<ReturnType<typeof apiClient.getPublicCalendarData>>['processes'][number];
 type Slot = {start:number;end:number;pending:boolean};
 
-export function ReservationCalendarPicker({value, location, timezone, excludeProcessId, onSelect}: {
-  value:string; location:string; timezone:string; excludeProcessId?:string; onSelect:(value:string)=>void;
+export function ReservationCalendarPicker({value, location, timezone, excludeProcessId, venues, onSelect}: {
+  value:string; location:string; timezone:string; excludeProcessId?:string; venues?:DefenseVenue[]; onSelect:(value:string)=>void;
 }) {
   const [open,setOpen] = useState(false);
   const today = dayFormat(timezone).format(new Date());
@@ -42,9 +43,9 @@ export function ReservationCalendarPicker({value, location, timezone, excludePro
   },[open,attempt,excludeProcessId]);
   const entries = useMemo(() => processes?.flatMap(({defesa}): Slot[] => {
     const start = Date.parse(defesa?.startAt || '');
-    if (!Number.isFinite(start) || normalizeDefenseLocation(defesa.local || '') !== normalizeDefenseLocation(location)) return [];
+    if (!Number.isFinite(start) || normalizeDefenseLocation(defesa.local || '',venues) !== normalizeDefenseLocation(location,venues)) return [];
     return [{start,end:start+duration,pending:defesa.localStatus==='PENDENTE'}];
-  }), [processes,location]);
+  }), [processes,location,venues]);
 
   const grabOffset = useRef(0);
   const instant = (date:string, hour:string) => {

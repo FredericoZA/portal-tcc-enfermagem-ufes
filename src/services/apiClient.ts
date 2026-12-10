@@ -2,6 +2,7 @@ import {withPortalOperation,requestOperationLabel} from './portalOperations';
 import {waitForAuditLogRetry} from '../utils/auditLogPageState';
 import { ProcessData, ProcessDocument, GlobalSettings, AuditLog, DocumentCorrectionRequest, GoogleCalendarSyncedEvent, SignatureJob, AstenIntegrationStatus } from '../types';
 import type { IntegrationStudioSettings } from '../types/integrationStudio';
+import type { DefenseLocationCatalog, DefenseVenueChange } from '../utils/reservationLocation';
 import type { AuthorizedStudent, ProcessRole } from '../types';
 import type {ProcessDataReviewInput} from '../types/processDataReview';
 import type {AtaClosingWording, AtaNarrative} from '../utils/ataEditorialWording';
@@ -515,6 +516,9 @@ export const apiClient = {
   deleteAuthorizedStudent:(id:string)=>fetchApi<{deleted:boolean}>(`/api/admin/access-list/${id}`,{method:'DELETE'}),
   importAuthorizedStudents:(records:Array<{nome:string;email:string}>)=>fetchApi<{batchHash:string;created:number;updated:number;preservedRevocations:number;reused:boolean}>('/api/admin/access-list/import',{method:'POST',body:JSON.stringify({records})}),
   getInstallationProfile:()=>fetchApi<any>('/api/admin/installation-profile'),
+  getDefenseLocations: () => fetchApi<DefenseLocationCatalog>('/api/admin/defense-locations'),
+  changeDefenseLocations: (expectedRevision: number, change: DefenseVenueChange) =>
+    fetchApi<DefenseLocationCatalog>('/api/admin/defense-locations', {method:'PATCH', body:JSON.stringify({expectedRevision,change})}),
   updateInstallationProfile:(profile:any,expectedUpdatedAt?:string)=>fetchApi<any>('/api/admin/installation-profile',{method:'PATCH',body:JSON.stringify({profile,expectedUpdatedAt})}),
   getAcademicCycles:()=>fetchApi<any[]>('/api/admin/academic-cycles'),
   createAcademicCycle:(data:any)=>fetchApi<any>('/api/admin/academic-cycles',{method:'POST',body:JSON.stringify(data)}),

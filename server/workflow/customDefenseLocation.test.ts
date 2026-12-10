@@ -11,6 +11,7 @@ import {
   reservationConfirmationRecipient,
 } from '../../src/utils/customDefenseLocation';
 import { registrationQuestions } from '../../src/utils/operationalConfig';
+import { DEFAULT_DEFENSE_LOCATIONS, isManagedDefenseLocation } from '../../src/utils/reservationLocation';
 import { acceptRegistration } from './registration';
 import { officialInvitationEmail } from './officialInvitation';
 import { buildProcessVariables } from './runtime';
@@ -105,6 +106,25 @@ test('cadastro de outro local sem nome é bloqueado', () => {
   const input = makeRegistration();
   input.registrationAnswers[CUSTOM_LOCATION_FIELD] = '';
   assert.throws(() => acceptRegistration(input), /Nome completo do local/);
+});
+
+test('new registrations offer the standard venues and normalize old names, even when typed manually', () => {
+  const studio = {operationalConfig:{
+    reservation:{departmentEmail:'',locations:['Auditório do Departamento de Enfermagem','Auditório PPGSC','Sala de Pesquisa']},
+    diagnostics:{staleDays:30,minimumCoverage:70,priority:'P2' as const},
+    catalogs:[],presentations:{},
+  }};
+  const venues=registrationQuestions(studio).find(field=>field.fieldKey==='DEFESA_LOCAL')!.options;
+  assert.deepEqual(venues,[...DEFAULT_DEFENSE_LOCATIONS,'Sala de Pesquisa',OTHER_DEFENSE_LOCATION]);
+  const typed=makeRegistration();
+  typed.registrationAnswers[CUSTOM_LOCATION_FIELD]='Labepi - Departamento de Enfermagem';
+  const picked=makeRegistration();
+  picked.registrationAnswers.DEFESA_LOCAL='Auditório PPGSC';
+  assert.equal(acceptRegistration(typed,studio).defesa.local,DEFAULT_DEFENSE_LOCATIONS[3]);
+  assert.equal(acceptRegistration(typed,studio).registrationAnswers[CUSTOM_LOCATION_FIELD],undefined);
+  assert.equal(acceptRegistration(picked,studio).defesa.local,DEFAULT_DEFENSE_LOCATIONS[4]);
+  assert.deepEqual(DEFAULT_DEFENSE_LOCATIONS.filter(label=>isManagedDefenseLocation(label)),DEFAULT_DEFENSE_LOCATIONS.slice(0,2));
+  assert.equal(isManagedDefenseLocation('Sala de Pesquisa'),false);
 });
 
 test('asteriscos desequilibrados são bloqueados', () => {

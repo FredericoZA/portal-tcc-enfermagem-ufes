@@ -710,6 +710,7 @@ export function ProcessDataReviewModal({
                   )}
                 </div>
                 <ReservationCalendarPicker
+                  venues={config.reservation.venues}
                   excludeProcessId={process.id}
                   value={`${values.defesa.date}T${values.defesa.time}`}
                   location={selectedLocation}

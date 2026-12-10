@@ -12,6 +12,7 @@ import {institutionSearchText} from '../utils/institutionName';
 import {createPortal, flushSync} from 'react-dom';
 import {createRoot} from 'react-dom/client';
 import {buildCalendarMonthGrid,CALENDAR_WEEKDAY_LABELS} from '../utils/calendarMonthGrid';
+import {displayDefenseLocation} from '../utils/reservationLocation';
 import {calendarDefenseLocationOptions, calendarStandaloneGoogleEvents, calendarGoogleEventLocation, matchesCalendarLocation, toggleCalendarLocation, type CalendarLocationOption, type CalendarLocationSelection} from '../utils/calendarDefenseLocations';
 import {currentDefenseSelection, isDefenseOnCalendar, isDefenseReservationPending} from '../utils/defenseReservationState';
 import {readProcessLink,setProcessLink} from '../utils/processLink';
@@ -89,6 +90,7 @@ import { formatReservationPeriod, type ReservationPeriod } from '../utils/confir
 interface HomePageProps {
   onNavigate: (tab: string) => void;
   initialPublicTab?: 'calendario' | 'biblioteca' | 'tutorial';
+  loginRequest?: number;
 }
 
 function captureRenderedTableExport(
@@ -622,7 +624,7 @@ function requestPublicRepository() {
   return repositoryRequest;
 }
 
-export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab }) => {
+export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab, loginRequest }) => {
   const { userEmail, switchUser, settings, isMasterAdmin, isAuthenticated, isLoading:authLoading } = useAuth();
   const calendarIdentity = isAuthenticated ? `account:${userEmail.trim().toLocaleLowerCase('pt-BR')}` : 'public';
   const calendarIdentityRef=useRef(calendarIdentity);
@@ -731,6 +733,9 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
   const loginRequestInFlight=useRef(false);
   const loginEmailField=useRef<HTMLInputElement>(null);
   const [showLoginModal, setShowLoginModal] = useState(false);
+  useEffect(() => {
+    if (loginRequest) setShowLoginModal(true);
+  }, [loginRequest]);
   const loginDestinationRef=useRef('');
   useEffect(()=>{
     if(!showLoginModal||loginStep!=='code'||!loginResendAt)return;
@@ -939,23 +944,25 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
   const calendarLocations=calendarLocationSelection?.identity===calendarIdentity ? calendarLocationSelection.value : null;
   const ownsCalendarData=calendarDataOwner===calendarIdentity;
   const standaloneGoogleEvents=useMemo(()=>ownsCalendarData?calendarStandaloneGoogleEvents(processes,googleEvents):[],[ownsCalendarData,processes,googleEvents]);
-  const calendarLocationOptions=useMemo(()=>calendarDefenseLocationOptions(ownsCalendarData?processes:[],ownsCalendarData?googleEvents:[],ownsCalendarData?settings?.integrationStudio?.operationalConfig?.reservation?.locations:undefined),[ownsCalendarData,processes,googleEvents,settings?.integrationStudio?.operationalConfig?.reservation?.locations]);
+  const venueCatalog=settings?.defenseLocationCatalog;
+  const venues=venueCatalog?.entries;
+  const calendarLocationOptions=useMemo(()=>calendarDefenseLocationOptions(ownsCalendarData?processes:[],ownsCalendarData?googleEvents:[],ownsCalendarData?settings?.integrationStudio?.operationalConfig?.reservation?.locations:undefined,venues),[ownsCalendarData,processes,googleEvents,settings?.integrationStudio?.operationalConfig?.reservation?.locations,venues]);
   const [selectedDayDefenseSelection, setSelectedDayDefenses] = useState<ProcessData[] | null>(null);
   const selectedDayDefenses = useMemo(() => {
     if(!ownsCalendarData)return null;
-    const current=currentDefenseSelection(selectedDayDefenseSelection,processes)?.filter(process=>matchesCalendarLocation(process.defesa.local,calendarLocations));
+    const current=currentDefenseSelection(selectedDayDefenseSelection,processes)?.filter(process=>matchesCalendarLocation(process.defesa.local,calendarLocations,venues));
     return current?.length?current:null;
-  }, [selectedDayDefenseSelection, processes, calendarLocations, ownsCalendarData]);
+  }, [selectedDayDefenseSelection, processes, calendarLocations, ownsCalendarData, venues]);
   const [selectedDayGoogleSelection, setSelectedDayGcalEvents] = useState<any[] | null>(null);
   const selectedDayGcalEvents = useMemo(() => {
     if(!ownsCalendarData)return null;
     const events = selectedDayGoogleSelection?.flatMap(previous=>{
       const event=standaloneGoogleEvents.find(current=>current.id===previous.id);
       return event && new Date(event.start).toDateString()===new Date(previous.start).toDateString()
-        && matchesCalendarLocation(calendarGoogleEventLocation(event),calendarLocations) ? [event] : [];
+        && matchesCalendarLocation(calendarGoogleEventLocation(event),calendarLocations,venues) ? [event] : [];
     });
     return events?.length ? events : null;
-  }, [selectedDayGoogleSelection, standaloneGoogleEvents, calendarLocations, ownsCalendarData]);
+  }, [selectedDayGoogleSelection, standaloneGoogleEvents, calendarLocations, ownsCalendarData, venues]);
 
   useEffect(() => {
     if (!selectedDayDefenses && !selectedDayGcalEvents) return;
@@ -1185,14 +1192,14 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
   const getEventsForDate = (dayNum: number) => {
     if(!ownsCalendarData)return {defenses:[],gcal:[],total:0};
     const dayDefenses = filteredProcesses.filter((proc) => {
-      if (!isDefenseOnCalendar(proc) || !matchesCalendarLocation(proc.defesa.local,calendarLocations)) return false;
+      if (!isDefenseOnCalendar(proc) || !matchesCalendarLocation(proc.defesa.local,calendarLocations,venues)) return false;
       const d = new Date(proc.defesa.startAt);
       return d.getFullYear() === year && d.getMonth() === month && d.getDate() === dayNum;
     });
 
     // Deduplicate before selecting a location, so an old Google room cannot reappear.
     const dayGcal = standaloneGoogleEvents.filter((ev) => {
-      if (!ev.start || !matchesCalendarLocation(calendarGoogleEventLocation(ev),calendarLocations)) return false;
+      if (!ev.start || !matchesCalendarLocation(calendarGoogleEventLocation(ev),calendarLocations,venues)) return false;
       const d = new Date(ev.start);
       return d.getFullYear() === year && d.getMonth() === month && d.getDate() === dayNum;
     });
@@ -1222,7 +1229,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
 
   function defenseListProcesses(period?: ReservationPeriod) {
     const listProcesses = filteredProcesses.filter((proc) => {
-      if (!ownsCalendarData || !isDefenseOnCalendar(proc) || !matchesCalendarLocation(proc.defesa.local,calendarLocations)) return false;
+      if (!ownsCalendarData || !isDefenseOnCalendar(proc) || !matchesCalendarLocation(proc.defesa.local,calendarLocations,venues)) return false;
       const d = new Date(proc.defesa.startAt);
       const matchYear = d.getFullYear() === year;
       const matchMonth = d.getMonth() === month;
@@ -1496,7 +1503,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
         case 'defesaLocal':
           return (
             <td key="defesaLocal" className={`${defStyles.cellPadClass} ${widthClass} ${defStyles.cellTextColorClass} ${alignClass} ${defStyles.cellFontSizeClass} leading-normal ${defStyles.cellWrapClass} align-middle cursor-grab`}>
-              <span>{formatCellText('defesaLocal', proc.defesa?.local || installationProfile.defaultDefenseLocation || 'Local a confirmar', defensesTextFormat, '')}</span>
+              <span>{formatCellText('defesaLocal', displayDefenseLocation(proc.defesa?.local || '',venueCatalog) || installationProfile.defaultDefenseLocation || 'Local a confirmar', defensesTextFormat, '')}</span>
             </td>
           );
         default:
@@ -2597,7 +2604,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
                 return (
                   <td key="defesaLocal" className={`${acervoStyles.cellPadClass} ${widthClass} ${acervoStyles.cellTextColorClass} ${alignClass} ${acervoStyles.borderClass} leading-normal ${acervoStyles.cellWrapClass} align-middle`}>
                     <div className="flex flex-col items-center justify-center gap-0.5 leading-tight">
-                      <span>{formatCellText('defesaLocal', proc.defesa?.local || installationProfile.defaultDefenseLocation || 'Local a confirmar', acervoTextFormat, '')}</span>
+                      <span>{formatCellText('defesaLocal', displayDefenseLocation(proc.defesa?.local || '',venueCatalog) || installationProfile.defaultDefenseLocation || 'Local a confirmar', acervoTextFormat, '')}</span>
                     </div>
                   </td>
                 );
@@ -2816,17 +2823,6 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
         </div>
       )}
 
-      {/* Hidden button trigger for opening login modal programmatically from sidebar */}
-      <button
-        type="button"
-        id="open-login-modal-btn"
-        className="hidden"
-        onClick={() => setShowLoginModal(true)}
-        aria-hidden="true"
-      />
-
-
-
       {showLoginModal && (
         <div className="portal-modal-backdrop fixed inset-0 z-[1000003] flex items-center justify-center p-4 animate-fadeIn" onMouseDown={event => { if (event.target === event.currentTarget) setShowLoginModal(false); }}>
           <div data-portal-login-modal role="dialog" aria-modal="true" aria-label="Acesso ao Portal" className={`portal-standard-modal portal-modal-surface ${loginPopupConfig.borderRadius || 'rounded-2xl'} max-w-lg w-full max-h-[calc(100dvh-2rem)] flex flex-col overflow-hidden animate-in zoom-in-95 duration-150`} style={{ backgroundColor: 'var(--portal-surface-page)' }} onMouseDown={event => event.stopPropagation()}>
@@ -2929,10 +2925,6 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
 
               {loginMessage && <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-center text-xs text-amber-900">{loginMessage}</p>}
               {readProcessLink(window.location.search) && <p className="text-xs text-slate-700">Após entrar, o Portal abrirá a seção do TCC indicada neste link.</p>}
-
-              <div className="flex justify-end border-t border-slate-100 pt-2">
-                <button type="button" className="portal-popup-secondary-action min-w-[96px]" disabled={loginWorking} onClick={() => setShowLoginModal(false)}>Cancelar</button>
-              </div>
             </div>
           </div>
         </div>

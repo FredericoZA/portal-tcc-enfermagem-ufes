@@ -27,6 +27,39 @@ export const DEFAULT_INSTALLATION_PROFILE: InstallationProfile = {
   defaultDefenseLocation: 'Auditório do Prédio do Departamento de Enfermagem - CCS/UFES'
 };
 
+export const DEFENSE_LOCATION_CATALOG = [
+  {
+    label: 'Auditório do Prédio do Departamento de Enfermagem - CCS UFES',
+    department: true,
+    aliases: ['Auditório', 'Auditório do CCS UFES', 'Auditório do Departamento de Enfermagem', 'Auditório do Departamento de Enfermagem CCS UFES', 'Auditório do Prédio do Departamento de Enfermagem'],
+  },
+  {
+    label: 'Sala de Reuniões do Prédio do Departamento de Enfermagem - CCS UFES',
+    department: true,
+    aliases: ['Sala de reuniões', 'Sala de reuniões do Departamento de Enfermagem', 'Sala de reuniões do Departamento de Enfermagem CCS UFES', 'Sala de reuniões do Prédio do Departamento de Enfermagem'],
+  },
+  {
+    label: 'Sala de Aula 2 do Prédio do Departamento de Enfermagem - CCS UFES',
+    department: false,
+    aliases: ['Sala 2', 'Sala de aula 2', 'Sala 2 do Departamento de Enfermagem', 'Sala 2 do Prédio do Departamento de Enfermagem CCS UFES'],
+  },
+  {
+    label: 'LabEP do Programa de Pós-Graduação em Saúde Coletiva - PPGASC CCS UFES',
+    department: false,
+    aliases: ['LabEP', 'Labepi', 'LabEP - Departamento de Enfermagem', 'Labepi - Departamento de Enfermagem'],
+  },
+  {
+    label: 'Auditório do Programa de Pós-Graduação em Saúde Coletiva - PPGASC CCS UFES',
+    department: false,
+    aliases: ['Auditório PPGSC', 'Auditório PPGASC', 'Auditório Pepe Gasque', 'Auditório Pepe Gasque CCS UFES', 'Auditório do Pepe Gasque'],
+  },
+  {
+    label: 'Laboratório de Informática',
+    department: false,
+    aliases: [],
+  },
+];
+
 /**
  * Não existe implantação gradual nesta instalação. Mantemos somente chaves
  * internas que ainda protegem comportamentos úteis do fluxo; módulos fora do

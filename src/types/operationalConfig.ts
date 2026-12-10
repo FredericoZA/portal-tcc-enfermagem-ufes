@@ -14,6 +14,7 @@ export interface OperationalConfig {
     emailSubject?: string;
     emailBody?: string;
     locations: string[];
+    venues?: import('../utils/reservationLocation').DefenseVenue[];
   };
   catalogs: CatalogEntry[];
   diagnostics: { staleDays: number; minimumCoverage: number; priority: 'P1' | 'P2' | 'P3' };
