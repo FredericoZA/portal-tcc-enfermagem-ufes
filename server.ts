@@ -4647,7 +4647,10 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
     }
   });
 
-  app.post('/api/me/linked-emails/confirm', requireAuthenticated, requireEmailLinkAccount, async (req, res) => {
+  app.post('/api/me/linked-emails/confirm', requireAuthenticated, requireEmailLinkAccount, rateLimit({
+    windowMs:60_000,limit:20,keyGenerator:req=>getPortalIdentity(req)!.email,standardHeaders:'draft-8',legacyHeaders:false,
+    message:{error:'Limite de tentativas atingido. Aguarde um minuto para confirmar o vínculo.'},
+  }), async (req, res) => {
     const actor = getPortalIdentity(req)!;
     const target = typeof req.body?.email === 'string' ? normalizeEmail(req.body.email) : '';
     const code = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
