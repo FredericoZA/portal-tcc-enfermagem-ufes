@@ -73,6 +73,8 @@ test('verified linked addresses share TCCs while preserving process permissions 
     const process = buildProcess('presidency-record-' + index, `presidency-student-${index}@edu.ufes.br`, email);
     process.protocolo = `TCC - 0985${index}`;
     process.orientador.nome = 'Docente da Comissão';
+    process.banca = structuredClone(DEMO_PROCESSES[0].banca).filter(member => member.funcao !== 'ORIENTADOR');
+    if (email===presidentAlias) process.acervo={...process.acervo,submittedAt:undefined};
     return process;
   });
   for (const process of presidencyRecords) {
@@ -294,6 +296,15 @@ test('verified linked addresses share TCCs while preserving process permissions 
       assert.equal(response.status, 409);
       assert.equal((await response.json()).code, 'STALE_DATA_REVISION');
     }
+
+    const linkedAdvisorRecord = await (await request(linkedAdvisorPath, presidentSession)).json() as ProcessData;
+    const edited = await request(`${linkedAdvisorPath}/data-review`, presidentSession, {
+      expectedDataRevision: linkedAdvisorRecord.dataRevision,
+      confirmed: true,
+      titulo: 'Título revisado pela orientadora',
+    });
+    assert.equal(edited.status, 200, await edited.clone().text());
+    assert.equal((await edited.json() as ProcessData).orientador.email, presidentAlias);
 
     const rolesFor = async (session: string) => (await (await request('/me', session)).json()).globalRoles;
     assert.deepEqual(await rolesFor(presidentSession), ['COMMISSION_PRESIDENT']);

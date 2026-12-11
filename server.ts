@@ -1061,7 +1061,8 @@ function isProcessAdvisor(email: string, process: ProcessData): boolean {
 }
 function isReservationAuthor(email:string,process:ProcessData):boolean{
   const authorEmails=[process.aluno1.email,process.aluno2?.email].filter(Boolean).map(value=>normalizeEmail(String(value)));
-  return authorEmails.includes(normalizeEmail(email))&&getActiveProcessRoles(email,process.id).includes('STUDENT');
+  return authorEmails.includes(processAccountAddress(email, process.id) ?? normalizeEmail(email))
+    && getActiveProcessRoles(email,process.id).includes('STUDENT');
 }
 function canAdministerSignatureJob(email:string,job:SignatureJob):boolean{
   if(hasFullAdministration(email))return true;
@@ -5996,6 +5997,7 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
     if(req.body?.authorOrder!==undefined&&!['ALUNO_1_FIRST','ALUNO_2_FIRST'].includes(req.body.authorOrder))return res.status(400).json({error:'Escolha uma ordem válida para os autores.'});
     const before = JSON.parse(JSON.stringify(existing));
     const {globalRoles}=getUserRolesForEmail(actorEmail),isAdministrative=isFullAdministrator;
+    const participantAddress=processAccountAddress(actorEmail,existing.id) ?? normalizeEmail(actorEmail);
     const canCorrectBeforeInvitation=(!invitationIssued||revalidateInvitation)&&activeRoles.some(role=>role==='STUDENT'||role==='ADVISOR');
     const allowedKeys=scheduleOnly?[]:dataReview||isAdministrative||canCorrectBeforeInvitation?['titulo','authorOrder','aluno1','aluno2','orientador','coorientador','banca',...(dataReview?['registrationAnswers']:[])]:['titulo'];
     const forbiddenKeys=Object.keys(req.body||{}).filter(key=>['avaliacao','acervo','etapaAtual','status','driveFolderId','driveFolderUrl','driveSyncedAt','driveDataSync'].includes(key));
@@ -6043,8 +6045,8 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
     if(updated.coorientador&&(!updated.coorientador.nome?.trim()||!isValidPortalEmail(updated.coorientador.email)))return res.status(400).json({error:'Informe nome e e-mail válidos para o coorientador.'});
     const previousCoauthor=normalizeEmail(existing.aluno2?.email||''),nextCoauthor=normalizeEmail(updated.aluno2?.email||'');
     if(previousCoauthor!==nextCoauthor)updated.coauthorAcceptance={status:'NOT_REQUIRED'};
-    if(!isAdministrative&&activeRoles.includes('STUDENT')&&!([updated.aluno1.email,updated.aluno2?.email].filter(Boolean).map(value=>normalizeEmail(String(value))).includes(normalizeEmail(actorEmail))))return res.status(403).json({error:'O aluno autenticado não pode retirar o próprio vínculo de autoria do TCC.'});
-    if(!isAdministrative&&activeRoles.includes('ADVISOR')&&normalizeEmail(updated.orientador.email)!==normalizeEmail(actorEmail))return res.status(403).json({error:'O orientador não pode retirar o próprio vínculo. Solicite a correção do e-mail ao Master.'});
+    if(!isAdministrative&&activeRoles.includes('STUDENT')&&!([updated.aluno1.email,updated.aluno2?.email].filter(Boolean).map(value=>normalizeEmail(String(value))).includes(participantAddress)))return res.status(403).json({error:'O aluno autenticado não pode retirar o próprio vínculo de autoria do TCC.'});
+    if(!isAdministrative&&activeRoles.includes('ADVISOR')&&normalizeEmail(updated.orientador.email)!==participantAddress)return res.status(403).json({error:'O orientador não pode retirar o próprio vínculo. Solicite a correção do e-mail ao Master.'});
     if(['aluno1','aluno2','orientador','coorientador','banca'].some(key=>Object.hasOwn(acceptedUpdates,key))){const participantConflict=validateDistinctProcessParticipants(updated);if(participantConflict)return res.status(400).json({error:participantConflict,code:'INVALID_PARTICIPANT_COMPOSITION'});}
     if(['aluno1','aluno2'].some(key=>Object.hasOwn(acceptedUpdates,key))){const studentEmails=[updated.aluno1.email,updated.aluno2?.email].filter(Boolean).map(email=>normalizeEmail(String(email)));if(studentEmails.some(email=>!studentRegistrationEmailAllowed(email)))return res.status(400).json({error:'Informe e-mails válidos para os autores.'});const conflict=processesStore.find(process=>process.id!==existing.id&&studentEmails.some(email=>[process.aluno1.email,process.aluno2?.email].filter(Boolean).map(value=>normalizeEmail(String(value))).includes(email)));if(conflict)return res.status(409).json({error:`Cada aluno pode participar como autor de apenas um TCC. Já existe o processo ${conflict.protocolo}.`});}
     }
@@ -7687,9 +7689,13 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
     const job=signatureJobsStore.find(item=>item.id===req.params.id&&item.provider==='GOV_BR'&&['ATA','TERMO','DECLARACAO'].includes(item.documentType)&&item.status!=='CANCELED');
     const process=job&&(processesStore.find(item=>item.id===job.processId)||publicationProcessById(job.processId));
     const email=getPortalIdentity(req)!.email;
-    if(!job||!process||!(canAccessSignatureDocument(email,process,job.documentType)||allowExaminerDownload&&job.signerPolicySnapshot&&job.signers.some(signer=>normalizeEmail(signer.email)===normalizeEmail(email))))throw Object.assign(new Error('Documento Gov.br não encontrado.'),{status:404});
+    if(!job||!process)throw Object.assign(new Error('Documento Gov.br não encontrado.'),{status:404});
+    const participantAddress=normalizeEmail(academicSignatureAddress(email,process,job.documentType as SignableDocumentType));
+    const signer=job.signers.find(signer=>normalizeEmail(signer.email)===participantAddress);
+    if(!(canAccessSignatureDocument(email,process,job.documentType)||allowExaminerDownload&&job.signerPolicySnapshot&&signer))throw Object.assign(new Error('Documento Gov.br não encontrado.'),{status:404});
     if(signatureRequiresInstitutionalLogin(email))throw Object.assign(new Error(institutionalSignatureLoginMessage),{status:403});
-    const examinerCanDownload=allowExaminerDownload&&job.signers.some(signer=>(Boolean(job.signerPolicySnapshot)||job.documentType==='ATA'&&['EXAMINER','STUDENT','CO_ADVISOR'].includes(signer.role))&&normalizeEmail(signer.email)===normalizeEmail(email));
+    const examinerCanDownload=allowExaminerDownload&&signer&&(Boolean(job.signerPolicySnapshot)
+      ||job.documentType==='ATA'&&['EXAMINER','STUDENT','CO_ADVISOR'].includes(signer.role));
     if(!examinerCanDownload&&!canInitiateSignature(email,process,job.documentType as 'ATA'|'TERMO'|'DECLARACAO'))throw Object.assign(new Error('Seu perfil não pode acessar esta assinatura.'),{status:403});
     if(!signatureJobMatchesCurrentRevision(process,job))throw new Error('Os dados do documento mudaram. Prepare uma nova versão.');
     if(job.status!=='ARCHIVED'&&hasCompetingSignatureArchive(process,job,signatureJobsStore))throw new Error('Esta versão já foi arquivada por outra solicitação.');
@@ -7699,7 +7705,10 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
     if(JSON.stringify(expected.map(item=>[item.name,item.email]))!==JSON.stringify(job.signers.map(item=>[item.name,item.email])))throw new Error('Os signatários mudaram. Prepare uma nova versão.');
     return {job,process};
   };
-  app.get('/api/signatures/jobs/:id/govbr/download',requireAuthenticated,async(req,res)=>{
+  app.get('/api/signatures/jobs/:id/govbr/download',requireAuthenticated,rateLimit({
+    windowMs:60_000,limit:60,keyGenerator:req=>getPortalIdentity(req)!.email,
+    standardHeaders:'draft-8',legacyHeaders:false,
+  }),async(req,res)=>{
     try{
       const returned=req.query.kind==='returned';
       const {job}=govbrJobForRequest(req,!returned);
@@ -7711,7 +7720,10 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
     }catch(error){res.status((error as {status?:number})?.status||409).json({error:error instanceof Error?error.message:'Não foi possível baixar o PDF.'});}
   });
   // Receber não aprova: o PDF permanece privado e fora do estado ARCHIVED.
-  app.post('/api/signatures/jobs/:id/govbr/complete',requireAuthenticated,async(req,res)=>{
+  app.post('/api/signatures/jobs/:id/govbr/complete',requireAuthenticated,rateLimit({
+    windowMs:60_000,limit:30,keyGenerator:req=>getPortalIdentity(req)!.email,
+    standardHeaders:'draft-8',legacyHeaders:false,
+  }),async(req,res)=>{
     const identity=getPortalIdentity(req)!;
     const operator=processOperator(res,identity.email,getUserRolesForEmail(identity.email).globalRoles);
     try{
