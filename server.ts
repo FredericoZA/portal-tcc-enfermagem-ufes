@@ -2964,22 +2964,7 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
     }
   });
 
-  const showSavedReservationDecision=async(req:express.Request,res:express.Response)=>{
-    if(req.method!=='GET'&&req.method!=='POST')return false;
-    const saved=await readSavedReservationDecision(req.path,reservationSecret,()=>loadPortalCalendarSnapshot(2_000));
-    if(res.destroyed||req.aborted)return true;
-    if(!saved)return false;
-    res.removeHeader('Retry-After');
-    res.setHeader('Cache-Control','no-store');
-    res.setHeader('Referrer-Policy','same-origin');
-    res.setHeader('X-Robots-Tag','noindex, nofollow');
-    res.setHeader('X-Reservation-Decision',saved.decision);
-    res.status(req.method==='POST'?409:200).type('html')
-      .send(reservationAlreadyAnsweredPage(saved.decision,saved.receiptPath));
-    return true;
-  };
-
-  const acquireRuntimeRequest=createRuntimeRequestQueue();
+  // Validate the wake ticket before the general middleware hydrates mutable state.
   app.post('/api/cron/asten-ata-recovery', rateLimit({
     windowMs: 60_000, limit: 15, standardHeaders: 'draft-8', legacyHeaders: false,
   }), async (req, res) => {
@@ -3023,6 +3008,23 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
       return res.status(503).json({ok: false});
     }
   });
+
+  const showSavedReservationDecision=async(req:express.Request,res:express.Response)=>{
+    if(req.method!=='GET'&&req.method!=='POST')return false;
+    const saved=await readSavedReservationDecision(req.path,reservationSecret,()=>loadPortalCalendarSnapshot(2_000));
+    if(res.destroyed||req.aborted)return true;
+    if(!saved)return false;
+    res.removeHeader('Retry-After');
+    res.setHeader('Cache-Control','no-store');
+    res.setHeader('Referrer-Policy','same-origin');
+    res.setHeader('X-Robots-Tag','noindex, nofollow');
+    res.setHeader('X-Reservation-Decision',saved.decision);
+    res.status(req.method==='POST'?409:200).type('html')
+      .send(reservationAlreadyAnsweredPage(saved.decision,saved.receiptPath));
+    return true;
+  };
+
+  const acquireRuntimeRequest=createRuntimeRequestQueue();
   let lastRuntimeContentionLogAt=0;
   app.use('/api', async (req, res, next) => {
     const registrationTiming=beginRegistrationRequestTiming(req,res);
