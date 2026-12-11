@@ -24,9 +24,10 @@ export function signatureStatusLabel(status: SignatureJobStatus | SignatureSigne
 }
 
 /** Shared short recommendation wherever the signer chooses a provider. */
-export const ASTEN_SIGNATURE_GUIDANCE = 'Prefira o Asten para assinar: basta seguir o link recebido por e-mail.';
+export const ASTEN_SIGNATURE_GUIDANCE = 'A Asten é o método principal de assinatura. Use o link recebido por e-mail.';
+export const GOV_BR_FALLBACK_LABEL = 'Gov.br (apenas se a Asten falhar)';
 
-export const ASTEN_AUTOMATIC_GUIDANCE = 'As solicitações de assinatura são enviadas automaticamente pelo Asten. Assine pelo link recebido por e-mail. Se necessário, utilize o Gov.br.';
+export const ASTEN_AUTOMATIC_GUIDANCE = 'As solicitações de assinatura são enviadas automaticamente pelo Asten. Assine pelo link recebido por e-mail. Use o Gov.br apenas se a Asten falhar.';
 
 export function automaticAstenDocumentStatus(job: SignatureJob | undefined, queued: boolean, usingGovbr: boolean, attempted = false, pendingError?: string): string {
   if (usingGovbr) return 'ASTEN - Via Gov.br selecionada.';
