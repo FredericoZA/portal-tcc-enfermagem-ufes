@@ -2842,6 +2842,51 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
   app.use('/api/integrations/asten/webhook', express.json({ limit: '64kb' }));
   app.use(express.json({ limit: '4mb' }));
 
+  // Validate the wake ticket before the general middleware hydrates mutable state.
+  app.post('/api/cron/asten-ata-recovery', rateLimit({
+    windowMs: 60_000, limit: 15, standardHeaders: 'draft-8', legacyHeaders: false,
+  }), async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const ticket = /^Bearer ([0-9a-f]{64})$/i.exec(String(req.headers.authorization || ''))?.[1];
+    if (!ticket) {
+      return res.status(401).json({error: 'Não autorizado.'});
+    }
+    if (!getSupabaseRuntimeStatus().durablePersistenceReady) return res.status(503).json({ok: false});
+
+    try {
+      const check = await claimDueAstenAtaRecovery(createHash('sha256').update(ticket).digest('hex'));
+      if (!check) return res.status(204).end();
+
+      const work = (async () => {
+        let release: (() => void) | undefined;
+        let outcome: AstenAtaRecoveryOutcome;
+        try {
+          release = await acquireRuntimeRequest(undefined, 'background');
+          remotePersistenceQueue = settlePreviousRuntimeWrites(remotePersistenceQueue);
+          await remotePersistenceQueue;
+          const remote = await refreshPortalRuntimeState<PersistedPortalState>();
+          if (!remote) throw new Error('Revisão do Portal indisponível.');
+          applyPersistedState(remote);
+          outcome = await checkPendingAstenAta(check);
+        } catch {
+          console.warn('[Ata] Conferência agendada sem confirmação do envio.');
+          outcome = check.attempt === 3 ? 'REVIEW_REQUIRED' : 'PENDING';
+        } finally {
+          release?.();
+        }
+        await finishAstenAtaRecovery(check, outcome);
+      })();
+      if (process.env.VERCEL) {
+        waitUntil(work.catch(() => console.error('[Ata] Resultado da conferência não persistido.')));
+        return res.status(202).end();
+      }
+      await work;
+      return res.status(204).end();
+    } catch {
+      return res.status(503).json({ok: false});
+    }
+  });
+
   installPublicCalendarDataRoute(app,createPublicCalendarDataReader({
     durable:()=>getSupabaseRuntimeStatus().durablePersistenceReady,
     readDurable:loadPortalCalendarSnapshot,
@@ -2961,51 +3006,6 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
       const destination = new URL(returnTo,'https://portal.invalid');
       destination.searchParams.set('loginGoogle','falhou');
       return res.redirect(destination.pathname+destination.search+destination.hash);
-    }
-  });
-
-  // Validate the wake ticket before the general middleware hydrates mutable state.
-  app.post('/api/cron/asten-ata-recovery', rateLimit({
-    windowMs: 60_000, limit: 15, standardHeaders: 'draft-8', legacyHeaders: false,
-  }), async (req, res) => {
-    res.setHeader('Cache-Control', 'no-store');
-    const ticket = /^Bearer ([0-9a-f]{64})$/i.exec(String(req.headers.authorization || ''))?.[1];
-    if (!ticket) {
-      return res.status(401).json({error: 'Não autorizado.'});
-    }
-    if (!getSupabaseRuntimeStatus().durablePersistenceReady) return res.status(503).json({ok: false});
-
-    try {
-      const check = await claimDueAstenAtaRecovery(createHash('sha256').update(ticket).digest('hex'));
-      if (!check) return res.status(204).end();
-
-      const work = (async () => {
-        let release: (() => void) | undefined;
-        let outcome: AstenAtaRecoveryOutcome;
-        try {
-          release = await acquireRuntimeRequest(undefined, 'background');
-          remotePersistenceQueue = settlePreviousRuntimeWrites(remotePersistenceQueue);
-          await remotePersistenceQueue;
-          const remote = await refreshPortalRuntimeState<PersistedPortalState>();
-          if (!remote) throw new Error('Revisão do Portal indisponível.');
-          applyPersistedState(remote);
-          outcome = await checkPendingAstenAta(check);
-        } catch {
-          console.warn('[Ata] Conferência agendada sem confirmação do envio.');
-          outcome = check.attempt === 3 ? 'REVIEW_REQUIRED' : 'PENDING';
-        } finally {
-          release?.();
-        }
-        await finishAstenAtaRecovery(check, outcome);
-      })();
-      if (process.env.VERCEL) {
-        waitUntil(work.catch(() => console.error('[Ata] Resultado da conferência não persistido.')));
-        return res.status(202).end();
-      }
-      await work;
-      return res.status(204).end();
-    } catch {
-      return res.status(503).json({ok: false});
     }
   });
 
