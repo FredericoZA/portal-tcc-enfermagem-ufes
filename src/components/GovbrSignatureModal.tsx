@@ -8,6 +8,7 @@ import {isLocalDemoFrontend} from '../utils/runtimeEnvironment';
 import {DocumentFilePreview} from './DocumentFilePreview';
 import {PortalModalShell} from './PortalModalShell';
 import {signatureDocumentRevision} from '../utils/documentSignatureState';
+import {GOV_BR_FALLBACK_LABEL} from '../utils/signatureGuidance';
 
 type GovbrProcess = Pick<ProcessData, 'id' | 'protocolo' | 'titulo' | 'dataRevision'> & {
   avaliacao?: Pick<ProcessData['avaliacao'], 'documentRevision'>;
@@ -123,7 +124,7 @@ export const GovbrSignatureModal:React.FC<Props>=({process,initialJob,onChange,o
       {archived?<div role="status" className="rounded-lg border border-emerald-300 bg-emerald-50 p-3"><strong>Documento conferido e arquivado</strong><p className="mt-1">Conferência manual no VALIDAR/ITI registrada por {review?.approvedBy} em {review?.approvedAt?formatDateTimeWithWeekday(review.approvedAt):''}.</p></div>:<>
         <section className="space-y-2 rounded-lg border border-slate-300 bg-white p-3">
           <h3 className="font-bold">1. Baixar o documento</h3>
-          {loadingJob?<p role="status">Carregando o documento…</p>:job?<><p>Versão {job.documentVersion} · Responsável: {job.signers.map(signer=>signer.name).join(', ')}</p><div className="flex flex-wrap gap-2"><button type="button" disabled={busy} className="portal-action" onClick={()=>void run(()=>download())}><Download className="h-3.5 w-3.5"/>{accountView?'Baixar PDF':'Baixar PDF para assinar'}</button>{!accountView&&<a className="portal-action" href="https://assinador.iti.br/" target="_blank" rel="noopener noreferrer"><ExternalLink className="h-3.5 w-3.5"/>Abrir assinador Gov.br</a>}</div></>:canPrepare?<button type="button" disabled={busy} className="portal-action portal-button-primary" onClick={()=>void run(prepareDocument)}>{busy?'Gerando e baixando PDF…':'Gerar e baixar PDF'}</button>:<p>A ata ainda não foi preparada pelo orientador.</p>}
+          {loadingJob?<p role="status">Carregando o documento…</p>:job?<><p>Versão {job.documentVersion} · Responsável: {job.signers.map(signer=>signer.name).join(', ')}</p><div className="flex flex-wrap gap-2"><button type="button" disabled={busy} className="portal-action" onClick={()=>void run(()=>download())}><Download className="h-3.5 w-3.5"/>{accountView?'Baixar PDF':'Baixar PDF para assinar'}</button>{!accountView&&<a className="portal-action portal-govbr-fallback-action" href="https://assinador.iti.br/" target="_blank" rel="noopener noreferrer"><ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /><span>Abrir assinador {GOV_BR_FALLBACK_LABEL}</span></a>}</div></>:canPrepare?<button type="button" disabled={busy} className="portal-action portal-button-primary" onClick={()=>void run(prepareDocument)}>{busy?'Gerando e baixando PDF…':'Gerar e baixar PDF'}</button>:<p>A ata ainda não foi preparada pelo orientador.</p>}
         </section>
         {canReturn&&<section className="space-y-2 rounded-lg border border-slate-300 bg-white p-3">
           <h3 className="font-bold">2. Devolver o documento assinado</h3>

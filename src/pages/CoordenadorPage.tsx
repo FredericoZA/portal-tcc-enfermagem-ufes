@@ -1,5 +1,5 @@
 import {displayParticipantInstitution} from '../utils/institutionName';
-import {ASTEN_AUTOMATIC_GUIDANCE, ASTEN_SIGNATURE_GUIDANCE} from '../utils/signatureGuidance';
+import {ASTEN_AUTOMATIC_GUIDANCE, ASTEN_SIGNATURE_GUIDANCE, GOV_BR_FALLBACK_LABEL} from '../utils/signatureGuidance';
 import {documentSignatureCompleted} from '../utils/documentSignatureState';
 import React, { useState, useEffect, useRef } from 'react';
 import { PORTAL_LIVE_UPDATE_EVENT } from '../components/PortalLiveSync';
@@ -375,7 +375,11 @@ export const CoordenadorPage: React.FC<CoordenadorPageProps> = ({ onSelectProces
     const working=signingIds.length>0||dataLoadFailed;
     return <div className="flex flex-wrap items-center justify-center gap-1">
       {!automaticAsten && <button type="button" onClick={()=>handleSignOne(proc.id)} disabled={working} className="portal-sign-provider-btn portal-signature-provider-action" title="Revisar declaração para assinatura pela Asten"><Shield className="h-3.5 w-3.5"/>Asten</button>}
-      {canOpenGovbr(proc) && <button type="button" onClick={()=>setGovbrProcess(proc)} disabled={working} className="portal-sign-provider-btn portal-signature-provider-action" title="Assinar no Gov.br e conferir no VALIDAR/ITI"><FileSignature className="h-3.5 w-3.5"/>Gov.br</button>}
+      {canOpenGovbr(proc) && <button type="button" onClick={()=>setGovbrProcess(proc)} disabled={working}
+        className="portal-sign-provider-btn portal-signature-provider-action portal-govbr-fallback-action">
+        <FileSignature className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        <span>{GOV_BR_FALLBACK_LABEL}</span>
+      </button>}
     </div>;
   };
   const renderSignatureActionCell=(proc:PresidencyProcess)=><td className={`${styles.cellPadClass} ${styles.borderClass} min-w-[210px] text-center align-middle`}>{renderSignatureButtons(proc)}</td>;
@@ -775,7 +779,12 @@ export const CoordenadorPage: React.FC<CoordenadorPageProps> = ({ onSelectProces
                   {(
                     <>
                       {!automaticAsten && <button type="button" disabled={dataLoadFailed || selectedIds.length===0 || signingIds.length > 0} onClick={handleSignSelected} className="portal-sign-bulk-btn portal-signature-provider-action" title="Assinar selecionados pela Asten"><Shield className="h-3.5 w-3.5"/><span>Asten</span></button>}
-                      <button type="button" disabled={dataLoadFailed || selectedGovbrProcesses.length===0 || signingIds.length > 0} onClick={openSelectedGovbr} className="portal-sign-bulk-btn portal-signature-provider-action" title="Assinar selecionados pelo Gov.br" aria-label="Assinar selecionados pelo Gov.br"><FileSignature className="h-3.5 w-3.5"/><span>Gov.br</span></button>
+                      <button type="button" disabled={dataLoadFailed || selectedGovbrProcesses.length===0 || signingIds.length > 0}
+                        onClick={openSelectedGovbr} className="portal-sign-bulk-btn portal-signature-provider-action portal-govbr-fallback-action"
+                        title="Assinar selecionados pelo Gov.br" aria-label={`Assinar selecionados pelo ${GOV_BR_FALLBACK_LABEL}`}>
+                        <FileSignature className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <span>{GOV_BR_FALLBACK_LABEL}</span>
+                      </button>
                     </>
                   )}
                 </div>

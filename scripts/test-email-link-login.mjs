@@ -304,10 +304,14 @@ try{
  }
  await openPresidencyProcessWith(secondGroup[1]);
  await tcc.getByText('Entre com o e-mail institucional para acessar as ações de assinatura.',{exact:true}).waitFor();
- assert.equal(await tcc.getByRole('button',{name:'Gov.br',exact:true}).count(),0);
+ assert.equal(await tcc.getByRole('button',{name:'Gov.br (apenas se a Asten falhar)',exact:true}).count(),0);
  await tcc.screenshot({path:path.join(output,'presidencia-email-alternativo.png')});
  await openPresidencyProcessWith(secondGroup[0]);
- await tcc.getByRole('button',{name:'Gov.br',exact:true}).first().waitFor();
+ const govbrFallback=tcc.getByRole('button',{name:'Gov.br (apenas se a Asten falhar)',exact:true}).first();
+ await govbrFallback.waitFor();
+ await page.setViewportSize({width:390,height:844});
+ await govbrFallback.scrollIntoViewIfNeeded();
+ assert.equal(await govbrFallback.evaluate(button=>button.scrollWidth<=button.clientWidth+1),true,'O aviso Gov.br deve caber no botão em telas estreitas.');
  assert.equal(await tcc.getByText('Entre com o e-mail institucional para acessar as ações de assinatura.',{exact:true}).count(),0);
  console.log('Acesso, vinculação por código, cadastro de aluno e assinatura institucional verificadas com dados locais.');
 

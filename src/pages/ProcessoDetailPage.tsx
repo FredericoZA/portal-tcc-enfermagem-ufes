@@ -26,7 +26,7 @@ import {STUDENT_TREATMENTS,FACULTY_TREATMENTS,COMMITTEE_TREATMENTS,ACADEMIC_DEGR
 import {downloadPortalDocument} from '../utils/documentDownload';
 import {auditChanges} from '../utils/processAudit';
 import {administrativeDocumentAvailability,administrativeDocumentLabels,finalDeliveryMessage} from '../utils/finalDeliveryPresentation';
-import { automaticAstenDocumentStatus } from '../utils/signatureGuidance';
+import { ASTEN_SIGNATURE_GUIDANCE, automaticAstenDocumentStatus, GOV_BR_FALLBACK_LABEL } from '../utils/signatureGuidance';
 import {InlineProcessField} from '../components/InlineProcessField';
 import {localDateTimeToIso,isRegistrationIdentifierField} from '../utils/operationalConfig';
 import {readProcessLink,setProcessLink,processLink,processWorkflowSection,type ProcessSection} from '../utils/processLink';
@@ -1064,7 +1064,11 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
       {(automaticStatus || canUseGovbr || canSendAsten) && <div className="portal-document-signature-actions flex flex-col gap-2">
         {automaticStatus && !pendingSignature && <p role="status" className="text-center text-xs font-semibold">{automaticStatus}</p>}
         {canSendAsten && <button type="button" onClick={()=>handleSignDocument(doc)} disabled={signatureWorking!==''} className="portal-action portal-signature-provider-action"><ShieldCheck className="h-4 w-4"/>Asten</button>}
-        {canUseGovbr && <button type="button" onClick={()=>{setGovbrDownloadOnly(!canRequestSignature);setGovbrDocument(doc);}} disabled={signatureWorking!==''} className="portal-action portal-signature-provider-action"><FileCheck className="h-4 w-4"/>Gov.br</button>}
+        {canUseGovbr && <button type="button" onClick={()=>{setGovbrDownloadOnly(!canRequestSignature);setGovbrDocument(doc);}}
+          disabled={signatureWorking!==''} className="portal-action portal-signature-provider-action portal-govbr-fallback-action">
+          <FileCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>{GOV_BR_FALLBACK_LABEL}</span>
+        </button>}
       </div>}
     </ProcessDocumentCard>;
   };
@@ -1278,7 +1282,7 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
             {readOnly && documents.some(doc => (doc.type === 'ATA' || doc.type === 'TERMO') && doc.signatureProgress?.generated && doc.status !== 'ASSINADO') &&
               <p className="portal-instruction p-3 text-xs">Para consultar quem já assinou, entre com uma conta vinculada e abra o trabalho em Meus TCCs.</p>}
             {signatureRequiresInstitutionalLogin && <p className="portal-instruction p-3 text-sm">Entre com o e-mail institucional para acessar as ações de assinatura.</p>}
-            {!signatureRequiresInstitutionalLogin&&!readOnly&&documents.some(doc=>doc.requiresSignature&&doc.status!=='ASSINADO'&&doc.status!=='NAO_DISPONIVEL')&&<aside className="portal-instruction p-3 text-xs"><p className="font-semibold">Orientações</p><ul className="mt-1 list-disc space-y-1 pl-5"><li>O termo de autorização e publicação deve ser assinado pelos autores e pelo orientador.</li><li>A ASTEN envia automaticamente um e-mail aos signatários. Para assinar, abra a mensagem e acesse o link recebido.</li><li>A geração do documento e o envio do e-mail com o link de assinatura pela ASTEN podem levar alguns minutos.</li><li>Se preferir assinar pelo Gov.br, selecione Gov.br no cartão do documento. Baixe o PDF e, se for responsável pela devolução, envie o mesmo arquivo com todas as assinaturas exigidas.</li></ul></aside>}
+            {!signatureRequiresInstitutionalLogin&&!readOnly&&documents.some(doc=>doc.requiresSignature&&doc.status!=='ASSINADO'&&doc.status!=='NAO_DISPONIVEL')&&<aside className="portal-instruction p-3 text-xs"><p className="font-semibold">Orientações</p><ul className="mt-1 list-disc space-y-1 pl-5"><li>O termo de autorização e publicação deve ser assinado pelos autores e pelo orientador.</li><li>{ASTEN_SIGNATURE_GUIDANCE}</li><li>A geração do documento e o envio do e-mail com o link de assinatura pela ASTEN podem levar alguns minutos.</li><li>Se a Asten falhar, selecione Gov.br no cartão do documento. Baixe o PDF e, se for responsável pela devolução, envie o mesmo arquivo com todas as assinaturas exigidas.</li></ul></aside>}
             {documentSignatureNotice}
 
             {verifications.length > 0 && (

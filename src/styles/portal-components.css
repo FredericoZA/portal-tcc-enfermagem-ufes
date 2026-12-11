@@ -2484,7 +2484,7 @@ button:has(svg[class*="lucide-trash"]) svg[class*="lucide-trash"] {
 .portal-illustrated-guide .portal-guide-sheet { border-top: 0; }
 @media (min-width: 768px) { .portal-illustrated-guide .portal-guide-tab-list { flex-wrap: nowrap; } .portal-illustrated-guide .portal-guide-tab { flex: 1 1 0; } }
 
-/* Both signature providers are independent, equally visible actions. */
+/* Appearance shared by signing actions. */
 .portal-signature-provider-action,
 .portal-action.portal-signature-provider-action {
   background: var(--portal-brand-sage);
@@ -2499,6 +2499,12 @@ button:has(svg[class*="lucide-trash"]) svg[class*="lucide-trash"] {
   border-color: var(--portal-border);
   cursor: not-allowed;
   opacity: .65;
+}
+
+.portal-govbr-fallback-action {
+  max-width: 100%;
+  white-space: normal;
+  text-align: center;
 }
 
 /* Private process roster: shared column labels and one compact row per person. */
