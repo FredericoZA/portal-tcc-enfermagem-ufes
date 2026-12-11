@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { apiClient, ApiRequestError } from '../services/apiClient';
 import { portalConfirm } from '../services/portalDialogs';
 import { defenseLocationNameKey, type DefenseLocationCatalog, type DefenseVenue, type DefenseVenueChange } from '../utils/reservationLocation';
+import { DefenseLocationMergeDialog } from './DefenseLocationMergeDialog';
 import { PortalModalShell } from './PortalModalShell';
 import { SearchPopover } from './SearchPopover';
 import { SettingsWorkspaceHeaderPortal } from './SettingsWorkspaceModal';
@@ -22,6 +23,7 @@ export function DefenseLocationsPanel() {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [feedback, setFeedback] = useState('');
   const [editor, setEditor] = useState<LocationEditor>();
+  const [suggestionsOpen, setSuggestionsOpen] = useState(false);
   const [name, setName] = useState('');
   const [targetId, setTargetId] = useState('');
   const [busy, setBusy] = useState(false);
@@ -72,6 +74,12 @@ export function DefenseLocationsPanel() {
           ? `1 local vinculado a ${target.label}.`
           : `${sources.length} locais vinculados a ${target.label}.`);
       }
+      if (change.action === 'merge-batch') {
+        const mergedIds = new Set(change.groups.flatMap(group => group.sourceIds));
+        setSelectedIds(ids => ids.filter(id => !mergedIds.has(id)));
+        setFeedback(change.groups.length === 1 ? '1 grupo de locais mesclado.' : `${change.groups.length} grupos de locais mesclados.`);
+        setSuggestionsOpen(false);
+      }
       if (change.action === 'delete') {
         const removed = entries.find(venue => venue.id === change.id);
         setSelectedIds(ids => ids.filter(id => id !== change.id));
@@ -83,6 +91,7 @@ export function DefenseLocationsPanel() {
       setError(reason instanceof Error ? reason.message : 'Falha ao salvar o local.');
       if (reason instanceof ApiRequestError && reason.status === 409) {
         setEditor(undefined);
+        setSuggestionsOpen(false);
         setSelectedIds([]);
         setAttempt(previous => previous + 1);
       }
@@ -112,6 +121,8 @@ export function DefenseLocationsPanel() {
     <SettingsWorkspaceHeaderPortal>
       <button type="button" className="portal-toolbar-icon-button" title="Adicionar local" aria-label="Adicionar local"
         disabled={!catalog || busy} onClick={() => openEditor({action:'add'})}><Plus className="h-4 w-4" aria-hidden /></button>
+      <button type="button" className="portal-toolbar-icon-button" title="Sugestões de mescla de locais" aria-label="Sugestões de mescla de locais"
+        disabled={!catalog || busy} onClick={() => {setError('');setSuggestionsOpen(true);}}><Link2 className="h-4 w-4" aria-hidden /></button>
       <SearchPopover value={search} onChange={setSearch} placeholder="Buscar por nome ou nome vinculado" />
     </SettingsWorkspaceHeaderPortal>
     {selectedVenues.length > 0 && <div className="flex flex-wrap items-center gap-2 px-3 py-2">
@@ -121,7 +132,7 @@ export function DefenseLocationsPanel() {
       <button type="button" className="portal-action" disabled={busy} onClick={() => setSelectedIds([])}>Limpar seleção</button>
     </div>}
     {feedback && <p role="status" className="px-3 py-2 text-sm text-emerald-800">{feedback}</p>}
-    {!editor && error && <div className="px-3 py-2">
+    {!editor && !suggestionsOpen && error && <div className="px-3 py-2">
       <p role="alert" className="text-sm text-rose-800">{error}</p>
       {!catalog && <button type="button" className="portal-action mt-2" onClick={() => {setError('');setAttempt(value => value + 1);}}>Tentar novamente</button>}
     </div>}
@@ -169,6 +180,10 @@ export function DefenseLocationsPanel() {
         </tbody>
       </table>
     </TableScrollWrapper>
+
+    {suggestionsOpen && catalog && <DefenseLocationMergeDialog venues={catalog.entries} busy={busy} error={error}
+      onClose={() => {setError('');setSuggestionsOpen(false);}}
+      onMerge={groups => void save({action:'merge-batch',groups})} />}
 
     {editor && <PortalModalShell open title={editor.action === 'merge' ? 'Mesclar locais' : editor.action === 'edit' ? 'Editar local' : 'Adicionar local'}
       icon={editor.action === 'merge' ? Link2 : MapPin} maxWidthClass="max-w-lg" zIndexClass="z-[1000012]"

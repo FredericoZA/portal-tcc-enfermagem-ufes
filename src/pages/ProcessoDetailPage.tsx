@@ -216,7 +216,7 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
   const workflowProcessId = process?.id;
   const workflowSection = process ? (process.legacyRecord ? 'cadastral' : processWorkflowSection(process)) : null;
   const isAtaSignatureStage = process?.etapaAtual==='ASSINATURA' && workflowSection==='avaliacao';
-  const showAtaSignature = isAtaSignatureStage && activeTab==='avaliacao' && localFormat.showSectionAvaliacao!==false && !readOnly;
+  const watchAtaPreview = isAtaSignatureStage && activeTab==='avaliacao' && localFormat.showSectionAvaliacao!==false && !readOnly;
   const workflowDestination = isAtaSignatureStage && localFormat.showSectionAvaliacao===false ? 'docs' : workflowSection;
   const workflowTab = useRef<{id:string;stage:ProcessSection}|null>(null);
   useEffect(()=>{
@@ -477,7 +477,7 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
     watchWithoutJobs: Boolean(process && (hasPendingAutomaticSignature(process,signatureJobs) || (process.avaliacao.status==='CONCLUIDO' && !ataIsArchived
       && process.signatureProviderPreferences?.ATA!=='GOV_BR'
       && !signatureJobs.some(job=>job.documentType==='ATA' && job.sourceDataRevision===signatureDocumentRevision(process,'ATA'))))),
-    enabled: (activeTab==='docs' || showAtaSignature) && !deletionDialogActive && !readOnly && !isLoading && !errorMsg && !editingSection && !summaryEditing && !signatureWorking,
+    enabled: (activeTab==='docs' || watchAtaPreview) && !deletionDialogActive && !readOnly && !isLoading && !errorMsg && !editingSection && !summaryEditing && !signatureWorking,
     onChange: async()=>{
       if(liveRefreshInFlight.current)return;
       liveRefreshInFlight.current=true;
@@ -1040,6 +1040,10 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
     if (doc.status === 'COM_ERRO') statusDescription = 'A comissão deve conferir a pendência de assinatura.';
 
     const progress=doc.signatureProgress||documentSignatureProgress(process,doc,signatureJobs);
+    const tracksMultipleSigners = doc.type === 'ATA' || doc.type === 'TERMO';
+    const showSignerChecklist = !readOnly && signatureAccessConfirmed && !termDeclined && signingJob &&
+      ((signingJob.provider === 'ASTEN' && Boolean(signingJob.providerEnvelopeId)) ||
+        (tracksMultipleSigners && progress?.generated));
     const pendingSignature=Boolean(progress?.generated&&!isDownloadable&&!termDeclined);
     if(pendingSignature&&progress){
       status=type==='ATA'?'Ata gerada — pendente de assinatura':`${docInfo.generated} — pendente de assinatura`;
@@ -1051,7 +1055,7 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
     return <ProcessDocumentCard key={doc.id}
       title={docInfo.title}
       signerNote={signatureSignerNote(signingJob,docInfo.signer)}
-      signers={!readOnly&&signingJob?.provider==='ASTEN'&&signingJob.providerEnvelopeId?signingJob.signers:undefined}
+      signers={showSignerChecklist ? signingJob.signers : undefined}
       status={status}
       statusDescription={statusDescription}
       tone={termDeclined?'denied':pendingSignature?'progress':isDownloadable?'available':'pending'}
@@ -1261,12 +1265,6 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
             setProcessLink(recorded.id,section);
             if(!updatedDocuments)void loadData({quiet:true,preserveAcervoDraft:true}).catch(()=>undefined);
           }} />
-        {showAtaSignature && (localFormat.viewMode!=='continuous' || localFormat.showSectionDocs===false) && (
-          <section aria-label="Assinaturas da ata" className="portal-process-ata-signature space-y-3">
-            {documentSignatureNotice}
-            {renderAdministrativeDocument('ATA')}
-          </section>
-        )}
         </>
       )}
 
@@ -1277,6 +1275,8 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
       {!process.legacyRecord && localFormat.showSectionDocs !== false && isTabVisible('docs') && (repositoryReopenNotice?<aside role="status" className="portal-instruction p-3 text-sm"><p>{repositoryReopenNotice}</p><button type="button" disabled={isSubmittingAcervo} className="portal-action mt-2" onClick={()=>void retryRepositoryDocuments()}>Atualizar documentos</button></aside>:<ProcessDocumentsPanel count={Object.keys(administrativeDocumentLabels).length+1} toolbar={
           !readOnly&&isMasterAdmin?<button type="button" onClick={()=>{setDownloadSelection(documents.filter(doc=>doc.status==='DISPONIVEL'||doc.status==='ASSINADO').map(doc=>doc.type));setDownloadPicker(true);}} disabled={isDownloadingDossier} className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-slate-300 bg-white text-slate-700 disabled:opacity-60" aria-label="Escolher documentos para baixar" title="Baixar documentos"><Download className="h-4 w-4"/></button>:undefined
         } notices={<>
+            {readOnly && documents.some(doc => (doc.type === 'ATA' || doc.type === 'TERMO') && doc.signatureProgress?.generated && doc.status !== 'ASSINADO') &&
+              <p className="portal-instruction p-3 text-xs">Para consultar quem já assinou, entre com uma conta vinculada e abra o trabalho em Meus TCCs.</p>}
             {signatureRequiresInstitutionalLogin && <p className="portal-instruction p-3 text-sm">Entre com o e-mail institucional para acessar as ações de assinatura.</p>}
             {!signatureRequiresInstitutionalLogin&&!readOnly&&documents.some(doc=>doc.requiresSignature&&doc.status!=='ASSINADO'&&doc.status!=='NAO_DISPONIVEL')&&<aside className="portal-instruction p-3 text-xs"><p className="font-semibold">Orientações</p><ul className="mt-1 list-disc space-y-1 pl-5"><li>O termo de autorização e publicação deve ser assinado pelos autores e pelo orientador.</li><li>A ASTEN envia automaticamente um e-mail aos signatários. Para assinar, abra a mensagem e acesse o link recebido.</li><li>A geração do documento e o envio do e-mail com o link de assinatura pela ASTEN podem levar alguns minutos.</li><li>Se preferir assinar pelo Gov.br, selecione Gov.br no cartão do documento. Baixe o PDF e, se for responsável pela devolução, envie o mesmo arquivo com todas as assinaturas exigidas.</li></ul></aside>}
             {documentSignatureNotice}
