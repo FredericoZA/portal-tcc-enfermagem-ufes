@@ -4,6 +4,7 @@ import { DEMO_PROCESSES, INITIAL_SETTINGS } from '../../src/services/demoSeed';
 import { calendarDefenseLocationOptions, calendarLocationKey, matchesCalendarLocation } from '../../src/utils/calendarDefenseLocations';
 import { buildDriveProcessDataMarkdown } from '../../src/utils/driveProcessLayout';
 import { registrationQuestions } from '../../src/utils/operationalConfig';
+import { suggestDefenseVenueMerges } from '../../src/utils/defenseVenueSuggestions';
 import { DEFAULT_DEFENSE_LOCATIONS, isManagedDefenseLocation, processWithDefenseLocationNames } from '../../src/utils/reservationLocation';
 import { prepareRegistrationSnapshot, registrationSnapshotWithVenueNames } from '../documents/registrationSnapshot';
 import { inspectDefenseConflicts } from '../defenseConflicts';
@@ -83,4 +84,57 @@ test('deletion removes an unused venue and preserves any venue referenced under 
   assert.equal(next.revision, initial.revision + 1);
   assert.equal(readDefenseVenueCatalog(next, []).entries.some(entry => entry.id === venue.id), false);
   assert.equal(next.entries.length, initial.entries.length - 1);
+});
+
+
+test('suggestions recognize institutional spelling variants and keep distinct facilities separate', () => {
+  const initial = readDefenseVenueCatalog(undefined, []);
+  const nursing = initial.entries[0];
+  const ppgasc = initial.entries[4];
+  const observed = readDefenseVenueCatalog(initial, [], [
+    'Auditório do Prédio do Departamento de Enfermagem - DEnf/CCS/UFES',
+    'Auditório do Departamento de Enfermagem do Centro de Ciências da Saúde da Universidade Federal do Espírito Santo',
+    'Auditório do Pepe Gasque - Centro de Ciências da Saúde',
+    'Sala 1 do Departamento de Enfermagem',
+    'Sala 2 do Bloco 1', 'Sala 1 do Bloco 2',
+    'Auditório do Departamento de Enfermagem, Campus Norte',
+    'Departamento de Enfermagem',
+    'Google Meet https://meet.google.com/aaa-aaaa-aaa',
+    'Google Meet https://meet.google.com/bbb-bbbb-bbb',
+  ]);
+  const suggestions = suggestDefenseVenueMerges(observed.entries);
+  assert.deepEqual(suggestions.map(group => [group.defaultTargetId, group.venues.length]), [[nursing.id,3],[ppgasc.id,2]]);
+  assert.equal(suggestions[0].venues[0].department,true);
+  assert.equal(suggestions[1].venues[0].department,false);
+});
+
+test('suggested groups commit atomically and preserve the name and policy chosen for each group', () => {
+  const initial = readDefenseVenueCatalog(undefined, []);
+  const nursing = initial.entries[0];
+  const ppgasc = initial.entries[4];
+  const nursingName = 'Auditório do Prédio do Departamento de Enfermagem - DEnf/CCS/UFES';
+  const pepeName = 'Auditório do Pepe Gasque - Centro de Ciências da Saúde';
+  const observed = readDefenseVenueCatalog(initial, [], [nursingName, pepeName]);
+  const nursingVariant = observed.entries.find(entry => entry.label === nursingName)!;
+  const pepeVariant = observed.entries.find(entry => entry.label === pepeName)!;
+  const groups = [
+    {sourceIds:[nursingVariant.id],targetId:nursing.id},
+    {sourceIds:[ppgasc.id],targetId:pepeVariant.id},
+  ];
+  const before = structuredClone(initial);
+
+  assert.throws(() => changeDefenseVenueCatalog(initial, observed, {
+    action:'merge-batch', groups:[groups[0], {...groups[1], sourceIds:[nursingVariant.id]}],
+  }), /um grupo por vez/);
+  assert.throws(() => changeDefenseVenueCatalog(initial, observed, {
+    action:'merge-batch', groups:[groups[0], {...groups[1], sourceIds:['removed']}],
+  }), /mudou/);
+  assert.deepEqual(initial,before);
+
+  const merged = changeDefenseVenueCatalog(initial, observed, {action:'merge-batch',groups});
+  assert.equal(merged.revision, initial.revision + 1);
+  assert.equal(merged.entries.find(entry => entry.id === nursing.id)?.aliases.includes(nursingName),true);
+  assert.deepEqual(merged.entries.find(entry => entry.id === pepeVariant.id),
+    {...pepeVariant,aliases:[ppgasc.label,...ppgasc.aliases]});
+  assert.deepEqual(suggestDefenseVenueMerges(readDefenseVenueCatalog(merged, [], [nursingName, pepeName]).entries),[]);
 });

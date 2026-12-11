@@ -3972,7 +3972,9 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
     const previousSettings = currentSettings;
     const now = new Date().toISOString();
     currentSettings = {...currentSettings, defenseLocationCatalog: next, updatedAt: now};
-    const affectedIds = new Set([change.id, change.targetId, ...(change.action === 'merge' && Array.isArray(change.sourceIds) ? change.sourceIds : [])]);
+    const affectedIds = new Set(change.action === 'merge-batch'
+      ? change.groups.flatMap(group => [group.targetId, ...group.sourceIds])
+      : [change.id, change.targetId, ...(change.action === 'merge' && Array.isArray(change.sourceIds) ? change.sourceIds : [])]);
     const audit: AuditLog = {
       id: `defense-location-${randomUUID()}`, actorEmail: getPortalIdentity(req)!.email, actorRoles: ['MASTER_ADMIN'],
       action: 'ALTERACAO_LOCAIS_DEFESA', entityType: 'defense_location_catalog', entityId: String(next.revision), timestamp: now,

@@ -643,6 +643,14 @@ export const MeusProcessosPage: React.FC<MeusProcessosPageProps> = ({
               </div>
 
               <div className="portal-sheet-toolbar shrink-0">
+                {isAuthenticated && (
+                  <div className="portal-sheet-toolbar-actions">
+                    <button type="button" onClick={isMasterAdmin ? onManageEmailLinks : () => setShowEmailLink(true)} className="portal-primary-register-btn">
+                      <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Vincular e-mails</span>
+                    </button>
+                  </div>
+                )}
                 {canCreateStudentTcc && (
                   <div className="portal-sheet-toolbar-actions">
                     <button
@@ -654,14 +662,6 @@ export const MeusProcessosPage: React.FC<MeusProcessosPageProps> = ({
                     >
                       <GraduationCap className="h-3.5 w-3.5" />
                       <span>Cadastrar TCC</span>
-                    </button>
-                  </div>
-                )}
-                {isAuthenticated && (
-                  <div className="portal-sheet-toolbar-actions">
-                    <button type="button" onClick={isMasterAdmin ? onManageEmailLinks : () => setShowEmailLink(true)} className="portal-primary-register-btn">
-                      <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Vincular e-mails</span>
                     </button>
                   </div>
                 )}

@@ -1460,10 +1460,6 @@ button[aria-label^="Configurar exibição"],
   border: 0;
 }
 
-.portal-tcc-workspace-content {
-  background: var(--portal-surface-panel);
-}
-
 .portal-tcc-workspace-content > * {
   margin-top: 0;
 }
@@ -2291,7 +2287,7 @@ button:has(svg[class*="lucide-trash"]) svg[class*="lucide-trash"] {
   padding: 7px 9px;
   border: 1px solid var(--portal-border);
   border-radius: 9px 9px 0 0;
-  background: var(--portal-surface-card);
+  background: var(--portal-surface-panel);
   color: var(--portal-text-dark);
   font-size: var(--portal-type-navigation);
   font-weight: 650;
@@ -2302,15 +2298,18 @@ button:has(svg[class*="lucide-trash"]) svg[class*="lucide-trash"] {
 .portal-tcc-workspace-tabs .portal-tcc-tab-list > button[aria-pressed="true"] {
   min-height: 60px;
   margin-top: 0;
-  border-bottom-color: var(--portal-surface-panel);
-  background: var(--portal-surface-panel);
+  border-bottom-color: transparent;
   font-weight: 800;
+}
+.portal-tcc-workspace-content,
+.portal-tcc-workspace-tabs .portal-tcc-tab-list > button[aria-pressed="true"] {
+  background: var(--portal-surface-card);
 }
 .portal-tcc-workspace-tabs .portal-tcc-tab-list > button:not([aria-pressed="true"]):hover {
   border-color: var(--portal-surface-header);
 }
 .portal-tcc-workspace-tabs .portal-tcc-tab-list > button:focus-visible {
-  outline: 2px solid var(--portal-focus);
+  outline: 2px solid var(--portal-text-muted);
   outline-offset: -4px;
 }
 .portal-tcc-workspace-content {
@@ -2318,7 +2317,6 @@ button:has(svg[class*="lucide-trash"]) svg[class*="lucide-trash"] {
   border-top: 0;
   border-radius: 0 0 10px 10px;
 }
-.portal-process-ata-signature { max-width: 27rem; }
 .portal-action.portal-evaluation-reopen {
   background: var(--portal-danger);
   border-color: var(--portal-danger);

@@ -56,19 +56,32 @@ export function changeDefenseVenueCatalog(
     if (!current) throw new Error('Local não encontrado.');
     return keep([{...current, label, aliases: [...new Set([...current.aliases, current.label])].filter(alias => alias !== label)}]);
   }
-  if (action === 'merge') {
-    if (sourceIds !== undefined && id !== undefined) throw new Error('Informe apenas uma seleção de locais.');
-    const ids: unknown = sourceIds ?? [id];
-    if (!Array.isArray(ids) || !ids.length || ids.some(value => typeof value !== 'string' || !value)
-      || new Set(ids).size !== ids.length) throw new Error('Selecione ao menos um local válido para vincular.');
-    const target = withObserved.entries.find(entry => entry.id === targetId);
-    if (!target || ids.includes(target.id)) throw new Error('Escolha um destino diferente dos locais selecionados.');
-    const selected = new Set(ids);
-    const sources = withObserved.entries.filter(entry => selected.has(entry.id));
-    if (sources.length !== selected.size) throw new Error('Um dos locais selecionados mudou. Atualize a lista antes de vincular.');
-    const aliases = [...new Set([...target.aliases, ...sources.flatMap(source => [source.label, ...source.aliases])])]
-      .filter(alias => alias !== target.label);
-    return keep([{...target, aliases}], ids);
+  if (action === 'merge' || action === 'merge-batch') {
+    if (action === 'merge' && sourceIds !== undefined && id !== undefined) {
+      throw new Error('Informe apenas uma seleção de locais.');
+    }
+    const groups: unknown = action === 'merge' ? [{sourceIds: sourceIds ?? [id], targetId}] : (input as Record<string, unknown>).groups;
+    if (!Array.isArray(groups) || !groups.length || groups.length > Math.floor(withObserved.entries.length / 2)) {
+      throw new Error('Selecione os grupos de locais para mesclar.');
+    }
+    const entriesById = new Map(withObserved.entries.map(entry => [entry.id, entry]));
+    const affectedIds = new Set<string>();
+    const targets = groups.map(group => {
+      const ids: unknown = group?.sourceIds;
+      if (!Array.isArray(ids) || !ids.length || ids.some(value => typeof value !== 'string' || !value)
+        || new Set(ids).size !== ids.length) throw new Error('Selecione ao menos um local válido para vincular.');
+      const target = entriesById.get(group?.targetId);
+      if (!target || ids.includes(target.id)) throw new Error('Escolha um destino diferente dos locais selecionados.');
+      const groupIds = [target.id, ...ids];
+      if (groupIds.some(value => affectedIds.has(value))) throw new Error('Cada local só pode participar de um grupo por vez.');
+      groupIds.forEach(value => affectedIds.add(value));
+      const sources = ids.map(value => entriesById.get(value));
+      if (sources.some(entry => !entry)) throw new Error('Um dos locais selecionados mudou. Atualize a lista antes de vincular.');
+      const aliases = [...new Set([...target.aliases, ...sources.flatMap(source => source ? [source.label, ...source.aliases] : [])])]
+        .filter(alias => alias !== target.label);
+      return {...target, aliases};
+    });
+    return keep(targets, [...affectedIds]);
   }
   if (!current) throw new Error('Local não encontrado.');
   if (action === 'toggle' && typeof active === 'boolean') return keep([{...current, active}]);
