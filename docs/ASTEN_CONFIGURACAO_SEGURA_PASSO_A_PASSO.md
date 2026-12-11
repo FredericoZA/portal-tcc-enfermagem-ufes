@@ -84,3 +84,21 @@ Na instalação com envio automático ativo, a rotina do servidor prepara e enca
 **Somente após aceite formal do Master e responsável institucional**, e depois de aprovar explicitamente as três flags `ASTEN_INTEGRATION_ENABLED`, `ASTEN_PILOT_APPROVED` e `ASTEN_PRODUCTION_RELEASE_APPROVED` em escopo de produção. com metodologia de identificação, custos, plano, prazo máximo de sincronização, política de privacidade e contingência definidos. Realizar backup verificável, registrar mudança em GitHub, habilitar em janela controlada, monitorar logs e preparar rollback que **bloqueia novos envios**, sem apagar envelopes já existentes.
 
 **Nunca:** colocar `ASTEN_WEBHOOK_SECRET`, API token, `CRON_SECRET` ou chave de criptografia em repositório, print ou conversa. Não ativar assinatura real só para verificar se o botão funciona.
+
+## Recuperação automática da ata
+
+O registro da ata cria uma entrada por revisão. O envio imediato continua pelo
+fluxo normal. Uma confirmação da Asten encerra a pendência. Sem confirmação, o
+Portal confere a revisão após 15 minutos e, se necessário, mais duas vezes
+com o mesmo intervalo. O quarto envio automático fica desativado.
+
+Se o Portal constatar que a criação ainda não começou, ele retoma com a mesma
+revisão. Se já houver um identificador confirmado, ele usa o envelope existente.
+Quando a criação retorna um erro de resultado incerto sem identificador, a
+pendência exige conferência da conta institucional da Asten.
+
+A migração da fila usa `pg_cron` e `pg_net`. Configure no Supabase Vault a
+entrada `portal_asten_ata_recovery_url` com a URL HTTPS oficial do Portal mais
+`/api/cron/asten-ata-recovery`. Cada chamada leva um ticket de uso único, com
+validade de cinco minutos. O agendamento é removido quando a fila esvazia.
+Apagar a entrada do Vault pausa as chamadas à Vercel.

@@ -187,6 +187,44 @@ export async function appendSupabaseAuditEvent(input:{externalId:string;occurred
   if(!response.ok)throw new Error(`Falha ao registrar auditoria append-only (${response.status}).`);
 }
 
+export type AstenAtaRecoveryCheck = {process_id: string; document_revision: number; attempt: number};
+export type AstenAtaRecoveryOutcome = 'SENT' | 'SUPERSEDED' | 'REVIEW_REQUIRED' | 'PENDING';
+
+export async function claimDueAstenAtaRecovery(wakeTokenSha256: string): Promise<AstenAtaRecoveryCheck | undefined> {
+  const response = await fetch(`${supabaseUrl()}/rest/v1/rpc/portal_claim_due_asten_ata_recovery`, {
+    method: 'POST', headers: adminHeaders(), body: JSON.stringify({p_wake_token_sha256: wakeTokenSha256}),
+    signal: AbortSignal.timeout(8_000),
+  });
+  if (!response.ok) throw new Error(`Falha ao consultar a fila de atas (${response.status}).`);
+  const rows = await response.json() as AstenAtaRecoveryCheck[];
+  return rows[0];
+}
+
+export async function finishAstenAtaRecovery(check: AstenAtaRecoveryCheck, outcome: AstenAtaRecoveryOutcome): Promise<void> {
+  const response = await fetch(`${supabaseUrl()}/rest/v1/rpc/portal_finish_asten_ata_recovery`, {
+    method: 'POST', headers: adminHeaders(), signal: AbortSignal.timeout(8_000),
+    body: JSON.stringify({p_process_id: check.process_id, p_document_revision: check.document_revision, p_attempt: check.attempt, p_outcome: outcome}),
+  });
+  if (!response.ok) throw new Error(`Falha ao registrar a conferência da ata (${response.status}).`);
+}
+
+export async function readAstenAtaDispatchCheckpoint(job: SignatureJob) {
+  const url = new URL(`${supabaseUrl()}/rest/v1/portal_asten_dispatch_claims`);
+  url.search = new URLSearchParams({
+    select: 'state,provider_envelope_id,provider_envelope_hash',
+    idempotency_key: `eq.${job.idempotencyKey}`, job_external_id: `eq.${job.id}`,
+    content_sha256: `eq.${job.contentSha256}`,
+  }).toString();
+  const response = await fetch(url.toString(), {headers: adminHeaders(), signal: AbortSignal.timeout(8_000)});
+  if (!response.ok) throw new Error(`Falha ao confirmar a reserva da ata (${response.status}).`);
+  const rows = await response.json() as Array<{
+    state: 'PREPARED' | 'CLAIMED' | 'UNCERTAIN' | 'ENVELOPE_CREATED' | 'DISPATCHED';
+    provider_envelope_id: string | null;
+    provider_envelope_hash: string | null;
+  }>;
+  return rows[0];
+}
+
 export type AstenDispatchClaim = {
   outcome: 'PREPARED'|'BUSY'|'UNCERTAIN'|'ALREADY_CREATED'|'DISPATCHED';
   claimToken?: string;
