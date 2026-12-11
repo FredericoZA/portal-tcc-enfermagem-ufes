@@ -237,16 +237,14 @@ export function AdvisorEvaluationPanel({ publicReadOnly = false, process, canEva
     {process.avaliacao?.status==='CONCLUIDO'&&(canReopen||unsignedAtaUrl)&&(
       <div className="flex flex-wrap items-center gap-2 py-1">
         {unsignedAtaUrl&&(
-          <a href={unsignedAtaUrl} target="_blank" rel="noopener noreferrer" className="portal-action"
-            aria-describedby="evaluation-unsigned-ata-label">
-            <Eye className="h-4 w-4" aria-hidden="true"/>Ver ata
+          <a href={unsignedAtaUrl} target="_blank" rel="noopener noreferrer" className="portal-action">
+            <Eye className="h-4 w-4" aria-hidden="true"/>Ver ata sem assinaturas
           </a>
         )}
         {canReopen&&(
           <button type="button" className="portal-action portal-evaluation-reopen" onClick={onReopen}
             disabled={reopening} aria-busy={reopening}>{reopening?'Reabrindo conceito e ata…':'Reabrir conceito e ata'}</button>
         )}
-        {unsignedAtaUrl&&<span id="evaluation-unsigned-ata-label" className="text-xs text-slate-600">Versão sem assinatura</span>}
       </div>
     )}
     <div className="portal-card space-y-5 p-4 sm:p-5">

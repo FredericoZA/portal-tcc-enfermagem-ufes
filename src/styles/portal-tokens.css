@@ -42,26 +42,26 @@
   --portal-defense-upcoming-border: #b49d4f;
   --portal-defense-upcoming-text: #4a4020;
 
-  --portal-role-student-bg: #c8ebd2;
-  --portal-role-student-border: #16a34a;
+  --portal-role-student-bg: #b6d8c1;
+  --portal-role-student-border: #083e2a;
   --portal-role-student-text: #0d381e;
-  --portal-role-student-solid-text: #102219;
-  --portal-role-board-bg: #d7efdf;
-  --portal-role-board-border: #46b36b;
+  --portal-role-student-solid-text: var(--portal-surface-page);
+  --portal-role-board-bg: #d2ecda;
+  --portal-role-board-border: #26774a;
   --portal-role-board-text: #153c23;
-  --portal-role-board-solid-text: #102219;
+  --portal-role-board-solid-text: var(--portal-surface-page);
   --portal-role-evaluator-bg: #e5f4e9;
-  --portal-role-evaluator-border: #78c690;
+  --portal-role-evaluator-border: #65b77c;
   --portal-role-evaluator-text: #1d432b;
   --portal-role-evaluator-solid-text: #102219;
   --portal-role-coadvisor-bg: #f0f8f2;
-  --portal-role-coadvisor-border: #addbb8;
+  --portal-role-coadvisor-border: #c3e9ca;
   --portal-role-coadvisor-text: #24452c;
   --portal-role-coadvisor-solid-text: #102219;
-  --portal-role-viewer-bg: #bfdbfe;
-  --portal-role-viewer-border: #2563eb;
-  --portal-role-viewer-text: #1e3a8a;
-  --portal-role-viewer-solid-text: #ffffff;
+  --portal-role-viewer-bg: var(--portal-neutral-bg);
+  --portal-role-viewer-border: var(--portal-neutral-border);
+  --portal-role-viewer-text: var(--portal-neutral-text);
+  --portal-role-viewer-solid-text: var(--portal-text-dark);
 
   --portal-signature-pending-bg: #d8c98f;
   --portal-signature-pending-border: #9b884b;
