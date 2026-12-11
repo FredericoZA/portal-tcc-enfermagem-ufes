@@ -1055,6 +1055,10 @@ function getActiveProcessRoles(email:string,processId:string):ProcessRole[]{
   const address = activeLinkedAccess(email).length > 1 ? processAccountAddress(email, processId) : normalizeEmail(email);
   return getUserRolesForEmail(email).memberships.filter(m=>m.processId===processId&&m.active&&normalizeEmail(m.email)===address).flatMap(m=>m.roles);
 }
+function isProcessAdvisor(email: string, process: ProcessData): boolean {
+  return processAccountAddress(email, process.id) === normalizeEmail(process.orientador.email)
+    && getActiveProcessRoles(email, process.id).includes('ADVISOR');
+}
 function isReservationAuthor(email:string,process:ProcessData):boolean{
   const authorEmails=[process.aluno1.email,process.aluno2?.email].filter(Boolean).map(value=>normalizeEmail(String(value)));
   return authorEmails.includes(normalizeEmail(email))&&getActiveProcessRoles(email,process.id).includes('STUDENT');
@@ -5862,12 +5866,14 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
 
   // Todas as alterações usam a mesma transação de reagendamento: bloqueio,
   // histórico, invalidação da confirmação anterior e novos links de decisão.
-  app.post('/api/processes/:id/reservation-change', requireAuthenticated, async (req, res) => {
+  app.post('/api/processes/:id/reservation-change',requireAuthenticated,rateLimit({
+    windowMs:60_000,limit:30,keyGenerator:req=>getPortalIdentity(req)!.email,
+    standardHeaders:'draft-8',legacyHeaders:false,
+  }),async (req, res) => {
     const identity=getPortalIdentity(req)!;
     const process=processesStore.find(item=>item.id===req.params.id);
     if(!process||!canAccessProcess(identity.email,process.id))return res.status(404).json({error:'Processo não encontrado.'});
-    const isAdvisor=normalizeEmail(identity.email)===normalizeEmail(process.orientador.email)
-      &&getActiveProcessRoles(identity.email,process.id).includes('ADVISOR');
+    const isAdvisor=isProcessAdvisor(identity.email,process);
     if(!isReservationAuthor(identity.email,process)&&!isAdvisor)return res.status(403).json({error:'Somente os autores ou o orientador deste TCC podem alterar a reserva.'});
     if(!Number.isInteger(req.body?.expectedDataRevision)||req.body.expectedDataRevision!==process.dataRevision)return res.status(409).json({error:'Os dados do TCC mudaram. Reabra o processo antes do envio.',code:'STALE_DATA_REVISION'});
     let proposed:ReturnType<typeof validateReservationChange>;
@@ -5879,12 +5885,15 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
     return updateProcessHandler(req,res,proposed);
   });
 
-  app.get('/api/processes/:id/data-review/schema',requireAuthenticated,(req,res)=>{
+  app.get('/api/processes/:id/data-review/schema',requireAuthenticated,rateLimit({
+    windowMs:60_000,limit:120,keyGenerator:req=>getPortalIdentity(req)!.email,
+    standardHeaders:'draft-8',legacyHeaders:false,
+  }),(req,res)=>{
     const actor=getPortalIdentity(req)!.email;
     const process=processesStore.find(item=>item.id===req.params.id);
     if(!process||!canAccessProcess(actor,process.id))return res.status(404).json({error:'Processo não encontrado.'});
     const isMaster=getUserRolesForEmail(actor).globalRoles.includes('MASTER_ADMIN');
-    const isAdvisor=normalizeEmail(actor)===normalizeEmail(process.orientador.email)&&getActiveProcessRoles(actor,process.id).includes('ADVISOR');
+    const isAdvisor=isProcessAdvisor(actor,process);
     if(!isMaster&&!isAdvisor)return res.status(403).json({error:'Somente o orientador deste TCC ou o usuário Master pode consultar os campos de revisão.'});
     const releaseBlocker=conceptRegistrationBlocker(process);
     if(!isMaster&&releaseBlocker)return res.status(409).json({error:releaseBlocker,code:'DATA_REVIEW_NOT_RELEASED'});
@@ -5894,12 +5903,15 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
 
   // Formal correction before the ata is registered. This records the facts of
   // the defense without creating a second reservation or replaying its emails.
-  app.post('/api/processes/:id/data-review',requireAuthenticated,async(req,res)=>{
+  app.post('/api/processes/:id/data-review',requireAuthenticated,rateLimit({
+    windowMs:60_000,limit:30,keyGenerator:req=>getPortalIdentity(req)!.email,
+    standardHeaders:'draft-8',legacyHeaders:false,
+  }),async(req,res)=>{
     const actor=getPortalIdentity(req)!.email;
     const process=processesStore.find(item=>item.id===req.params.id);
     if(!process||!canAccessProcess(actor,process.id))return res.status(404).json({error:'Processo não encontrado.'});
     const isMaster=getUserRolesForEmail(actor).globalRoles.includes('MASTER_ADMIN');
-    const isAdvisor=normalizeEmail(actor)===normalizeEmail(process.orientador.email)&&getActiveProcessRoles(actor,process.id).includes('ADVISOR');
+    const isAdvisor=isProcessAdvisor(actor,process);
     if(!isMaster&&!isAdvisor)return res.status(403).json({error:'Somente o orientador deste TCC ou o usuário Master pode conferir e corrigir os dados para a ata.'});
     const releaseBlocker=conceptRegistrationBlocker(process);
     if(!isMaster&&releaseBlocker)return res.status(409).json({error:releaseBlocker,code:'DATA_REVIEW_NOT_RELEASED'});

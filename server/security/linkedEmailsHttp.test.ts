@@ -287,6 +287,14 @@ test('verified linked addresses share TCCs while preserving process permissions 
     assert.deepEqual(await visible(alternateSession), expectedTccs);
     assert.equal((await request(`/processes/${presidencyRecords[0].id}/evaluation/draft`, alternateSession)).status, 200);
 
+    const linkedAdvisorPath = `/processes/${presidencyRecords[1].id}`;
+    assert.equal((await request(`${linkedAdvisorPath}/data-review/schema`, presidentSession)).status, 200);
+    for (const operation of ['data-review', 'reservation-change']) {
+      const response = await request(`${linkedAdvisorPath}/${operation}`, presidentSession, {});
+      assert.equal(response.status, 409);
+      assert.equal((await response.json()).code, 'STALE_DATA_REVISION');
+    }
+
     const rolesFor = async (session: string) => (await (await request('/me', session)).json()).globalRoles;
     assert.deepEqual(await rolesFor(presidentSession), ['COMMISSION_PRESIDENT']);
     assert.deepEqual(await rolesFor(alternateSession), []);
