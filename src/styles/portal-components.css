@@ -2213,7 +2213,7 @@ button:has(svg[class*="lucide-trash"]) svg[class*="lucide-trash"] {
   font-weight: 650;
   overflow-wrap: anywhere;
 }
-.portal-process-progress-status { font-size: 10px; }
+.portal-process-progress-status { font-size: var(--portal-type-content); }
 .portal-process-progress-list > li[aria-current="step"] .portal-process-progress-status {
   color: var(--portal-brand-header);
   font-weight: 750;
