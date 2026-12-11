@@ -1921,6 +1921,7 @@ async function checkPendingAstenAta(check: AstenAtaRecoveryCheck): Promise<Asten
       job.updatedAt = new Date().toISOString();
       process.astenSignatureIntent = undefined;
       await persistPortalStateDurably();
+      if (evidence.status === 'SIGNED') await archiveSignatureJobAutomatically(job);
       return 'SENT';
     }
     // A 502 or lost response does not confirm absence. The original claim
