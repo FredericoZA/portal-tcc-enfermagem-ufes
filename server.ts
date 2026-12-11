@@ -13,7 +13,10 @@ import {publicRepositoryDriveLinks} from './server/integrations/publicRepository
 import {archiveRetiredRuntimeBackups} from './server/backup/retention';
 import {createPublicRepositoryReader,createPublicRepositoryHandler} from './server/publicRepositoryData';
 import {currentRepositoryDocuments,legacyRepositoryDocuments} from './server/repositoryDocumentAvailability';
-import {loadPortalRepositorySnapshot} from './server/integrations/supabase';
+import {
+  loadPortalRepositorySnapshot, claimDueAstenAtaRecovery, finishAstenAtaRecovery, readAstenAtaDispatchCheckpoint,
+  type AstenAtaRecoveryCheck, type AstenAtaRecoveryOutcome,
+} from './server/integrations/supabase';
 import {resourceUsageSnapshot} from './server/resourceUsage';
 import {conceptRegistrationBlocker} from './src/utils/evaluationForm';
 import {publicPdfEtag,matchesPublicPdfEtag,PUBLIC_PDF_CACHE_CONTROL} from './server/publicDownloadRevalidation';
@@ -1873,6 +1876,65 @@ async function executeAutomaticAsten(process:ProcessData,type:SignableDocumentTy
   return job.id;
 }
 
+async function checkPendingAstenAta(check: AstenAtaRecoveryCheck): Promise<AstenAtaRecoveryOutcome> {
+  const process = processesStore.find(item => item.id === check.process_id);
+  if (!process || process.avaliacao.status !== 'CONCLUIDO'
+    || process.signatureProviderPreferences?.ATA === 'GOV_BR'
+    || signatureDocumentRevision(process, 'ATA') !== check.document_revision) return 'SUPERSEDED';
+
+  const jobs = signatureJobsStore.filter(job => job.processId === process.id
+    && job.documentType === 'ATA' && job.sourceDataRevision === check.document_revision);
+  if (jobs.some(acceptedAstenSignature)) return 'SENT';
+  const intent = process.astenSignatureIntent;
+  if (intent?.documentType !== 'ATA' || intent.revision !== check.document_revision
+    || jobs.some(job => job.removedFromLogsAt || job.provider === 'GOV_BR'
+      || ['CANCELED', 'DECLINED', 'EXPIRED'].includes(job.status))) return 'SUPERSEDED';
+
+  const unresolved = check.attempt === 3 ? 'REVIEW_REQUIRED' : 'PENDING';
+  const job = jobs.find(item => item.provider === 'ASTEN');
+  if (job) {
+    // Inspect the durable provider acknowledgment before involving Drive or the
+    // Asten API. A worker can have recovered the id without persisting its job.
+    const checkpoint = await readAstenAtaDispatchCheckpoint(job);
+    const verifiedEnvelopeId = checkpoint?.provider_envelope_id;
+    if (verifiedEnvelopeId && job.providerEnvelopeId && verifiedEnvelopeId !== job.providerEnvelopeId) return 'REVIEW_REQUIRED';
+    if (verifiedEnvelopeId && checkpoint.state === 'DISPATCHED') {
+      job.providerEnvelopeId = verifiedEnvelopeId;
+      job.providerEnvelopeHash = checkpoint.provider_envelope_hash || job.providerEnvelopeHash;
+      job.providerCreationState = 'CONFIRMED';
+      job.providerDispatchState = 'SENT';
+      job.status = 'SENT';
+      job.sentAt = job.updatedAt = new Date().toISOString();
+      process.astenSignatureIntent = undefined;
+      await persistPortalStateDurably();
+      return 'SENT';
+    }
+    if (job.providerEnvelopeId && ['SENDING', 'UNCERTAIN'].includes(job.providerDispatchState || '')) {
+      const connection = await getPersistentAstenConnection();
+      if (!connection) return unresolved;
+      const evidence = await readAstenSignatureState(job, connection.token);
+      if (!['SENT','PARTIALLY_SIGNED','SIGNED'].includes(evidence.status)) return unresolved;
+      job.status = evidence.status;
+      job.signers = evidence.signers;
+      job.providerDispatchState = 'SENT';
+      job.sentAt ||= new Date().toISOString();
+      job.updatedAt = new Date().toISOString();
+      process.astenSignatureIntent = undefined;
+      await persistPortalStateDurably();
+      return 'SENT';
+    }
+    // A 502 or lost response does not confirm absence. The original claim
+    // stays intact until there is a confirmed provider id or manual review.
+    if (!verifiedEnvelopeId && !job.providerEnvelopeId
+      && (checkpoint?.state === 'CLAIMED' || checkpoint?.state === 'UNCERTAIN' || job.providerCreationState === 'UNCERTAIN')) return unresolved;
+  }
+
+  // The original dispatcher reuses its stored PDF and envelope and retains
+  // the existing guards for both provider calls.
+  const jobId = await executeAutomaticAsten(process, 'ATA', process.avaliacao.submittedBy || process.orientador.email);
+  return jobId ? 'SENT' : unresolved;
+}
+
 async function executeConfiguredDocumentAction(portalProcess:ProcessData,template:Record<string,unknown>,actorEmail:string,idempotencyKey:string,variables:Record<string,string>,eventCode:WorkflowEventCode):Promise<{externalId?:string}>{
   const type=configuredDocumentType(template);
   assertSafeWorkflowDocumentEvent(type,eventCode);
@@ -2918,6 +2980,49 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
   };
 
   const acquireRuntimeRequest=createRuntimeRequestQueue();
+  app.post('/api/cron/asten-ata-recovery', rateLimit({
+    windowMs: 60_000, limit: 15, standardHeaders: 'draft-8', legacyHeaders: false,
+  }), async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const ticket = /^Bearer ([0-9a-f]{64})$/i.exec(String(req.headers.authorization || ''))?.[1];
+    if (!ticket) {
+      return res.status(401).json({error: 'Não autorizado.'});
+    }
+    if (!getSupabaseRuntimeStatus().durablePersistenceReady) return res.status(503).json({ok: false});
+
+    try {
+      const check = await claimDueAstenAtaRecovery(createHash('sha256').update(ticket).digest('hex'));
+      if (!check) return res.status(204).end();
+
+      const work = (async () => {
+        let release: (() => void) | undefined;
+        let outcome: AstenAtaRecoveryOutcome;
+        try {
+          release = await acquireRuntimeRequest(undefined, 'background');
+          remotePersistenceQueue = settlePreviousRuntimeWrites(remotePersistenceQueue);
+          await remotePersistenceQueue;
+          const remote = await refreshPortalRuntimeState<PersistedPortalState>();
+          if (!remote) throw new Error('Revisão do Portal indisponível.');
+          applyPersistedState(remote);
+          outcome = await checkPendingAstenAta(check);
+        } catch {
+          console.warn('[Ata] Conferência agendada sem confirmação do envio.');
+          outcome = check.attempt === 3 ? 'REVIEW_REQUIRED' : 'PENDING';
+        } finally {
+          release?.();
+        }
+        await finishAstenAtaRecovery(check, outcome);
+      })();
+      if (process.env.VERCEL) {
+        waitUntil(work.catch(() => console.error('[Ata] Resultado da conferência não persistido.')));
+        return res.status(202).end();
+      }
+      await work;
+      return res.status(204).end();
+    } catch {
+      return res.status(503).json({ok: false});
+    }
+  });
   let lastRuntimeContentionLogAt=0;
   app.use('/api', async (req, res, next) => {
     const registrationTiming=beginRegistrationRequestTiming(req,res);
