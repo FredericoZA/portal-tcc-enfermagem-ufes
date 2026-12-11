@@ -91,7 +91,7 @@ test('uma revisão igual restaura o estado confirmado sem reutilizar objetos mut
 });
 
 
-test('calendário consulta somente processos e perfil, sem baixar o estado integral', async t => {
+test('calendário consulta processos, assinaturas e perfil na mesma leitura do estado', async t => {
   const overrides = {
     SUPABASE_URL: 'https://calendar-fixture.supabase.co',
     SUPABASE_SECRET_KEY: 'fixture-only-calendar-key',
@@ -110,10 +110,10 @@ test('calendário consulta somente processos e perfil, sem baixar o estado integ
     const request = new URL(url);
     assert.equal(request.pathname, '/rest/v1/portal_runtime_state');
     assert.equal(request.searchParams.get('id'), 'eq.global');
-    assert.equal(request.searchParams.get('select'), 'revision,processes:payload->processes,installationProfile:payload->settings->installationProfile');
-    return Response.json([{revision: 42, processes: [], installationProfile}]);
+    assert.equal(request.searchParams.get('select'), 'revision,processes:payload->processes,signatureJobs:payload->signatureJobs,installationProfile:payload->settings->installationProfile');
+    return Response.json([{revision: 42, processes: [], signatureJobs: [], installationProfile}]);
   });
 
-  assert.deepEqual(await loadPortalCalendarSnapshot(), {revision: 42, processes: [], settings: {installationProfile}});
+  assert.deepEqual(await loadPortalCalendarSnapshot(), {revision: 42, processes: [], signatureJobs: [], settings: {installationProfile}});
   assert.equal(fetchMock.mock.callCount(), 1);
 });

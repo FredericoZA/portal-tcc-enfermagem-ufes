@@ -209,6 +209,16 @@
   color: var(--portal-defense-upcoming-text);
 }
 
+.portal-action.portal-sheet-status {
+  min-width: 4.5rem;
+  border-radius: 9999px;
+  white-space: nowrap;
+}
+
+span.portal-sheet-status {
+  cursor: default;
+}
+
 /* Scroll host. */
 .portal-spreadsheet-scroll-host,
 .table-sticky-container {

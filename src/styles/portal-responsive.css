@@ -31,6 +31,15 @@
     padding: 12px;
   }
 
+  #portal-app-root main:has(> #defense-locations-panel) {
+    padding: 0;
+  }
+
+  .portal-settings-workspace:has(#defense-locations-panel) .portal-settings-workspace-actions {
+    flex-basis: auto;
+    margin-left: auto;
+  }
+
   #home-page-footer-notes {
     padding-left: 12px;
     padding-right: 12px;
@@ -209,6 +218,19 @@ body #portal-app-root .portal-sidebar-subtitle * {
   [data-portal-sheet][data-portal-has-filter="false"] [data-portal-sheet-title="true"] {
     height: auto;
     padding-block: 8px;
+  }
+}
+
+@media (max-width: 639px) {
+  [data-portal-sheet="my-tccs"] .portal-sheet-toolbar {
+    --portal-toolbar-action-gap: 6px;
+    align-self: flex-end;
+    max-width: 100%;
+    overflow-x: auto;
+  }
+
+  [data-portal-sheet="my-tccs"] .portal-primary-register-btn {
+    padding-inline: 6px;
   }
 }
 

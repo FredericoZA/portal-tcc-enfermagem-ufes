@@ -6,13 +6,9 @@ import {
   FileSpreadsheet,
   Loader2,
   Link2,
-  Unlink2,
   Plus,
-  Pencil,
-  Trash2,
   Upload,
   UserCheck,
-  UserX,
 } from 'lucide-react';
 import { apiClient, ApiRequestError } from '../services/apiClient';
 import type { AuthorizedStudent, ProcessRole } from '../types';
@@ -27,6 +23,7 @@ import { portalConfirm, portalNotice } from '../services/portalDialogs';
 import { SearchPopover } from './SearchPopover';
 import { HeaderSettingsPopover } from './HeaderSettingsPopover';
 import { TableScrollWrapper } from './TableScrollWrapper';
+import { SPREADSHEET_STATUS, SpreadsheetRowAction, SpreadsheetStatus } from './SpreadsheetRowControls';
 import { loadTableConfig, type ColumnDef } from './TableColumnSelectorPanel';
 import { loadGlobalTableConfig, type TableTextFormat } from '../utils/tableFormatters';
 import { SettingsWorkspaceHeaderPortal } from './SettingsWorkspaceModal';
@@ -54,7 +51,6 @@ const ACCESS_COLUMNS: ColumnDef[] = [
   { key: 'actions', label: 'Atividades' },
 ];
 const MOBILE_CELLS: Record<string, string> = { nome: 'summary', active: 'status', actions: 'actions' };
-const ACCESS_STATUS = { active: 'Ativo', inactive: 'Inativo' } as const;
 const DEFAULT_ORDER = ACCESS_COLUMNS.map((column) => column.key);
 const DEFAULT_VISIBLE = Object.fromEntries(ACCESS_COLUMNS.map((column) => [column.key, true]));
 
@@ -157,7 +153,9 @@ export const AuthorizedStudentsPanel: React.FC<{ canManage: boolean; embedded?: 
   };
 
   const remove = async (entry: AuthorizedStudent) => {
-    if (!(await portalConfirm('Excluir esta pessoa da lista de acesso? Os dados do TCC serão preservados.'))) return;
+    if (!(await portalConfirm(`Excluir “${entry.email}” da lista de acesso? Os dados do TCC serão preservados.`, {
+      title: 'Excluir acesso', confirmLabel: 'Excluir', tone: 'warning',
+    }))) return;
     try { await apiClient.deleteAuthorizedStudent(entry.id); await load(); }
     catch (error) { portalNotice(error instanceof Error ? error.message : 'Falha ao excluir o acesso.'); }
   };
@@ -212,6 +210,10 @@ export const AuthorizedStudentsPanel: React.FC<{ canManage: boolean; embedded?: 
   };
 
   const accessGroups = useMemo(() => groupAccessEntries(entries), [entries]);
+  const openLinkedEmails = (groupId: string) => {
+    setManagedLinkGroup(groupId);
+    setModal('linked');
+  };
   const managedEntries = accessGroups.find(group => group[0].linkedEmailGroup === managedLinkGroup) ?? [];
   const unlink = async (entry: AuthorizedStudent) => {
     if (!await portalConfirm(`Desvincular ${entry.email} desta conta?`)) return;
@@ -235,10 +237,8 @@ export const AuthorizedStudentsPanel: React.FC<{ canManage: boolean; embedded?: 
     const entry = group[0];
     const linked = group.length > 1;
     if (entry.linkedEmailGroup && key === 'actions' && canManage) return (
-      <button type="button" className="portal-toolbar-icon-button" aria-label={`Gerenciar e-mails de ${entry.nome}`}
-        onClick={() => { setManagedLinkGroup(entry.linkedEmailGroup!); setModal('linked'); }}>
-        <Link2 aria-hidden="true" className="h-3.5 w-3.5" />
-      </button>
+      <SpreadsheetRowAction action="link" label={`Gerenciar e-mails de ${entry.nome}`} disabled={saving}
+        onClick={() => openLinkedEmails(entry.linkedEmailGroup!)} />
     );
     const adminRole = administrativeRole(entry);
     if (key === 'nome') return <>
@@ -256,18 +256,20 @@ export const AuthorizedStudentsPanel: React.FC<{ canManage: boolean; embedded?: 
     if (key === 'role') return canManage && entry.origin === 'MASTER_LIST'
       ? <select aria-label={`Qualidade de ${entry.nome}`} value={adminRole} onChange={(event) => void changeRole(entry, event.target.value as ProcessRole)} className="rounded-md border border-slate-300 bg-white px-2 py-1 text-[9px] font-bold">{roles.map((item) => <option key={item} value={item}>{roleLabels[item]}</option>)}</select>
       : <span className="text-[9px] font-bold">{roleLabels[adminRole]}</span>;
-    if (key === 'active' && linked) return <span>{group.filter(member => member.active).length} de {group.length} ativos</span>;
-    if (key === 'active') return canManage
-      ? <button type="button" onClick={() => void toggle(entry)} className={`inline-flex min-h-7 items-center gap-1 rounded-md border px-2 py-1 text-[8px] font-black normal-case ${entry.active ? 'border-emerald-300 bg-emerald-50 text-emerald-800' : 'border-slate-300 bg-slate-100 text-slate-700'}`}>{entry.active ? <UserCheck className="h-3 w-3" /> : <UserX className="h-3 w-3" />}{entry.active ? ACCESS_STATUS.active : ACCESS_STATUS.inactive}</button>
-      : <span className="text-[9px]">{entry.active ? ACCESS_STATUS.active : ACCESS_STATUS.inactive}</span>;
+    if (key === 'active' && linked) {
+      const activeCount = group.filter(member => member.active).length;
+      const status = activeCount === group.length ? SPREADSHEET_STATUS.active
+        : activeCount === 0 ? SPREADSHEET_STATUS.inactive : `${activeCount} de ${group.length} ativos`;
+      return <SpreadsheetStatus active={activeCount === group.length} label={status}
+        accessibleLabel={`Gerenciar status de ${entry.nome} (${activeCount} de ${group.length} ativos)`}
+        disabled={saving} opensDialog onClick={canManage && entry.linkedEmailGroup ? () => openLinkedEmails(entry.linkedEmailGroup!) : undefined} />;
+    }
+    if (key === 'active') return <SpreadsheetStatus active={entry.active} accessibleLabel={`Acesso de ${entry.nome} ativo`}
+      disabled={saving} onClick={canManage ? () => void toggle(entry) : undefined} />;
     if (key === 'actions') return canManage
       ? <div className="portal-record-actions flex items-center justify-center gap-1.5">
-          <button type="button" onClick={() => openAccessEditor(entry)} className="portal-toolbar-icon-button" title="Editar acesso" aria-label={`Editar acesso de ${entry.nome}`}>
-            <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-          </button>
-          <button type="button" onClick={() => void remove(entry)} className="portal-toolbar-icon-button" title="Excluir da lista de acesso" aria-label={`Excluir ${entry.nome}`}>
-            <Trash2 className="h-3.5 w-3.5 text-rose-700" aria-hidden="true" />
-          </button>
+          <SpreadsheetRowAction action="edit" label={`Editar acesso de ${entry.nome}`} disabled={saving} onClick={() => openAccessEditor(entry)} />
+          <SpreadsheetRowAction action="delete" label={`Excluir ${entry.nome}`} disabled={saving} onClick={() => void remove(entry)} />
         </div>
       : <span className="text-slate-300">—</span>;
     return '—';
@@ -276,8 +278,8 @@ export const AuthorizedStudentsPanel: React.FC<{ canManage: boolean; embedded?: 
   const toolbar = <div className="flex flex-wrap items-center justify-end gap-1.5">
     {canManage && <>
       <button type="button" onClick={() => openAccessEditor()} className="portal-toolbar-icon-button" title="Adicionar acesso" aria-label="Adicionar acesso"><Plus className="h-3.5 w-3.5" /></button>
-      <button type="button" onClick={() => setModal('link')} className="portal-toolbar-icon-button" title="Vincular e-mails" aria-label="Vincular e-mails"><Link2 className="h-3.5 w-3.5" aria-hidden="true" /></button>
       <button type="button" onClick={() => {sourceChanged();setModal('list');}} className="portal-toolbar-icon-button" title="Enviar lista de acessos" aria-label="Enviar lista de acessos"><FileSpreadsheet className="h-3.5 w-3.5" /></button>
+      <button type="button" onClick={() => setModal('link')} className="portal-toolbar-icon-button" title="Vincular e-mails" aria-label="Vincular e-mails"><Link2 className="h-3.5 w-3.5" aria-hidden="true" /></button>
     </>}
     {canManage && <span className="portal-toolbar-group-divider" role="separator" aria-orientation="vertical" />}
     <SearchPopover value={search} onChange={setSearch} placeholder="Buscar por nome ou e-mail" textFormat={textFormat}/>
@@ -290,22 +292,24 @@ export const AuthorizedStudentsPanel: React.FC<{ canManage: boolean; embedded?: 
     <div className="portal-access-table-shell flex min-h-0 flex-1 flex-col p-0">
       <TableScrollWrapper fillHeight>
         <table className="portal-spreadsheet-table portal-responsive-records w-full min-w-[900px] border-collapse text-center text-xs">
-          <thead><tr>{activeColumns.map((key) => <th key={key} data-portal-column-key={key} data-portal-mobile-cell={MOBILE_CELLS[key]} data-portal-filter-options={key === 'active' ? Object.values(ACCESS_STATUS).join('|') : undefined} className={`px-3 py-1.5 text-[10px] font-black normal-case tracking-wide ${['active','actions'].includes(key) ? 'text-center' : ''}`}>{ACCESS_COLUMNS.find((column) => column.key === key)?.label || key}</th>)}</tr></thead>
+          <thead><tr>{activeColumns.map((key) => <th key={key} data-portal-column-key={key} data-portal-mobile-cell={MOBILE_CELLS[key]} data-portal-filter-options={key === 'active' ? Object.values(SPREADSHEET_STATUS).join('|') : undefined} className={`px-3 py-1.5 text-[10px] font-black normal-case tracking-wide ${['active','actions'].includes(key) ? 'text-center' : ''}`}>{ACCESS_COLUMNS.find((column) => column.key === key)?.label || key}</th>)}</tr></thead>
           <tbody className="divide-y divide-slate-200">{(loading || shown.length === 0) && <tr><td colSpan={activeColumns.length} className="portal-sheet-empty-cell" role="status">{loading ? 'Carregando acessos…' : 'Nenhum acesso encontrado.'}</td></tr>}{shown.map((group) => <tr key={accessGroupKey(group[0])}>{activeColumns.map((key) => <td key={key} data-portal-mobile-cell={MOBILE_CELLS[key]} data-portal-filter-value={key === 'nome' ? group[0].nome : undefined} className={`px-3 py-1 text-slate-950 ${['active','actions'].includes(key) ? 'text-center' : ''}`}>{renderCell(group, key)}</td>)}</tr>)}</tbody>
         </table>
       </TableScrollWrapper>
     </div>
 
-    {canManage && !loading && modal === 'link' && <AccessEmailMergeDialog groups={accessGroups} onClose={() => setModal(null)}
+    {canManage && !loading && modal === 'link' && <AccessEmailMergeDialog groups={accessGroups} onClose={() => setModal(null)} onRefresh={load}
       onMerged={async () => { setModal(null); await load(); }} />}
     {modal === 'linked' && <CompactModal title="E-mails vinculados" onClose={() => { if (!saving) setModal(null); }}>
       {managedEntries.length === 0 && <p className="text-sm">Nenhum endereço vinculado.</p>}
       <ul className="divide-y">{managedEntries.map(entry => <li className="flex flex-wrap items-center justify-between gap-2 py-2" key={accessEntryKey(entry)}>
-        <div className="min-w-0 text-xs"><strong className="block break-words">{entry.email}</strong>{entry.active ? 'Ativo' : 'Inativo'}</div>
-        <div className="flex items-center gap-2">
-          <button type="button" className={whiteButton} disabled={saving} onClick={() => void toggle(entry)}>{entry.active ? 'Desativar' : 'Ativar'}</button>
-          <button type="button" className="portal-toolbar-icon-button" disabled={saving} aria-label={`Editar ${entry.email}`} onClick={() => openAccessEditor(entry)}><Pencil className="h-3.5 w-3.5" /></button>
-          <button type="button" className="portal-toolbar-icon-button" disabled={saving} title="Desvincular" aria-label={`Desvincular ${entry.email}`} onClick={() => void unlink(entry)}><Unlink2 className="h-3.5 w-3.5" /></button>
+        <strong className="min-w-0 break-words text-xs">{entry.email}</strong>
+        <div className="portal-record-actions flex flex-wrap items-center gap-1.5">
+          <SpreadsheetStatus active={entry.active} accessibleLabel={`Acesso de ${entry.email} ativo`} disabled={saving}
+            onClick={() => void toggle(entry)} />
+          <SpreadsheetRowAction action="edit" label={`Editar ${entry.email}`} disabled={saving} onClick={() => openAccessEditor(entry)} />
+          <SpreadsheetRowAction action="unlink" label={`Desvincular ${entry.email}`} disabled={saving} onClick={() => void unlink(entry)} />
+          <SpreadsheetRowAction action="delete" label={`Excluir ${entry.email}`} disabled={saving} onClick={() => void remove(entry)} />
         </div>
       </li>)}</ul>
       <div className="mt-3 flex justify-end"><button type="button" className={whiteButton} onClick={() => setModal(null)} disabled={saving}>Fechar</button></div>

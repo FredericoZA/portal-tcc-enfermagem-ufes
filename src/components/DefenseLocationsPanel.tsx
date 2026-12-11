@@ -1,20 +1,26 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Link2, MapPin, Pencil, Plus } from 'lucide-react';
+import { Link2, MapPin, Plus } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { apiClient, ApiRequestError } from '../services/apiClient';
+import { portalConfirm } from '../services/portalDialogs';
 import { defenseLocationNameKey, type DefenseLocationCatalog, type DefenseVenue, type DefenseVenueChange } from '../utils/reservationLocation';
 import { PortalModalShell } from './PortalModalShell';
+import { SearchPopover } from './SearchPopover';
 import { SettingsWorkspaceHeaderPortal } from './SettingsWorkspaceModal';
+import { SpreadsheetRowAction, SpreadsheetStatus } from './SpreadsheetRowControls';
 import { TableScrollWrapper } from './TableScrollWrapper';
 
 type LocationEditor =
   | { action: 'add' }
-  | { action: 'edit' | 'merge'; venue: DefenseVenue };
+  | { action: 'edit'; venue: DefenseVenue }
+  | { action: 'merge'; sources: DefenseVenue[] };
 
 export function DefenseLocationsPanel() {
   const { refreshAuth } = useAuth();
   const [catalog, setCatalog] = useState<DefenseLocationCatalog>();
   const [search, setSearch] = useState('');
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [feedback, setFeedback] = useState('');
   const [editor, setEditor] = useState<LocationEditor>();
   const [name, setName] = useState('');
   const [targetId, setTargetId] = useState('');
@@ -33,12 +39,22 @@ export function DefenseLocationsPanel() {
   const query = defenseLocationNameKey(search);
   const entries = [...(catalog?.entries ?? [])].sort((a, b) => Number(b.active) - Number(a.active) || a.label.localeCompare(b.label, 'pt-BR'));
   const rows = entries.filter(venue => [venue.label, ...venue.aliases].some(label => defenseLocationNameKey(label).includes(query)));
-  const target = entries.find(venue => venue.id === targetId);
+  const selectedVenues = entries.filter(venue => selectedIds.includes(venue.id));
+  const destinations = editor?.action === 'merge'
+    ? entries.filter(venue => !editor.sources.some(source => source.id === venue.id))
+    : [];
+  const target = destinations.find(venue => venue.id === targetId);
+
+  function toggleSelection(id: string) {
+    setFeedback('');
+    setSelectedIds(ids => ids.includes(id) ? ids.filter(selected => selected !== id) : [...ids, id]);
+  }
 
   function openEditor(next: LocationEditor) {
     setName(next.action === 'edit' ? next.venue.label : '');
     setTargetId('');
     setError('');
+    setFeedback('');
     setEditor(next);
   }
 
@@ -46,14 +62,28 @@ export function DefenseLocationsPanel() {
     if (!catalog || busy) return;
     setBusy(true);
     setError('');
+    setFeedback('');
     try {
       setCatalog(await apiClient.changeDefenseLocations(catalog.revision, change));
+      if (editor?.action === 'merge' && target) {
+        const sources = editor.sources;
+        setSelectedIds(ids => ids.filter(id => !sources.some(source => source.id === id)));
+        setFeedback(sources.length === 1
+          ? `1 local vinculado a ${target.label}.`
+          : `${sources.length} locais vinculados a ${target.label}.`);
+      }
+      if (change.action === 'delete') {
+        const removed = entries.find(venue => venue.id === change.id);
+        setSelectedIds(ids => ids.filter(id => id !== change.id));
+        if (removed) setFeedback(`Local “${removed.label}” excluído.`);
+      }
       setEditor(undefined);
       await refreshAuth().catch(() => undefined);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Falha ao salvar o local.');
       if (reason instanceof ApiRequestError && reason.status === 409) {
         setEditor(undefined);
+        setSelectedIds([]);
         setAttempt(previous => previous + 1);
       }
     } finally {
@@ -61,42 +91,59 @@ export function DefenseLocationsPanel() {
     }
   }
 
+  async function remove(venue: DefenseVenue) {
+    const confirmed = await portalConfirm(`Excluir “${venue.label}” do catálogo de locais?`, {
+      title: 'Excluir local', confirmLabel: 'Excluir', tone: 'warning',
+    });
+    if (confirmed) await save({action:'delete', id:venue.id});
+  }
+
   function submit(event: FormEvent) {
     event.preventDefault();
     if (!editor) return;
-    if (editor.action === 'merge') void save({action:'merge', id:editor.venue.id, targetId});
-    else if (editor.action === 'edit') void save({action:'edit', id:editor.venue.id, label:name});
+    if (editor.action === 'merge') {
+      if (!target) return;
+      void save({action:'merge', sourceIds:editor.sources.map(venue => venue.id), targetId:target.id});
+    } else if (editor.action === 'edit') void save({action:'edit', id:editor.venue.id, label:name});
     else void save({action:'add', label:name});
   }
 
-  return <section aria-label="Catálogo de locais" data-settings-sheet="true" className="flex min-h-0 flex-col">
+  return <section id="defense-locations-panel" aria-label="Catálogo de locais" data-settings-sheet="true" className="flex min-h-0 flex-col">
     <SettingsWorkspaceHeaderPortal>
       <button type="button" className="portal-toolbar-icon-button" title="Adicionar local" aria-label="Adicionar local"
         disabled={!catalog || busy} onClick={() => openEditor({action:'add'})}><Plus className="h-4 w-4" aria-hidden /></button>
+      <SearchPopover value={search} onChange={setSearch} placeholder="Buscar por nome ou nome vinculado" />
     </SettingsWorkspaceHeaderPortal>
-    <div className="flex flex-wrap items-center gap-3 p-3">
-      <input type="search" className="portal-input max-w-sm" aria-label="Buscar locais" placeholder="Buscar por nome ou nome vinculado"
-        value={search} onChange={event => setSearch(event.target.value)} />
-      <p className="text-xs text-slate-600">Os locais ativos aparecem no formulário de cadastro.</p>
-    </div>
-    {!editor && error && <div className="px-3 pb-3">
+    {selectedVenues.length > 0 && <div className="flex flex-wrap items-center gap-2 px-3 py-2">
+      <span role="status" className="text-xs text-slate-600">{selectedVenues.length === 1 ? '1 local selecionado' : `${selectedVenues.length} locais selecionados`}</span>
+      <button type="button" className="portal-action portal-action-primary" disabled={busy || selectedVenues.length === entries.length}
+        onClick={() => openEditor({action:'merge',sources:selectedVenues})}><Link2 className="h-4 w-4" aria-hidden />Vincular selecionados</button>
+      <button type="button" className="portal-action" disabled={busy} onClick={() => setSelectedIds([])}>Limpar seleção</button>
+    </div>}
+    {feedback && <p role="status" className="px-3 py-2 text-sm text-emerald-800">{feedback}</p>}
+    {!editor && error && <div className="px-3 py-2">
       <p role="alert" className="text-sm text-rose-800">{error}</p>
       {!catalog && <button type="button" className="portal-action mt-2" onClick={() => {setError('');setAttempt(value => value + 1);}}>Tentar novamente</button>}
     </div>}
     <TableScrollWrapper fillHeight>
       <table className="portal-spreadsheet-table w-full min-w-[650px] border-collapse text-xs">
         <thead><tr>
+          <th scope="col" className="w-12 px-2"><span className="sr-only">Selecionar local</span></th>
           <th scope="col" className="px-3 py-2 text-left">Local</th>
           <th scope="col" className="px-3 py-2 text-left">Nomes vinculados</th>
           <th scope="col" className="px-3 py-2 text-center">Reserva</th>
           <th scope="col" className="px-3 py-2 text-center">Status</th>
-          <th scope="col" className="px-3 py-2 text-center">Ações</th>
+          <th scope="col" className="px-3 py-2 text-center">Atividades</th>
         </tr></thead>
         <tbody className="divide-y divide-slate-200">
-          {!rows.length && <tr><td colSpan={5} className="portal-sheet-empty-cell" role="status">
+          {!rows.length && <tr><td colSpan={6} className="portal-sheet-empty-cell" role="status">
             {catalog ? 'Nenhum local encontrado.' : error ? 'Lista indisponível.' : 'Carregando locais…'}
           </td></tr>}
           {rows.map(venue => <tr key={venue.id}>
+            <td className="px-2 text-center">
+              <input type="checkbox" className="h-4 w-4 accent-emerald-700" checked={selectedIds.includes(venue.id)}
+                aria-label={`Selecionar ${venue.label}`} onChange={() => toggleSelection(venue.id)} disabled={busy} />
+            </td>
             <th scope="row" className="max-w-[19rem] px-3 py-2 text-left font-semibold">{venue.label}</th>
             <td className="max-w-[22rem] px-3 py-2 text-left">
               {venue.aliases.length ? <details><summary className="cursor-pointer">{venue.aliases.length} {venue.aliases.length === 1 ? 'nome vinculado' : 'nomes vinculados'}</summary>
@@ -105,18 +152,17 @@ export function DefenseLocationsPanel() {
             </td>
             <td className="px-3 py-2 text-center">{venue.department ? 'Secretaria' : 'Orientador'}</td>
             <td className="px-3 py-2 text-center">
-              <button type="button" role="switch" aria-checked={venue.active} aria-label={`${venue.label} ativo no cadastro`}
-                className={`portal-action ${venue.active ? 'border-emerald-300 text-emerald-800' : 'text-slate-600'}`}
-                disabled={busy} onClick={() => void save({action:'toggle',id:venue.id,active:!venue.active})}>
-                {venue.active ? 'Ativo' : 'Inativo'}
-              </button>
+              <SpreadsheetStatus active={venue.active} accessibleLabel={`${venue.label} ativo no cadastro`}
+                disabled={busy} onClick={() => void save({action:'toggle',id:venue.id,active:!venue.active})} />
             </td>
             <td className="px-3 py-2">
-              <div className="flex justify-center gap-2">
-                <button type="button" className="portal-toolbar-icon-button" disabled={busy} title="Editar local"
-                  aria-label={`Editar ${venue.label}`} onClick={() => openEditor({action:'edit',venue})}><Pencil className="h-3.5 w-3.5" aria-hidden /></button>
-                <button type="button" className="portal-toolbar-icon-button" disabled={busy} title="Mesclar local"
-                  aria-label={`Mesclar ${venue.label}`} onClick={() => openEditor({action:'merge',venue})}><Link2 className="h-3.5 w-3.5" aria-hidden /></button>
+              <div className="portal-record-actions flex items-center justify-center gap-1.5">
+                <SpreadsheetRowAction action="edit" label={`Editar ${venue.label}`} disabled={busy}
+                  onClick={() => openEditor({action:'edit',venue})} />
+                <SpreadsheetRowAction action="link" label={`Mesclar ${venue.label}`} disabled={busy}
+                  onClick={() => openEditor({action:'merge',sources:[venue]})} />
+                <SpreadsheetRowAction action="delete" label={`Excluir ${venue.label}`} disabled={busy}
+                  onClick={() => void remove(venue)} />
               </div>
             </td>
           </tr>)}
@@ -129,11 +175,16 @@ export function DefenseLocationsPanel() {
       closeOnEscape={!busy} onClose={() => { if (!busy) setEditor(undefined); }}>
       <form onSubmit={submit} className="space-y-4">
         {editor.action === 'merge' ? <>
-          <p className="text-sm">O nome <strong>{editor.venue.label}</strong> e suas grafias vinculadas passarão a apontar para o local escolhido.</p>
+          <div className="space-y-2 text-sm">
+            <p>Estes nomes e suas grafias vinculadas passarão a apontar para o local de destino.</p>
+            <ul className="max-h-40 list-disc space-y-1 overflow-y-auto pl-5 font-semibold">
+              {editor.sources.map(source => <li key={source.id}>{source.label}</li>)}
+            </ul>
+          </div>
           <label className="block text-sm font-semibold">Local de destino
             <select className="portal-input mt-1" value={targetId} onChange={event => setTargetId(event.target.value)} required disabled={busy}>
               <option value="">Selecione…</option>
-              {entries.filter(venue => venue.id !== editor.venue.id).map(venue => <option key={venue.id} value={venue.id}>{venue.label}{venue.active ? '' : ' (inativo)'}</option>)}
+              {destinations.map(venue => <option key={venue.id} value={venue.id}>{venue.label}{venue.active ? '' : ' (inativo)'}</option>)}
             </select>
           </label>
           {target && <p className="text-sm">O cadastro seguirá o status do destino. O pedido de reserva será enviado {target.department ? 'à secretaria' : 'ao orientador'}.</p>}
@@ -143,7 +194,7 @@ export function DefenseLocationsPanel() {
         {error && <p role="alert" className="text-sm text-rose-800">{error}</p>}
         <div className="flex justify-end gap-2">
           <button type="button" className="portal-action" disabled={busy} onClick={() => setEditor(undefined)}>Fechar</button>
-          <button type="submit" className="portal-action portal-action-primary" disabled={busy}>
+          <button type="submit" className="portal-action portal-action-primary" disabled={busy || (editor.action === 'merge' && !target)}>
             {busy ? 'Salvando…' : editor.action === 'merge' ? 'Confirmar mescla' : 'Salvar local'}
           </button>
         </div>

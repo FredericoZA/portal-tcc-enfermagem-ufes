@@ -36,9 +36,10 @@ export function readDefenseVenueCatalog(
 
 export function changeDefenseVenueCatalog(
   catalog: DefenseLocationCatalog, withObserved: DefenseLocationCatalog, input: unknown,
+  referencedLocations: readonly string[] = [],
 ): DefenseLocationCatalog {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Informe a alteração do local.');
-  const { action, id, targetId, label: rawLabel, active } = input as Record<string, unknown>;
+  const { action, id, sourceIds, targetId, label: rawLabel, active } = input as Record<string, unknown>;
   const current = withObserved.entries.find(entry => entry.id === id);
   const keep = (next: DefenseVenue[], removeIds: string[] = []) => ({
     revision: catalog.revision + 1,
@@ -55,13 +56,28 @@ export function changeDefenseVenueCatalog(
     if (!current) throw new Error('Local não encontrado.');
     return keep([{...current, label, aliases: [...new Set([...current.aliases, current.label])].filter(alias => alias !== label)}]);
   }
+  if (action === 'merge') {
+    if (sourceIds !== undefined && id !== undefined) throw new Error('Informe apenas uma seleção de locais.');
+    const ids: unknown = sourceIds ?? [id];
+    if (!Array.isArray(ids) || !ids.length || ids.some(value => typeof value !== 'string' || !value)
+      || new Set(ids).size !== ids.length) throw new Error('Selecione ao menos um local válido para vincular.');
+    const target = withObserved.entries.find(entry => entry.id === targetId);
+    if (!target || ids.includes(target.id)) throw new Error('Escolha um destino diferente dos locais selecionados.');
+    const selected = new Set(ids);
+    const sources = withObserved.entries.filter(entry => selected.has(entry.id));
+    if (sources.length !== selected.size) throw new Error('Um dos locais selecionados mudou. Atualize a lista antes de vincular.');
+    const aliases = [...new Set([...target.aliases, ...sources.flatMap(source => [source.label, ...source.aliases])])]
+      .filter(alias => alias !== target.label);
+    return keep([{...target, aliases}], ids);
+  }
   if (!current) throw new Error('Local não encontrado.');
   if (action === 'toggle' && typeof active === 'boolean') return keep([{...current, active}]);
-  if (action === 'merge') {
-    const target = withObserved.entries.find(entry => entry.id === targetId);
-    if (!target || target.id === current.id) throw new Error('Escolha um local de destino diferente.');
-    const aliases = [...new Set([...target.aliases, current.label, ...current.aliases])].filter(alias => alias !== target.label);
-    return keep([{...target, aliases}], [current.id]);
+  if (action === 'delete') {
+    const names = new Set([current.label, ...current.aliases].map(defenseLocationNameKey));
+    if (!catalog.entries.some(entry => entry.id === current.id) || referencedLocations.some(name => names.has(defenseLocationNameKey(name)))) {
+      throw new Error('Este local aparece no cadastro ou no histórico de um TCC. Desative o local ou vincule o nome a outro local.');
+    }
+    return keep([], [current.id]);
   }
   throw new Error('Alteração de local inválida.');
 }

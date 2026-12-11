@@ -40,3 +40,14 @@ export function duplicateAccessNames(groups: AuthorizedStudent[][]) {
   }
   return [...candidates.values()].filter(matches => matches.length > 1);
 }
+
+/** The key binds approval to the exact addresses and versions shown by the Portal. */
+export function suggestedEmailLinks(groups: AuthorizedStudent[][]) {
+  const eligible = groups.filter(group => group.every(entry => entry.active && !entry.manualRevocation));
+  return duplicateAccessNames(eligible).map(matches => {
+    const entries = matches.flat();
+    const reviewed = [...entries].sort((a, b) => a.id.localeCompare(b.id) || a.email.localeCompare(b.email));
+    const key = JSON.stringify(reviewed.map(entry => [entry.id, entry.nome, entry.email, entry.updatedAt, entry.linkedEmailGroup]));
+    return { key, name: matches[0][0].nome, entries };
+  }).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+}

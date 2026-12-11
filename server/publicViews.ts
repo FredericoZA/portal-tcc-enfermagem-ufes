@@ -13,6 +13,7 @@ import {repositoryDefenseLocation} from '../src/utils/repositoryDefenseLocation'
 import {normalizeAcademicKeyword} from '../src/utils/academicTextCase';
 import {normalizePersonName} from '../src/utils/personNameCase';
 import type { ProcessData, SignatureJob } from '../src/types';
+import { defenseAtaGenerated } from '../src/utils/documentSignatureState';
 import {advisorInstitutionResolver,ufesFacultyInstitution} from './ufesFacultyInstitution';
 
 export type PublicArtifactState = 'NOT_PRESENTED' | 'PRIVATE' | 'PUBLIC';
@@ -43,7 +44,7 @@ function personName(value: { nome?: string; email?: string; tratamento?: string;
  * Contrato mínimo do calendário anônimo. Não leva acervo, avaliação, matrícula,
  * e-mail, IDs internos de pessoas ou vínculos do Drive.
  */
-export function publicCalendarView(process: ProcessData) {
+export function publicCalendarView(process: ProcessData, jobs: readonly SignatureJob[] = []) {
   const receiptCount = reservationReceipts(process).length;
   return {
     id: process.protocolo,
@@ -65,6 +66,7 @@ export function publicCalendarView(process: ProcessData) {
       titulacao: member.titulacao,
     })),
     defesa: {
+      ataGenerated: defenseAtaGenerated(process, jobs),
       startAt: process.defesa.startAt,
       endAt: process.defesa.endAt,
       local: process.defesa.local,
@@ -179,8 +181,10 @@ export function publicRepositoryView(process: ProcessData) {
 }
 
 /** Compatibilidade da antiga rota pública /api/processes sem ampliar dados. */
-export function publicLegacyProcessView(process: ProcessData) {
-  return process.status === 'CONCLUIDO' ? publicRepositoryView(process) : publicCalendarView(process);
+export function publicLegacyProcessView(process: ProcessData, jobs: readonly SignatureJob[] = []) {
+  if (process.status !== 'CONCLUIDO') return publicCalendarView(process, jobs);
+  const view = publicRepositoryView(process);
+  return {...view, defesa:{...view.defesa, ataGenerated:defenseAtaGenerated(process, jobs)}};
 }
 
 

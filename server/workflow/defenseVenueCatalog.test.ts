@@ -40,3 +40,47 @@ test('rename and merge correct upcoming document inputs without mutating origina
   assert.equal(processWithDefenseLocationNames(source,inactive).defesa.local,label);
   assert.equal(isManagedDefenseLocation(label,renamed.entries),false);
 });
+
+test('merge groups stored and historical locations in one revision and keeps the destination policy', () => {
+  const initial = readDefenseVenueCatalog(undefined, []);
+  const target = initial.entries.find(entry => entry.label === DEFAULT_DEFENSE_LOCATIONS[0])!;
+  const source = initial.entries.find(entry => entry.label === DEFAULT_DEFENSE_LOCATIONS[2])!;
+  const other = 'Auditório do campus — grafia histórica';
+  const untouched = 'Sala de defesa não selecionada';
+  const observed = readDefenseVenueCatalog(initial, [], [other, untouched]);
+  const historical = observed.entries.find(entry => entry.label === other)!;
+  const change = {action:'merge', sourceIds:[source.id, historical.id], targetId:target.id};
+
+  const next = changeDefenseVenueCatalog(initial, observed, change);
+  assert.equal(next.revision, initial.revision + 1);
+  assert.equal(next.entries.some(entry => entry.id === source.id || entry.id === historical.id), false);
+  const destination = next.entries.find(entry => entry.id === target.id)!;
+  assert.deepEqual(destination, {...target, aliases: [...new Set([...target.aliases, source.label, ...source.aliases, other])]});
+  assert.equal(isManagedDefenseLocation(other, next.entries), true);
+  assert.equal(readDefenseVenueCatalog(next, [], [other, untouched]).entries.some(entry => entry.label === untouched), true);
+
+  const before = structuredClone(initial);
+  assert.throws(() => changeDefenseVenueCatalog(initial, observed, {...change, sourceIds:[source.id,'missing']}), /mudou/);
+  assert.throws(() => changeDefenseVenueCatalog(initial, observed, {...change, sourceIds:[source.id,target.id]}), /destino diferente/);
+  assert.throws(() => changeDefenseVenueCatalog(initial, observed, {...change, sourceIds:[source.id,source.id]}), /local válido/);
+  assert.deepEqual(initial, before);
+});
+
+test('deletion removes an unused venue and preserves any venue referenced under a current or linked name', () => {
+  const initial = readDefenseVenueCatalog(undefined, []);
+  const venue = initial.entries.find(entry => entry.label === DEFAULT_DEFENSE_LOCATIONS[0])!;
+  const observedName = 'Local de registro histórico avulso';
+  const observed = readDefenseVenueCatalog(initial, [], [observedName]);
+  const observedId = observed.entries.find(entry => entry.label === observedName)!.id;
+  const before = structuredClone(initial);
+  const deletion = {action:'delete', id:venue.id};
+  for (const name of [venue.label, ...venue.aliases]) {
+    assert.throws(() => changeDefenseVenueCatalog(initial, observed, deletion, [name]), /histórico de um TCC/);
+  }
+  assert.throws(() => changeDefenseVenueCatalog(initial, observed, {action:'delete', id:observedId}, [observedName]), /histórico de um TCC/);
+  assert.deepEqual(initial, before);
+  const next = changeDefenseVenueCatalog(initial, observed, deletion, []);
+  assert.equal(next.revision, initial.revision + 1);
+  assert.equal(readDefenseVenueCatalog(next, []).entries.some(entry => entry.id === venue.id), false);
+  assert.equal(next.entries.length, initial.entries.length - 1);
+});

@@ -85,7 +85,7 @@ export function LinkEmailsDialog({ onClose, onLinked }: { onClose: () => void; o
             {pending && <button type="button" className="portal-action" disabled={busy} onClick={() => { setPending(undefined); setError(''); }}>Trocar e-mail ou pedir outro código</button>}
           </div>
         </form>}
-        {!profile.canLink && <p className="text-sm">A vinculação está disponível para contas ativas de participantes do Portal.</p>}
+        {!profile.canLink && <p className="text-sm">{profile.unavailableReason ?? 'Solicite ao Master a vinculação de endereços para esta conta.'}</p>}
       </div>}
       {message && <p role="status" className="mt-3 text-sm text-emerald-800">{message}</p>}
       {error && <p role="alert" className="mt-3 text-sm text-rose-800">{error}</p>}

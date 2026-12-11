@@ -1,19 +1,26 @@
 import type {Express} from 'express';
-import type {GlobalSettings,GoogleCalendarSyncedEvent,ProcessData} from '../src/types';
+import type {GlobalSettings,GoogleCalendarSyncedEvent,ProcessData,SignatureJob} from '../src/types';
 import {publicCalendarView} from './publicViews';
 import {isDefenseOnCalendar,isDefenseReservationDeclined} from '../src/utils/defenseReservationState';
 import {defenseEndAt} from '../src/utils/defenseSchedule';
 import {formatStudentsString} from '../src/utils/formatters';
 import {resolveInstallationProfile} from '../src/utils/installationProfile';
 
-type CalendarSnapshot={processes?:ProcessData[];settings?:Pick<GlobalSettings,'installationProfile'>};
+type CalendarSnapshot={processes?:ProcessData[];signatureJobs?:SignatureJob[];settings?:Pick<GlobalSettings,'installationProfile'>};
 export interface PublicCalendarData {processes:ReturnType<typeof publicCalendarView>[];googleEvents:GoogleCalendarSyncedEvent[];}
 /** Project only public fields from one committed snapshot, never from a mutating global runtime. */
 export function projectPublicCalendarData(snapshot:CalendarSnapshot):PublicCalendarData {
  if(!Array.isArray(snapshot.processes))throw new Error('Calendário sem estado confirmado.');
  const processes=snapshot.processes.filter(p=>p.status!=='EM_RASCUNHO'&&isDefenseOnCalendar(p));
  const fallbackLocation=resolveInstallationProfile(snapshot.settings).defaultDefenseLocation;
- return {processes:processes.map(publicCalendarView),googleEvents:processes.filter(p=>p.defesa.localStatus==='CONFIRMADO'&&!isDefenseReservationDeclined(p)).map(p=>({
+ const ataJobsByProcess = new Map<string, SignatureJob[]>();
+ for (const job of snapshot.signatureJobs ?? []) {
+  if (job.documentType !== 'ATA') continue;
+  const jobs = ataJobsByProcess.get(job.processId);
+  if (jobs) jobs.push(job);
+  else ataJobsByProcess.set(job.processId, [job]);
+ }
+ return {processes:processes.map(p=>publicCalendarView(p,ataJobsByProcess.get(p.id))),googleEvents:processes.filter(p=>p.defesa.localStatus==='CONFIRMADO'&&!isDefenseReservationDeclined(p)).map(p=>({
   id:`gcal-${p.protocolo}`,portalTccProtocol:p.protocolo,summary:`Defesa de TCC - Apresentação: ${formatStudentsString(p.aluno1,p.aluno2)}`,
   description:`Trabalho: ${p.titulo}\nOrientador: ${p.orientador?.nome||'Não definido'}${p.coorientador?`\nCoorientador: ${p.coorientador.nome}`:''}${p.banca?.length?`\nBanca: ${p.banca.map(b=>b.nome).join(', ')}`:''}\nProtocolo: ${p.protocolo}`,
   location:p.defesa.local||fallbackLocation,start:p.defesa.startAt,end:defenseEndAt(p.defesa.startAt),syncedAt:p.updatedAt||p.createdAt,

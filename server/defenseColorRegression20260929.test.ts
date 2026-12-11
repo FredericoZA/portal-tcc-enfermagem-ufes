@@ -1,17 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { getDefenseStateFromTimes } from '../src/utils/defenseSemantics';
 
 import { readPortalCss } from './testUtils/portalCss';
 const source = (path: string) => readFile(path, 'utf8');
-
-test('estado cromático da defesa depende somente do início comparado ao agora', () => {
-  const now = Date.parse('2026-09-29T15:00:00-03:00');
-  assert.equal(getDefenseStateFromTimes('2026-09-29T14:59:59-03:00', undefined, now), 'defended');
-  assert.equal(getDefenseStateFromTimes('2026-09-29T15:00:00-03:00', undefined, now), 'upcoming');
-  assert.equal(getDefenseStateFromTimes('2026-09-30T09:00:00-03:00', undefined, now), 'upcoming');
-});
 
 test('paleta de defesa usa verde e amarelo foscos canônicos', async () => {
   const css = await readPortalCss();

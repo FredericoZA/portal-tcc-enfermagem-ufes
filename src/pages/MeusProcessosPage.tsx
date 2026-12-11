@@ -119,7 +119,7 @@ export const ROLE_CONFIGS: Record<ProcessRoleCategory, { label: string; badgeLab
 const ROLE_TONES: Record<ProcessRoleCategory, string> = {
   ALUNO: 'student',
   BANCA: 'board',
-  COORIENTADOR: 'board',
+  COORIENTADOR: 'coadvisor',
   AVALIADOR: 'evaluator',
   VISUALIZADOR: 'viewer',
 };
@@ -129,7 +129,7 @@ export const MeusProcessosPage: React.FC<MeusProcessosPageProps> = ({
   onNavigateToWizard,
   onManageEmailLinks,
 }) => {
-  const { userEmail, memberships, isMasterAdmin, isCommissionPresident, isAuthenticated, viewingAccount, canRegisterProcess, settings, refreshAuth } = useAuth();
+  const { userEmail, memberships, isMasterAdmin, isAuthenticated, canRegisterProcess, settings, refreshAuth } = useAuth();
   const [showEmailLink, setShowEmailLink] = useState(false);
   const installationProfile=resolveInstallationProfile(settings);
   const [processes, setProcesses] = useState<ProcessData[]>([]);
@@ -254,7 +254,7 @@ export const MeusProcessosPage: React.FC<MeusProcessosPageProps> = ({
     return counts;
   }, [processes, userEmail, memberships]);
 
-  const canCreateStudentTcc = canRegisterProcess && roleCounts.ALUNO === 0;
+  const canCreateStudentTcc = canRegisterProcess && (isMasterAdmin || roleCounts.ALUNO === 0);
 
   // Cada participação tem seu filtro; acompanhamento permanece disponível quando aplicável.
   const availableCategories: ProcessRoleCategory[] = React.useMemo(() => {
@@ -643,8 +643,8 @@ export const MeusProcessosPage: React.FC<MeusProcessosPageProps> = ({
               </div>
 
               <div className="portal-sheet-toolbar shrink-0">
-                <div className="portal-sheet-toolbar-actions">
-                  {canCreateStudentTcc && meusProcessosTextFormat.showCadastrarTrabalhoButton !== false && (
+                {canCreateStudentTcc && (
+                  <div className="portal-sheet-toolbar-actions">
                     <button
                       id="meus-processos-btn-novo"
                       type="button"
@@ -655,14 +655,16 @@ export const MeusProcessosPage: React.FC<MeusProcessosPageProps> = ({
                       <GraduationCap className="h-3.5 w-3.5" />
                       <span>Cadastrar TCC</span>
                     </button>
-                  )}
-                  {isAuthenticated && !viewingAccount && (isMasterAdmin || !isCommissionPresident) && (
+                  </div>
+                )}
+                {isAuthenticated && (
+                  <div className="portal-sheet-toolbar-actions">
                     <button type="button" onClick={isMasterAdmin ? onManageEmailLinks : () => setShowEmailLink(true)} className="portal-primary-register-btn">
                       <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>Vincular e-mails</span>
                     </button>
-                  )}
-                </div>
+                  </div>
+                )}
                 <div className="portal-sheet-toolbar-terminal">
                   <SearchPopover
                     value={searchTerm}

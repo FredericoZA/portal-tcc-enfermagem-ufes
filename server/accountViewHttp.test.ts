@@ -135,6 +135,15 @@ test('Master operates a selected account within its permissions and leaves a Mas
     assert.equal((await request(`/api/processes/${DEMO_PROCESSES[0].id}/documents`, viewingStudent)).status, 200);
     assert.equal((await request('/api/admin/audit-logs', viewingStudent)).status, 403);
     const beforeReadOnly = await readFile(statePath, 'utf8');
+    const ownLinks = await request('/api/me/linked-emails', studentSession);
+    assert.equal(ownLinks.status, 200);
+    assert.equal((await ownLinks.json()).canLink, true);
+    const observedLinks = await request('/api/me/linked-emails', viewingStudent);
+    assert.equal(observedLinks.status, 200);
+    assert.equal((await observedLinks.json()).canLink, false);
+    const blockedLinkCode = await request('/api/me/linked-emails/request-code', viewingStudent, 'POST', {email:'more@example.invalid'});
+    assert.equal(blockedLinkCode.status, 403);
+    assert.equal((await blockedLinkCode.json()).code, 'ACCOUNT_VIEW_READ_ONLY');
     const blocked = await request('/api/notification-preferences', viewingStudent, 'PATCH', { email: false });
     assert.equal(blocked.status, 403);
     assert.equal((await blocked.json()).code, 'ACCOUNT_VIEW_READ_ONLY');

@@ -4,7 +4,7 @@ import {isDeepStrictEqual} from 'node:util';
 import {existingSignatureJobPatch} from './signatureJobPatch';
 import {documentModelPublicationPatch} from './documentModelPatch';
 import {RuntimeSnapshotReadBudget,readSnapshotWithTransportRecovery,snapshotTransportFailure} from './runtimeSnapshotRead';
-import type {GlobalSettings, ProcessData} from '../../src/types';
+import type {GlobalSettings, ProcessData, SignatureJob} from '../../src/types';
 import type {RegistrationDraft} from '../../src/types/workflowOperations';
 import { createHash, createHmac, randomUUID } from 'node:crypto';
 import { storePrivatePortalImage, readPrivatePortalImage, normalizePortalImage, type PrivatePortalImage } from './googleDriveImages';
@@ -317,12 +317,13 @@ export async function loadRetainedProcessProtocols(): Promise<string[]> {
 export async function loadPortalCalendarSnapshot(timeoutMs=12_000): Promise<{
   revision: number;
   processes: ProcessData[];
+  signatureJobs?: SignatureJob[];
   settings?: Pick<GlobalSettings, 'installationProfile'>;
 } | null> {
   if (!getSupabaseRuntimeStatus().durablePersistenceReady) return null;
   const query = new URLSearchParams({
     id: 'eq.global',
-    select: 'revision,processes:payload->processes,installationProfile:payload->settings->installationProfile',
+    select: 'revision,processes:payload->processes,signatureJobs:payload->signatureJobs,installationProfile:payload->settings->installationProfile',
     limit: '1',
   });
   const response = await readSupabase(`${stateEndpoint()}?${query}`, timeoutMs);
@@ -331,9 +332,9 @@ export async function loadPortalCalendarSnapshot(timeoutMs=12_000): Promise<{
   if (!Array.isArray(rows) || !Array.isArray(rows[0]?.processes)) {
     throw new Error('O Supabase retornou dados inválidos para o calendário.');
   }
-  const {revision, processes, installationProfile} = rows[0];
+  const {revision, processes, signatureJobs, installationProfile} = rows[0];
   if (!Number.isSafeInteger(revision) || revision < 1) throw new Error('Revisão do calendário inválida.');
-  return {revision, processes, settings: installationProfile ? {installationProfile} : undefined};
+  return {revision, processes, ...(Array.isArray(signatureJobs) ? {signatureJobs} : {}), settings: installationProfile ? {installationProfile} : undefined};
 }
 
 /** Resolve an image's Drive location without reading the private academic snapshot. */

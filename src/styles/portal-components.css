@@ -1447,7 +1447,7 @@ button[aria-label^="Configurar exibição"],
 }
 
 
-/* Portal TCC13 — Detalhes do TCC: uma única caixa de trabalho sob o fluxo. */
+/* Detalhes do TCC: o fichário reúne as seções acima do fluxo. */
 .portal-tcc-workspace {
   background: var(--portal-surface-page);
 }
@@ -1642,9 +1642,16 @@ button[aria-label^="Configurar exibição"],
   min-height: 0;
 }
 
+.portal-settings-sheet-backdrop {
+  padding-block: clamp(40px, 6dvh, 64px);
+  padding-inline: clamp(44px, 4vw, 72px);
+}
+
 .portal-settings-workspace[data-portal-sheet-workspace="true"] {
-  width: calc(100vw - 48px);
-  height: calc(100dvh - 48px);
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  max-height: 100%;
 }
 
 .portal-settings-workspace[data-portal-sheet-workspace="true"] .portal-settings-workspace-divider {
@@ -1653,6 +1660,10 @@ button[aria-label^="Configurar exibição"],
   height: 15px;
   min-height: 15px;
   background: var(--portal-surface-inner);
+}
+
+.portal-settings-workspace:has(#defense-locations-panel) > .portal-settings-workspace-divider {
+  display: none;
 }
 
 .portal-settings-workspace[data-portal-sheet-workspace="true"] .portal-settings-single-pane,
@@ -1689,6 +1700,28 @@ button[aria-label^="Configurar exibição"],
   border-radius: 0;
   box-shadow: none;
   scrollbar-gutter: auto;
+}
+
+#defense-locations-panel .portal-spreadsheet-scroll-host {
+  scrollbar-gutter: stable;
+  scrollbar-width: auto;
+  scrollbar-color: auto;
+}
+
+#defense-locations-panel .portal-spreadsheet-scroll-host::-webkit-scrollbar {
+  width: 12px;
+  height: 12px;
+}
+
+#defense-locations-panel .portal-spreadsheet-scroll-host::-webkit-scrollbar-track,
+#defense-locations-panel .portal-spreadsheet-scroll-host::-webkit-scrollbar-corner {
+  background: var(--portal-surface-card);
+}
+
+#defense-locations-panel .portal-spreadsheet-scroll-host::-webkit-scrollbar-thumb {
+  background: var(--portal-text-muted);
+  border: 3px solid var(--portal-surface-card);
+  border-radius: var(--portal-control-radius);
 }
 
 .portal-settings-workspace[data-portal-sheet-workspace="true"] .portal-spreadsheet-table {
@@ -1858,8 +1891,11 @@ button[aria-label^="Configurar exibição"],
 }
 
 @media (max-width: 640px) {
-  .portal-settings-workspace,
-  .portal-settings-workspace[data-portal-sheet-workspace="true"] {
+  .portal-settings-sheet-backdrop {
+    padding: 32px 22px;
+  }
+
+  .portal-settings-workspace:not([data-portal-sheet-workspace="true"]) {
     width: calc(100vw - 24px);
     max-width: calc(100vw - 24px);
     max-height: calc(100dvh - 24px);
@@ -2114,46 +2150,84 @@ button:has(svg[class*="lucide-trash"]) svg[class*="lucide-trash"] {
 
 .portal-process-progress {
   container-type: inline-size;
-  padding: 7px 10px;
+  margin-top: 12px;
+  padding: 8px;
   border: 1px solid var(--portal-border);
   border-radius: 9px;
   background: var(--portal-surface-panel);
   color: var(--portal-text-muted);
   font-size: var(--portal-type-content);
-  line-height: 1.35;
+  line-height: 1.3;
 }
 .portal-process-progress-heading {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
-  gap: 3px 12px;
+  gap: 4px 12px;
+  padding-inline: 4px;
+  font-weight: 650;
 }
 .portal-process-progress-heading strong { color: var(--portal-brand-header); }
 .portal-process-progress-list {
   display: grid;
   grid-template-columns: repeat(8, minmax(0, 1fr));
-  gap: 4px;
-  margin: 5px 0 0;
+  gap: 6px;
+  margin: 8px 0 0;
   padding: 0;
   list-style: none;
 }
 .portal-process-progress-list > li {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  justify-items: center;
+  align-items: center;
+  gap: 4px;
   min-width: 0;
-  border-top: 3px solid var(--portal-border);
-  padding-top: 3px;
+  padding: 6px 4px;
+  border: 1px solid var(--portal-border);
+  border-radius: 8px;
+  background: var(--portal-surface-page);
   text-align: center;
 }
-.portal-process-progress-list > li[data-progress-state="complete"] {
-  border-color: var(--portal-brand-action-border);
+.portal-process-progress-marker {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--portal-border);
+  border-radius: 50%;
+  color: var(--portal-brand-action);
+  font-weight: 800;
+}
+.portal-process-progress-list > li[data-progress-state="complete"] .portal-process-progress-marker,
+.portal-process-progress-list > li[aria-current="step"] .portal-process-progress-marker {
+  border-color: var(--portal-brand-action);
+  background: var(--portal-brand-action);
+  color: white;
 }
 .portal-process-progress-list > li[aria-current="step"] {
-  border-color: var(--portal-brand-header);
+  border-color: var(--portal-brand-action);
+}
+.portal-process-progress-label {
   color: var(--portal-text-dark);
-  font-weight: 700;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.portal-process-progress-status { font-size: 10px; }
+.portal-process-progress-list > li[aria-current="step"] .portal-process-progress-status {
+  color: var(--portal-brand-header);
+  font-weight: 750;
 }
 @container (max-width: 695px) {
-  .portal-process-progress-list > li { padding-top: 0; }
-  .portal-process-progress-label { display: none; }
+  .portal-process-progress-list {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 4px;
+  }
+  .portal-process-progress-list > li { padding-inline: 0; }
+}
+@container (max-width: 328px) {
+  .portal-process-progress-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .portal-process-progress-list > li { padding-inline: 4px; }
 }
 
 /* Detalhes do TCC: ficha compacta, banca em planilha e preferências de publicação. */
@@ -2197,13 +2271,14 @@ button:has(svg[class*="lucide-trash"]) svg[class*="lucide-trash"] {
 .portal-tcc-inline-edit { cursor: text; }
 .portal-tcc-inline-edit:focus-visible { outline: 2px solid var(--portal-brand-header); outline-offset: 2px; }
 
-/* TCC: abas de fichário ligadas à folha selecionada. */
+/* A borda inferior das abas forma a borda superior do painel. */
 .portal-tcc-workspace-tabs .portal-tcc-tab-list {
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: minmax(0, 1fr);
-  align-items: end;
+  align-items: stretch;
   gap: 5px;
+  background: linear-gradient(var(--portal-border), var(--portal-border)) bottom / 100% 1px no-repeat;
 }
 .portal-tcc-workspace-tabs .portal-tcc-tab-list > button {
   display: flex;
@@ -2212,8 +2287,8 @@ button:has(svg[class*="lucide-trash"]) svg[class*="lucide-trash"] {
   gap: 7px;
   min-width: 0;
   min-height: 50px;
+  margin-top: 10px;
   padding: 7px 9px;
-  margin-bottom: -1px;
   border: 1px solid var(--portal-border);
   border-radius: 9px 9px 0 0;
   background: var(--portal-surface-card);
@@ -2224,29 +2299,25 @@ button:has(svg[class*="lucide-trash"]) svg[class*="lucide-trash"] {
   overflow-wrap: anywhere;
   white-space: normal;
 }
-.portal-tcc-workspace-tabs .portal-tcc-tab-list > button > svg {
-  color: var(--portal-brand-action);
-}
 .portal-tcc-workspace-tabs .portal-tcc-tab-list > button[aria-pressed="true"] {
-  position: relative;
-  z-index: 1;
   min-height: 60px;
-  border-color: var(--portal-brand-action-border);
-  border-top: 3px solid var(--portal-brand-header);
+  margin-top: 0;
   border-bottom-color: var(--portal-surface-panel);
-  background: var(--portal-brand-sage);
-  color: var(--portal-brand-header);
+  background: var(--portal-surface-panel);
   font-weight: 800;
 }
 .portal-tcc-workspace-tabs .portal-tcc-tab-list > button:not([aria-pressed="true"]):hover {
-  background: var(--portal-surface-panel);
-  color: var(--portal-brand-header);
+  border-color: var(--portal-surface-header);
 }
 .portal-tcc-workspace-tabs .portal-tcc-tab-list > button:focus-visible {
   outline: 2px solid var(--portal-focus);
   outline-offset: -4px;
 }
-.portal-tcc-workspace-content { border: 1px solid var(--portal-border); border-radius: 0 0 10px 10px; }
+.portal-tcc-workspace-content {
+  border: 1px solid var(--portal-border);
+  border-top: 0;
+  border-radius: 0 0 10px 10px;
+}
 .portal-process-ata-signature { max-width: 27rem; }
 .portal-action.portal-evaluation-reopen {
   background: var(--portal-danger);
@@ -2259,21 +2330,28 @@ button:has(svg[class*="lucide-trash"]) svg[class*="lucide-trash"] {
 }
 @media (max-width: 640px) {
   .portal-tcc-workspace-tabs .portal-tcc-tab-list {
-    grid-auto-flow: row;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    display: flex;
     gap: 4px;
+    overflow-x: auto;
+    scrollbar-width: none;
   }
   .portal-tcc-workspace-tabs .portal-tcc-tab-list > button {
-    min-height: 46px;
-    padding: 6px;
-    border-radius: 8px;
-    margin-bottom: 0;
+    flex: 1 0 78px;
+    flex-direction: column;
+    gap: 4px;
+    min-height: 52px;
+    padding: 6px 4px;
+    font-size: var(--portal-type-content);
+  }
+  .portal-tcc-workspace-tabs .portal-tcc-tab-list > button[data-process-tab="docs"] {
+    flex-basis: 96px;
+  }
+  .portal-tcc-workspace-tabs .portal-tcc-tab-list > button[data-process-tab="andamento"] {
+    flex-basis: 112px;
   }
   .portal-tcc-workspace-tabs .portal-tcc-tab-list > button[aria-pressed="true"] {
-    min-height: 54px;
-    border-bottom-color: var(--portal-brand-action-border);
+    min-height: 62px;
   }
-  .portal-tcc-workspace-content { margin-top: 4px; border-radius: 9px; }
 }
 .portal-tcc-workspace-content .portal-section-header { color: var(--portal-text-dark); }
 .portal-tcc-workspace-content .portal-section-header h2 { font-size: var(--portal-type-content); font-weight: 700; letter-spacing: .02em; text-transform: none; }

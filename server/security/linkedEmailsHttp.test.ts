@@ -1,14 +1,14 @@
 import { strict as assert } from 'node:assert';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import type { AuthorizedStudent, ProcessData, ProcessMembership } from '../../src/types';
 import { DEMO_PROCESSES, INITIAL_SETTINGS } from '../../src/services/demoSeed';
-import { accessGroupKey, duplicateAccessNames, groupAccessEntries } from '../../src/utils/linkedEmailAccounts';
+import { accessGroupKey, duplicateAccessNames, groupAccessEntries, suggestedEmailLinks } from '../../src/utils/linkedEmailAccounts';
 
 test('access display deduplicates repeated records without merging same-name accounts', () => {
   const entry: AuthorizedStudent = {
@@ -28,6 +28,8 @@ test('verified linked addresses share TCCs while preserving process permissions 
   const directory = await mkdtemp(path.join(tmpdir(), 'portal-linked-emails-'));
   const stateFile = path.join(directory, 'portal-state.json');
   const master = 'master@fixture.invalid';
+  const president = 'presidente@ufes.br';
+  const presidentAlias = 'presidente@example.invalid';
   const student = 'joana@edu.ufes.br';
   const advisor = 'joana@ufes.br';
   const other = 'outro@edu.ufes.br';
@@ -55,10 +57,43 @@ test('verified linked addresses share TCCs while preserving process permissions 
     { id: item.id + '-student', processId: item.id, email: item.aluno1.email, roles: ['STUDENT'], active: true, createdAt: now, updatedAt: now },
     { id: item.id + '-advisor', processId: item.id, email: item.orientador.email, roles: ['ADVISOR'], active: true, createdAt: now, updatedAt: now },
   ]);
+  const additionalAccess = [
+    access('first-a', 'first-a@example.invalid', 'Pessoa Um', 'STUDENT'),
+    access('first-b', 'first-b@example.invalid', 'Pessoa Um', 'ADVISOR'),
+    access('second-a', 'second-a@example.invalid', 'Pessoa Dois', 'STUDENT'),
+    access('second-b', 'second-b@example.invalid', 'Pessoa Dois', 'ADVISOR'),
+    access('conflict-a', 'conflict-a@example.invalid', 'Pessoa com Conflito', 'STUDENT'),
+    access('conflict-b', 'conflict-b@example.invalid', 'Pessoa com Conflito', 'ADVISOR'),
+  ];
+  const conflict = buildProcess('conflicting-record', additionalAccess[4].email, additionalAccess[5].email);
+  conflict.protocolo = 'TCC - 09845';
+  conflict.aluno1.nome = additionalAccess[4].nome;
+  conflict.orientador.nome = additionalAccess[5].nome;
+  const presidencyRecords = [president, presidentAlias].map((email, index) => {
+    const process = buildProcess('presidency-record-' + index, `presidency-student-${index}@edu.ufes.br`, email);
+    process.protocolo = `TCC - 0985${index}`;
+    process.orientador.nome = 'Docente da Comissão';
+    return process;
+  });
+  for (const process of presidencyRecords) {
+    memberships.push({
+      id: process.id + '-advisor', processId: process.id, email: process.orientador.email,
+      roles: ['ADVISOR'], active: true, createdAt: now, updatedAt: now,
+    });
+  }
+  const privilegedAccess = [
+    access('president', president, 'Docente da Comissão', 'ADVISOR'),
+    access('president-alias', presidentAlias, 'Docente da Comissão', 'ADVISOR'),
+    access('master', master, 'Pessoa Master', 'ADVISOR'),
+    access('master-alias', 'master@example.invalid', 'Pessoa Master', 'ADVISOR'),
+  ];
   await writeFile(stateFile, JSON.stringify({
-    settings: { ...INITIAL_SETTINGS, masterEmail: master, ownerEmail: master },
-    processes: [first, second], memberships,
-    authorizedStudents: [access('student', student, 'Joana de Sá', 'STUDENT'), access('advisor', advisor, 'Joana de Sa', 'ADVISOR'), access('other', other, 'Outra Pessoa', 'STUDENT')],
+    settings: {
+      ...INITIAL_SETTINGS, masterEmail: master, ownerEmail: master,
+      commissionPresidentEmail: president, masterRecoveryEmails: [president],
+    },
+    processes: [first, second, conflict, ...presidencyRecords], memberships,
+    authorizedStudents: [access('student', student, 'Joana de Sá', 'STUDENT'), access('advisor', advisor, 'Joana de Sa', 'ADVISOR'), access('other', other, 'Outra Pessoa', 'STUDENT'), ...additionalAccess, ...privilegedAccess],
   }));
   const listener = createServer();
   listener.listen(0, '127.0.0.1');
@@ -136,6 +171,56 @@ test('verified linked addresses share TCCs while preserving process permissions 
     const studentSession = await signIn(student);
     const outsiderSession = await signIn(other);
     const masterSession = await signIn(master);
+    const getAccess = async (): Promise<AuthorizedStudent[]> => {
+      const response = await request('/admin/access-list', masterSession);
+      assert.equal(response.status, 200);
+      return response.json();
+    };
+    const suggestionFor = async (id: string) => {
+      const result = suggestedEmailLinks(groupAccessEntries(await getAccess())).find(suggestion =>
+        suggestion.entries.some(entry => entry.id === id));
+      assert.ok(result, 'a suggestion exists for the test identity');
+      return result.key;
+    };
+    const batch = (keys: string[], session=masterSession) => request(
+      '/admin/access-list/link-emails', session, { suggestionKeys: keys },
+    );
+    const firstKey = await suggestionFor('first-a');
+    const oldSecondKey = await suggestionFor('second-a');
+    const conflictKey = await suggestionFor('conflict-a');
+    const conflictMembers = JSON.parse(conflictKey).map(entry => entry[0]);
+    assert.deepEqual(conflictMembers, ['conflict-a','conflict-b']);
+    const loadedConflict = (await (await request('/processes', masterSession)).json() as ProcessData[]).find(item => item.id === conflict.id);
+    assert.ok(loadedConflict);
+    assert.equal(loadedConflict.aluno1.email, additionalAccess[4].email);
+    assert.equal(loadedConflict.orientador.email, additionalAccess[5].email);
+    assert.equal((await batch([firstKey, oldSecondKey], '')).status, 401);
+    assert.equal((await batch([firstKey, oldSecondKey], studentSession)).status, 403);
+    assert.equal((await batch([firstKey, firstKey])).status, 400);
+    assert.equal((await batch([firstKey, conflictKey])).status, 409);
+    assert.ok((await getAccess()).filter(entry => entry.id.startsWith('first-')).every(entry => !entry.linkedEmailGroup));
+
+    const changed = await request('/admin/access-list/second-a', masterSession, {nome:'Pessoa Dóis'}, 'PATCH');
+    assert.equal(changed.status, 200, await changed.clone().text());
+    assert.equal((await batch([firstKey, oldSecondKey])).status, 409);
+    assert.ok((await getAccess()).filter(entry => /^(first|second)-/.test(entry.id)).every(entry => !entry.linkedEmailGroup));
+
+    const currentSecondKey = await suggestionFor('second-a');
+    const merged = await batch([firstKey, currentSecondKey]);
+    assert.equal(merged.status, 200, await merged.clone().text());
+    assert.deepEqual(await merged.json(), {linked:true,groupCount:2});
+    const saved = JSON.parse(await readFile(stateFile, 'utf8'));
+    const linkOf = (id: string) => (saved.authorizedStudents as AuthorizedStudent[]).find(entry => entry.id === id)?.linkedEmailGroup;
+    assert.ok(linkOf('first-a') && linkOf('second-a'));
+    assert.equal(linkOf('first-a'), linkOf('first-b'));
+    assert.equal(linkOf('second-a'), linkOf('second-b'));
+    assert.notEqual(linkOf('first-a'), linkOf('second-a'));
+    assert.equal(linkOf('conflict-a'), undefined);
+    assert.deepEqual(saved.auditLogs.filter(log => log.action === 'VINCULACAO_EMAIL_MASTER').map(log => log.after.entries.sort()), [
+      ['first-a','first-b'], ['second-a','second-b'],
+    ]);
+    assert.equal((await batch([firstKey,currentSecondKey])).status, 409);
+
     assert.equal((await request('/me/linked-emails')).status, 401);
     assert.deepEqual(await visible(studentSession), [first.id]);
     assert.equal((await request('/me/linked-emails/request-code', studentSession, { email: master })).status, 409);
@@ -179,6 +264,55 @@ test('verified linked addresses share TCCs while preserving process permissions 
     assert.equal((await request(`/admin/access-list/${encodeURIComponent(linkedEntry.id)}/unlink-email`, masterSession, {})).status, 200);
     assert.deepEqual(await visible(aliasSession), []);
     assert.equal((await request('/me/linked-emails/request-code', aliasSession, { email: 'unrelated@example.invalid' })).status, 403);
+
+    const legacyMerge = (entryIds: string[]) => request('/admin/access-list/link-emails', masterSession, { entryIds });
+    assert.equal((await legacyMerge(['master', 'master-alias'])).status, 409);
+    assert.equal((await batch([await suggestionFor('master')])).status, 409);
+    const presidentSession = await signIn(president);
+    const alternateSession = await signIn(presidentAlias);
+    assert.deepEqual(await visible(presidentSession), [presidencyRecords[0].id]);
+    assert.deepEqual(await visible(alternateSession), [presidencyRecords[1].id]);
+    assert.equal((await request('/me/linked-emails/request-code', alternateSession, { email: president })).status, 409);
+    assert.equal((await request('/me/linked-emails/request-code', presidentSession, { email: presidentAlias })).status, 403);
+
+    const presidencyKey = await suggestionFor('president');
+    assert.equal((await batch([presidencyKey], presidentSession)).status, 403);
+    const legacyResult = await legacyMerge(['president', 'president-alias']);
+    assert.equal(legacyResult.status, 200, await legacyResult.clone().text());
+    assert.equal((await request('/admin/access-list/president-alias/unlink-email', masterSession, {})).status, 200);
+    const approved = await batch([await suggestionFor('president')]);
+    assert.equal(approved.status, 200, await approved.clone().text());
+    const expectedTccs = presidencyRecords.map(process => process.id);
+    assert.deepEqual(await visible(presidentSession), expectedTccs);
+    assert.deepEqual(await visible(alternateSession), expectedTccs);
+    assert.equal((await request(`/processes/${presidencyRecords[0].id}/evaluation/draft`, alternateSession)).status, 200);
+
+    const rolesFor = async (session: string) => (await (await request('/me', session)).json()).globalRoles;
+    assert.deepEqual(await rolesFor(presidentSession), ['COMMISSION_PRESIDENT']);
+    assert.deepEqual(await rolesFor(alternateSession), []);
+    assert.equal((await request('/president/signature-queue', presidentSession)).status, 200);
+    assert.equal((await request('/president/signature-queue', alternateSession)).status, 403);
+    for (const process of presidencyRecords) {
+      const detailPath = `/processes/${process.id}/detail`;
+      assert.equal((await (await request(detailPath, alternateSession)).json()).signatureRequiresInstitutionalLogin, true);
+      assert.equal((await (await request(detailPath, presidentSession)).json()).signatureRequiresInstitutionalLogin, false);
+      for (const type of ['DECLARACAO', 'ATA']) {
+        const blocked = await request(`/processes/${process.id}/documents/${type}/sign`, alternateSession, { provider: 'GOV_BR' });
+        assert.equal(blocked.status, 403);
+        assert.equal((await blocked.json()).code, 'INSTITUTIONAL_SIGNATURE_LOGIN_REQUIRED');
+      }
+      const release = await request(`/processes/${process.id}/evaluation`, alternateSession, { signatureProvider: 'ASTEN' });
+      assert.equal(release.status, 403);
+      assert.equal((await release.json()).code, 'INSTITUTIONAL_SIGNATURE_LOGIN_REQUIRED');
+      const signAsInstitution = await request(`/processes/${process.id}/documents/ATA/sign`, presidentSession, { provider: 'GOV_BR' });
+      assert.equal(signAsInstitution.status, 409, await signAsInstitution.clone().text());
+      assert.equal((await signAsInstitution.json()).code, 'DOCUMENT_MODEL_REQUIRED');
+    }
+    assert.equal((await request('/admin/access-list', alternateSession)).status, 403);
+    assert.equal((await request('/me/linked-emails/request-code', alternateSession, { email: 'third@example.invalid' })).status, 403);
+    assert.equal((await request('/admin/access-list/president-alias/unlink-email', masterSession, {})).status, 200);
+    assert.deepEqual(await visible(presidentSession), [presidencyRecords[0].id]);
+    assert.deepEqual(await visible(alternateSession), [presidencyRecords[1].id]);
   } finally {
     await stop();
     await rm(directory, { recursive: true, force: true });

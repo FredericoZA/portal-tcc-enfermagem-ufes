@@ -4,6 +4,7 @@ import express from 'express';
 import {createServer} from 'node:http';
 import {readFileSync} from 'node:fs';
 import {DEMO_PROCESSES} from '../src/services/demoSeed';
+import type {SignatureJob} from '../src/types';
 import {createPublicCalendarDataReader,installPublicCalendarDataRoute,projectPublicCalendarData} from './publicCalendarData';
 import {createRuntimeRequestQueue,attachRuntimeRequestLifecycle,beginRuntimeRequestTask} from './runtimeRequestQueue';
 function snapshot(){const p=structuredClone(DEMO_PROCESSES[0]);Object.assign(p,{id:'private-unit-id',protocolo:'TCC - 00002',status:'AGUARDANDO_ASSINATURA',createdByEmail:'private-author@example.invalid'});p.defesa={...p.defesa,startAt:'2026-11-09T13:00:00Z',localStatus:'CONFIRMADO',departmentEmail:'private-department@example.invalid'} as any;p.acervo={trabalhoCompletoFileId:'secret-file',trabalhoCompletoFileUrl:'https://private.invalid',publishFullWork:false} as any;return{processes:[p],settings:{masterEmail:'private-master@example.invalid'} as any,auditLogs:[{secret:'private-log'}]};}
@@ -13,6 +14,29 @@ test('public projection omits private contacts, identifiers, documents and draft
  const data=projectPublicCalendarData(state);assert.equal(data.processes.length,2);assert.equal(data.googleEvents.length,2);assert.equal(data.googleEvents[0].portalTccProtocol,'TCC - 00002');
  const json=JSON.stringify(data);assert.doesNotMatch(json,/@|secret-file|private\.invalid|private-log|private-unit-id|matricula|driveFileId|departmentEmail/);assert.ok(!Object.hasOwn(data.processes[0],'avaliacao'));
 });
+test('calendar turns green only after the current ata exists, even with no signatures',()=>{
+ const state=snapshot();
+ const process=state.processes[0];
+ process.avaliacao={status:'CONCLUIDO',documentRevision:5};
+ const job={processId:process.id,documentType:'ATA',sourceDataRevision:5,status:'QUEUED',signers:[]} as SignatureJob;
+ const generated=()=>projectPublicCalendarData({...state,signatureJobs:[job]}).processes[0].defesa.ataGenerated;
+
+ assert.equal(generated(),false,'submitted evaluation and queued job without a document');
+ job.driveUnsignedFileId='private-unsigned-ata-id';
+ assert.equal(generated(),true,'generated PDF with no signatures');
+ assert.doesNotMatch(JSON.stringify(projectPublicCalendarData({...state,signatureJobs:[job]})),/private-unsigned-ata-id|signatureJobs/);
+ job.sourceDataRevision=4;
+ assert.equal(generated(),false,'previous version');
+ job.sourceDataRevision=5;
+ job.status='CANCELED';
+ assert.equal(generated(),false,'canceled version');
+
+ process.avaliacao.reviewedAta={fileId:'private-registered-ata',version:2,verificationCode:'test-code'};
+ assert.equal(generated(),true,'registered ata before any provider request');
+ process.avaliacao.status='PENDENTE';
+ assert.equal(generated(),false,'reopened evaluation never inherits a previous green state');
+});
+
 test('unchanged revisions reuse only public projection; each read checks current revision and caller cannot mutate cache',async()=>{
  const h=fixture();const first=await h.read();first.processes[0].titulo='Caller mutation';await h.read();assert.deepEqual(h.state(),{reads:1,checks:2});assert.notEqual((await h.read()).processes[0].titulo,'Caller mutation');
  h.setRevision(2);const changed=snapshot();changed.processes[0].titulo='New committed title';h.setValue(changed);assert.equal((await h.read()).processes[0].titulo,'New committed title');assert.equal(h.state().reads,2);

@@ -123,8 +123,13 @@ test('rolagem canônica usa mouse no documento e wheel no mesmo host', () => {
   assert.match(runtime, /scrollLeft/);
 });
 
-test('quatro papéis usam famílias cromáticas amarelo, laranja, verde e azul', () => {
+test('quatro papéis usam tons distintos do verde mais escuro ao mais claro', () => {
   const css = readPortalCss();
-  for (const color of ['#fde68a', '#fecaca', '#bbf7d0', '#bfdbfe']) assert.match(css, new RegExp(color));
-  for (const border of ['#d4a300', '#dc2626', '#16a34a', '#2563eb']) assert.match(css, new RegExp(border));
+  const levels = ['student', 'board', 'evaluator', 'coadvisor'].map(role => {
+    const color = css.match(new RegExp(`--portal-role-${role}-border: #([0-9a-f]{6});`))?.[1];
+    assert.ok(color);
+    return [0, 2, 4].map(index => parseInt(color.slice(index, index + 2), 16));
+  });
+  assert.ok(levels.every(([red, green, blue]) => green > red && green > blue));
+  assert.ok(levels.slice(1).every((rgb, index) => rgb.every((channel, channelIndex) => channel > levels[index][channelIndex])));
 });

@@ -42,7 +42,7 @@ test('paginação fica no canto inferior direito e se recompõe após rerender',
   assert.match(css, /\.portal-spreadsheet-pager-controls[\s\S]*gap:\s*0/);
 });
 
-test('Meus TCCs mantém combinação de filtros com quatro cores bem separadas e Todos neutro', () => {
+test('Meus TCCs usa uma escala de quatro verdes nos papéis e mantém Todos neutro', () => {
   const page = read('src/pages/MeusProcessosPage.tsx');
   const tokens = readPortalCss();
   assert.match(page, /selectedRoleCategories/);
@@ -52,7 +52,10 @@ test('Meus TCCs mantém combinação de filtros com quatro cores bem separadas e
   assert.match(page, /PORTAL_SEMANTIC_COLORS\.processRole\.board/);
   assert.match(page, /PORTAL_SEMANTIC_COLORS\.processRole\.evaluator/);
   assert.match(page, /PORTAL_SEMANTIC_COLORS\.processRole\.viewer/);
-  for (const border of ['#d4a300', '#dc2626', '#16a34a', '#2563eb']) assert.match(tokens, new RegExp(border));
+  assert.match(page, /PORTAL_SEMANTIC_COLORS\.processRole\.coadvisor/);
+  for (const [role, color] of [['student', '#16a34a'], ['board', '#46b36b'], ['evaluator', '#78c690'], ['coadvisor', '#addbb8']]) {
+    assert.ok(tokens.includes(`--portal-role-${role}-border: ${color};`));
+  }
   assert.match(css, /portal-native-all-filter\[data-selected="true"\][\s\S]*background:\s*var\(--portal-neutral-bg\)/);
 });
 
