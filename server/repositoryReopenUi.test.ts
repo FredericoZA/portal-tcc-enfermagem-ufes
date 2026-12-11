@@ -18,7 +18,7 @@ function fixture(){
   apiClient:{reopenRepository:async(_id:string,reason:string)=>{assert.equal(reason,'Correção dos arquivos da entrega');state.posts++;return {id:'p',dataRevision:5,updatedAt:'now',acervo:{publishFullWork:false,publishExpandedAbstract:false,palavrasChave:['saúde'],resumoSintese:'Resumo'}};}},
   withBlockingPortalOperation:async(label:string,operation:()=>Promise<unknown>)=>{state.blocking.push(label);return operation();},
   loadData:async(options:any)=>{state.refreshes++;assert.equal(options.quiet,true);assert.equal(options.preserveAcervoDraft,true);},
-  setProcess:(value:unknown)=>{state.process=value;},setIsSubmittingAcervo:(value:boolean)=>{state.busy=value;},setRepositoryReopenNotice:(value:string)=>{state.message=value;},
+  setSignatureAccess:()=>{},setProcess:(value:unknown)=>{state.process=value;},setIsSubmittingAcervo:(value:boolean)=>{state.busy=value;},setRepositoryReopenNotice:(value:string)=>{state.message=value;},
  };
  for(const field of ['Keywords','Resumo','ResumoExpandido','TrabalhoCompleto','IsPublic','ExpandedPublic'])context['setAcervo'+field]=(value:unknown)=>{state.form[field]=value;};
  const handler=runInNewContext(ts.transpileModule('(function(){'+source.slice(start,end)+';return {open:handleReopenRepository,retry:retryRepositoryDocuments};})()',{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText,context);

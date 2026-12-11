@@ -122,13 +122,15 @@ test('editores paralelos aposentados não permanecem como superfícies alternati
 });
 
 
-test('os quatro workspaces de registros são popups-planilha full-bleed com rolagem interna',()=>{
+test('locais e registros usam popups de planilha com margem externa e rolagem interna',()=>{
   const modal=read('src/components/SettingsWorkspaceModal.tsx');
   const scroll=read('src/components/TableScrollWrapper.tsx');
-  assert.match(modal,/new Set\(\['authorizations', 'signature-ledger', 'audit-ledger', 'feedback-ledger'\]\)/);
+  assert.match(modal,/new Set\(\['defense-locations', 'authorizations', 'signature-ledger', 'audit-ledger', 'feedback-ledger'\]\)/);
   assert.match(modal,/sheetWorkspace \? 'flex flex-col overflow-hidden'/);
   const css=read('src/styles/portal-components.css');
-  assert.match(css,/\.portal-settings-workspace\[data-portal-sheet-workspace="true"\]\s*\{[^}]*height:\s*calc\(100dvh - 48px\)/);
+  assert.match(modal,/sheetWorkspace \? 'portal-settings-sheet-backdrop'/);
+  assert.match(css,/\.portal-settings-sheet-backdrop\s*\{[^}]*padding-block:[^;]+;[^}]*padding-inline:/);
+  assert.match(css,/\.portal-settings-workspace\[data-portal-sheet-workspace="true"\]\s*\{[^}]*height:\s*100%/);
   assert.match(css,/\[data-portal-sheet-workspace="true"\] \.portal-settings-workspace-divider\s*\{\s*display: block;[\s\S]*?height:\s*15px/);
   assert.match(scroll,/fillHeight \? 'none'/);
   assert.match(scroll,/fillHeight \? '100%' : undefined/);

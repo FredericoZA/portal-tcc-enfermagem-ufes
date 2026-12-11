@@ -4,7 +4,7 @@ import { advisorInstitutionResolver } from './server/ufesFacultyInstitution';
 import type { Server as HttpServer } from 'node:http';
 import {canonicalDriveOriginalLinks} from './server/driveOriginalLinks';
 import {processDriveReaderEmails} from './server/integrations/processDriveReaders';
-import {rateLimit} from 'express-rate-limit';
+import {ipKeyGenerator,rateLimit} from 'express-rate-limit';
 import {restoreChangesPublicFiles,assertLegacyPrivateClassificationConsistency} from './server/workflow/publicationRestoreGuard';
 import {legacyEvaluationParticipantRole,verifiedLegacyParticipants} from './server/legacyPrivateAccess';
 import {installLegacyEvaluationDocumentRoutes} from './server/legacyEvaluationDocumentRoutes';
@@ -3666,7 +3666,10 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
 
 
   // GET /api/me
-  app.get('/api/me', (req, res) => {
+  app.get('/api/me', rateLimit({
+    windowMs:60_000,limit:180,keyGenerator:req=>getPortalIdentity(req)?.email??ipKeyGenerator(req.ip||''),
+    standardHeaders:'draft-8',legacyHeaders:false,
+  }), (req, res) => {
     res.setHeader('Cache-Control', 'private, no-store');
     const identity=getPortalIdentity(req); const email=identity?.email||'visitante@publico.local';
     const { globalRoles, memberships } = getUserRolesForEmail(email);
@@ -7049,7 +7052,10 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
     .sort((a,b)=>b.timestamp.localeCompare(a.timestamp))) as typeof auditLogsStore;
 
   // One authorization refresh and one runtime lease for the private detail.
-  app.get('/api/processes/:id/detail',requireAuthenticated,(req,res)=>{
+  app.get('/api/processes/:id/detail',requireAuthenticated,rateLimit({
+    windowMs:60_000,limit:180,keyGenerator:req=>getPortalIdentity(req)!.email,
+    standardHeaders:'draft-8',legacyHeaders:false,
+  }),(req,res)=>{
     res.setHeader('Cache-Control','private, no-store');
     const identity=getPortalIdentity(req)!;
     const process=findProcessByReference(req.params.id);
@@ -7158,7 +7164,10 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
   app.post('/api/public/verification/:code/check-file',requireFeature('PUBLIC_AUTHENTICITY'),(_req,res)=>res.status(410).json({error:'A conferência de autenticidade é feita no navegador, sem enviar o PDF. Atualize a página.',code:'LOCAL_VERIFICATION_REQUIRED'}));
   app.get('/api/admin/processes/:id/dossier',requireAuthenticated,requireAdministrator,requireFeature('INSTITUTIONAL_DOSSIER'),async(req,res)=>{const identity=getPortalIdentity(req)!;const process=processesStore.find(item=>item.id===req.params.id);if(!process)return res.status(404).json({error:'Trabalho não encontrado.'});try{const dossier=await createInstitutionalDossier(process,identity.email,req.query.types?String(req.query.types).split(',').filter(type=>['CONVITE','ATA','TERMO','DECLARACAO'].includes(type)):undefined);auditLogsStore.push({id:`log-${Date.now()}`,processId:process.id,actorEmail:identity.email,actorRoles:getUserRolesForEmail(identity.email).globalRoles,action:'GERACAO_DOSSIE_INSTITUCIONAL',entityType:'process_dossier',entityId:dossier.manifestHash.slice(0,24),after:{manifestHash:dossier.manifestHash,included:dossier.included,missing:dossier.missing.length},timestamp:new Date().toISOString()});await persistPortalStateDurably();await deliverPortalDownload({res,processId:process.id,bytes:dossier.zip,fileName:dossier.fileName,mimeType:'application/zip',requesterBinding:sessionUploadBinding(identity),cacheControl:'private, no-store'});}catch(error){res.status(502).json({error:error instanceof Error?error.message:'Não foi possível gerar o dossiê.'});}});
 
-  app.post('/api/processes/:id/documents/:type/sign',requireAuthenticated,async(req,res)=>{
+  app.post('/api/processes/:id/documents/:type/sign',requireAuthenticated,rateLimit({
+    windowMs:60_000,limit:30,keyGenerator:req=>getPortalIdentity(req)!.email,
+    standardHeaders:'draft-8',legacyHeaders:false,
+  }),async(req,res)=>{
     const identity=getPortalIdentity(req)!;
     const process=processesStore.find(item=>item.id===req.params.id);
     const type=String(req.params.type).toUpperCase() as 'ATA'|'TERMO'|'DECLARACAO';

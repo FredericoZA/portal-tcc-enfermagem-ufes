@@ -1630,7 +1630,7 @@ button[aria-label^="Configurar exibição"],
   position: relative;
 }
 
-/* Workspaces: uma geometria para editores e uma para planilhas sem margens. */
+/* As planilhas têm rolagem interna e margem para fechar pelo fundo. */
 .portal-settings-workspace:not([data-portal-sheet-workspace="true"]) .portal-settings-single-pane {
   padding: var(--portal-space-panel);
   overflow-y: auto;

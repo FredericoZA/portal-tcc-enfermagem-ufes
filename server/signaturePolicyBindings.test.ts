@@ -33,9 +33,11 @@ test('Gov.br actual request gate allows only a frozen additional signer to downl
  const signers=deriveSignatureSigners(process,'ATA',config),snapshot=captureSignaturePolicySnapshot(process,'ATA',config,signers);
  const job:any={id:'job',processId:process.id,documentType:'ATA',provider:'GOV_BR',status:'READY_FOR_REVIEW',signers,signerPolicySnapshot:snapshot,ataSignerPolicy:'BOARD_AUTHORS_V1'};
  const start=source.indexOf('  const govbrJobForRequest='),finish=source.indexOf("  app.get('/api/signatures/jobs/:id/govbr/download'",start);assert.ok(start>0&&finish>start);
- const context:any={signatureJobsStore:[job],processesStore:[process],currentSettings:config,getPortalIdentity:()=>({email:config.commissionPresidentEmail}),canAccessSignatureDocument:()=>false,normalizeEmail:(value:string)=>value.toLowerCase(),canInitiateSignature:()=>false,signatureJobMatchesCurrentRevision:()=>true,hasCompetingSignatureArchive:()=>false,assertSignatureEligibility:()=>{},signatureSignersFromSnapshot,registeredSignatureSigners:deriveSignatureSigners,assertCurrentSignatureRecipients};
+ const context:any={signatureJobsStore:[job],processesStore:[process],currentSettings:config,getPortalIdentity:()=>({email:config.commissionPresidentEmail}),canAccessSignatureDocument:()=>false,normalizeEmail:(value:string)=>value.toLowerCase(),canInitiateSignature:()=>false,signatureRequiresInstitutionalLogin:()=>false,institutionalSignatureLoginMessage:'Use o e-mail institucional.',signatureJobMatchesCurrentRevision:()=>true,hasCompetingSignatureArchive:()=>false,assertSignatureEligibility:()=>{},signatureSignersFromSnapshot,registeredSignatureSigners:deriveSignatureSigners,assertCurrentSignatureRecipients};
  const gate=runInNewContext(compile(`(function(){${source.slice(start,finish)};return govbrJobForRequest;})()`),context);
  assert.equal(gate({params:{id:'job'}},true).job,job);assert.throws(()=>gate({params:{id:'job'}},false),/não encontrado/);
+ context.signatureRequiresInstitutionalLogin=()=>true;
+ assert.throws(()=>gate({params:{id:'job'}},true),/Use o e-mail institucional/);
  context.getPortalIdentity=()=>({email:'unrelated@example.invalid'});assert.throws(()=>gate({params:{id:'job'}},true),/não encontrado/);
 });
 
