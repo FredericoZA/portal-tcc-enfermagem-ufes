@@ -22,7 +22,9 @@ export type DefenseVenueChange =
   | { action: 'add'; label: string }
   | { action: 'edit'; id: string; label: string }
   | { action: 'toggle'; id: string; active: boolean }
-  | { action: 'merge'; id: string; targetId: string };
+  | { action: 'delete'; id: string }
+  | { action: 'merge'; id: string; targetId: string }
+  | { action: 'merge'; sourceIds: string[]; targetId: string };
 
 export const defenseLocationNameKey = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const locationsByAlias = new Map(DEFENSE_LOCATION_CATALOG.flatMap((location, index) =>

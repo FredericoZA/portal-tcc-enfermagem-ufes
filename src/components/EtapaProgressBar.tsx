@@ -1,5 +1,6 @@
 import {ETAPAS_CONFIG,ETAPA_PROGRESS_ALIAS,ETAPA_CURRENT_LABEL} from '../utils/processStagePresentation';
 import React from 'react';
+import { Check } from 'lucide-react';
 import { ProcessEtapa } from '../types';
 
 interface EtapaProgressBarProps {
@@ -25,17 +26,22 @@ export const EtapaProgressBar: React.FC<EtapaProgressBarProps> = ({ currentEtapa
         <ol className="portal-process-progress-list" role="list" aria-label="Etapas do TCC">
           {ETAPAS_CONFIG.map((step, idx) => {
             const isCurrent = idx === safeIndex;
-            const status = isCurrent ? 'current' : idx < safeIndex ? 'complete' : 'upcoming';
-            const statusLabel = isCurrent ? 'Etapa atual.' : idx < safeIndex ? 'Etapa concluída.' : 'Etapa futura.';
+            const isComplete = idx < safeIndex;
+            const status = isCurrent ? 'current' : isComplete ? 'complete' : 'upcoming';
+            const statusLabel = isCurrent ? 'Etapa atual' : isComplete ? 'Concluída' : 'A seguir';
             return (
               <li
                 key={step.code}
                 data-progress-state={status}
                 title={`${step.label}: ${step.description}`}
                 aria-current={isCurrent ? 'step' : undefined}
-                aria-label={`${isCurrent ? currentLabel : step.label}. ${step.description} ${statusLabel}`}
+                aria-label={`${isCurrent ? currentLabel : step.label}. ${step.description} ${statusLabel}.`}
               >
+                <span className="portal-process-progress-marker" aria-hidden="true">
+                  {isComplete ? <Check size={13} strokeWidth={3} /> : idx + 1}
+                </span>
                 <span className="portal-process-progress-label">{isCurrent ? currentLabel : step.label}</span>
+                <span className="portal-process-progress-status">{statusLabel}</span>
               </li>
             );
           })}

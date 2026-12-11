@@ -60,9 +60,14 @@ test('HTTP registration enforces institutional email by role and preserves autho
   assert.equal((await send({ALUNO_1_EMAIL:inactive},inactive)).status,403);
   assert.equal((await send({ALUNO_1_EMAIL:'outro@edu.ufes.br'},student)).status,403);
   assert.equal((await send({ALUNO_1_EMAIL:'email-invalido'})).status,400);
+  const getMe=async(actor:string)=>(await (await fetch(base+'/api/me',{headers:{'x-demo-user-email':actor}})).json());
+  assert.equal((await getMe(student)).canRegisterProcess,true);
   for(const address of [personal,facultyDomain,'aluno@edu.ufes.br.example.invalid']){
-   const actor=address.endsWith('.invalid')?email:address;
-   await expectFieldError(await send({ALUNO_1_EMAIL:address},actor),'STUDENT_EMAIL_NOT_ALLOWED','ALUNO_1_EMAIL',/@edu\.ufes\.br/);
+   assert.equal((await getMe(address)).canRegisterProcess,false);
+   const denied=await send({ALUNO_1_EMAIL:address},address);
+   assert.equal(denied.status,403,await denied.clone().text());
+   assert.equal((await denied.json()).code,'STUDENT_REGISTRATION_REQUIRED');
+   await expectFieldError(await send({ALUNO_1_EMAIL:address}),'STUDENT_EMAIL_NOT_ALLOWED','ALUNO_1_EMAIL',/@edu\.ufes\.br/);
   }
   for (const address of ['qa-orientador@gmail.com','qa-orientador@edu.ufes.br','qa-orientador@ufes.br.example.invalid']) {
    await expectFieldError(await send({ORIENTADOR_EMAIL:address}),'ADVISOR_EMAIL_NOT_ALLOWED','ORIENTADOR_EMAIL',/@ufes\.br/);
@@ -79,6 +84,7 @@ test('HTTP registration enforces institutional email by role and preserves autho
   assert.equal(process.banca[0].email,'ana@ufes.br');
   assert.equal(process.banca[1].email,'beatriz@fiocruz.br');
   assert.equal((await send({},student)).status,409);
+  assert.equal((await getMe(student)).canRegisterProcess,false);
   const paired=await send({
    ...twoAuthors,...coadvisor,
    EXAMINADOR_2_DOCENTE_ATIVO:'Sim',EXAMINADOR_2_EMAIL:'examinador@example.invalid',

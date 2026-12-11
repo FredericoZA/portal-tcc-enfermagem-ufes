@@ -6,6 +6,16 @@ export function signatureDocumentRevision(process: {dataRevision:number; avaliac
  return type === 'ATA' ? process.avaliacao?.documentRevision ?? process.dataRevision : type==='DECLARACAO' ? process.acervo?.declarationDataRevision ?? process.dataRevision : process.dataRevision;
 }
 
+/** A registered ata or its signature file confirms generation, independently of signature status. */
+export function defenseAtaGenerated(process: Pick<ProcessData, 'id' | 'avaliacao'>, jobs: readonly SignatureJob[]): boolean {
+ if (process.avaliacao?.status !== 'CONCLUIDO') return false;
+ if (process.avaliacao.reviewedAta?.fileId) return true;
+ const revision = process.avaliacao.documentRevision;
+ return jobs.some(job => job.processId === process.id && job.documentType === 'ATA' && job.status !== 'CANCELED'
+  && (revision === undefined || job.sourceDataRevision === revision)
+  && Boolean(job.driveUnsignedFileId || job.driveSignedFileId));
+}
+
 /** A pending provider remains independent; a completed signature closes the document. */
 export function documentSignatureCompleted(jobs:SignatureJob[],processId:string,documentType:string,dataRevision?:number):boolean{
  const matching=jobs.filter(job=>job.processId===processId&&job.documentType===documentType&&job.status!=='CANCELED');

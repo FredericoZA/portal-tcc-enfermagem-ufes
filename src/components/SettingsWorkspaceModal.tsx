@@ -50,7 +50,7 @@ export const SettingsWorkspaceSelector: React.FC<{
   </label>
 );
 
-const SHEET_SECTION_IDS = new Set(['authorizations', 'signature-ledger', 'audit-ledger', 'feedback-ledger']);
+const SHEET_SECTION_IDS = new Set(['defense-locations', 'authorizations', 'signature-ledger', 'audit-ledger', 'feedback-ledger']);
 
 export const SettingsWorkspaceModal: React.FC<SettingsWorkspaceModalProps> = ({ open, title, icon: TitleIcon, sections, onClose }) => {
   const firstId = sections[0]?.id || '';
@@ -141,7 +141,7 @@ export const SettingsWorkspaceModal: React.FC<SettingsWorkspaceModalProps> = ({ 
     </div>
   );
 
-  return <div className="portal-modal-backdrop fixed inset-0 z-[1000005] flex items-center justify-center p-2 sm:p-4" onMouseDown={(event) => { if (event.currentTarget === event.target) onClose(); }}>
+  return <div className={`portal-modal-backdrop fixed inset-0 z-[1000005] flex items-center justify-center ${sheetWorkspace ? 'portal-settings-sheet-backdrop' : 'p-2 sm:p-4'}`} onMouseDown={(event) => { if (event.currentTarget === event.target) onClose(); }}>
     <section
       role="dialog"
       aria-modal="true"

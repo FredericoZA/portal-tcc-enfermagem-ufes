@@ -55,7 +55,7 @@ test('HTTP: Master importa acesso externo; rejeita lote inválido integralmente 
   const patch=(id:string,body:unknown,actor='master@portal.local')=>fetch(base+'/api/admin/access-list/'+encodeURIComponent(id),{
     method:'PATCH',headers:{'content-type':'application/json','x-demo-user-email':actor},body:JSON.stringify(body),
   });
-  const editorFields={nome:'Pessoa Corrigida',email:'  CORRIGIDA@EXAMPLE.INVALID  ',expectedUpdatedAt:revoked.updatedAt};
+  const editorFields={nome:'Pessoa Corrigida',email:'  CORRIGIDA@EDU.UFES.BR  ',expectedUpdatedAt:revoked.updatedAt};
   assert.equal((await patch(person.id,editorFields,'aluno@edu.ufes.br')).status,403);
   assert.equal((await patch(person.id,{nome:'   '})).status,400);
   assert.equal((await patch(person.id,{email:'inválido'})).status,400);
@@ -74,7 +74,7 @@ test('HTTP: Master importa acesso externo; rejeita lote inválido integralmente 
   assert.equal(edition.status,200,await edition.clone().text());
   const edited=await edition.json();
   assert.equal(edited.nome,editorFields.nome);
-  assert.equal(edited.email,'corrigida@example.invalid');
+  assert.equal(edited.email,'corrigida@edu.ufes.br');
   assert.equal(edited.active,false);
   assert.equal(edited.revokedAt,revoked.revokedAt);
   assert.equal(edited.manualRevocation,true);
@@ -91,6 +91,6 @@ test('HTTP: Master importa acesso externo; rejeita lote inválido integralmente 
   assert.equal(editedState.authorizedStudents.find((item:any)=>item.id===linked.id).nameEditedManually,true);
   const audit=editedState.auditLogs.find((item:any)=>item.action==='ALTERACAO_ACESSO_AUTORIZADO'&&item.after.emailHash);
   assert.ok(audit?.before.emailHash&&audit.after.nameChanged);
-  assert.doesNotMatch(JSON.stringify(audit),/corrigida@example\.invalid|pessoa@example\.invalid/);
+  assert.doesNotMatch(JSON.stringify(audit),/corrigida@edu\.ufes\.br|pessoa@example\.invalid/);
  }finally{if(child.exitCode===null){const done=new Promise(r=>child.once('exit',r));child.kill('SIGTERM');await done;}await rm(dir,{recursive:true,force:true});}
 });

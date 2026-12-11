@@ -145,6 +145,9 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
   const [errorMsg, setErrorMsg] = useState('');
   const [canRetryLoad, setCanRetryLoad] = useState(false);
   const legacyAccessKey = `${processId}|${userEmail}|${isAuthenticated}|${isMasterAdmin}|${readOnly}`;
+  const [signatureAccess, setSignatureAccess] = useState<{ accessKey: string; requiresInstitutionalLogin: boolean }>();
+  const signatureAccessConfirmed = signatureAccess?.accessKey === legacyAccessKey;
+  const signatureRequiresInstitutionalLogin = signatureAccessConfirmed && signatureAccess.requiresInstitutionalLogin;
   const legacyAccessScope = useRef(legacyAccessKey);
   legacyAccessScope.current = legacyAccessKey;
   useEffect(()=>{legacyAccessScope.current=legacyAccessKey;return()=>{legacyAccessScope.current='';};},[legacyAccessKey]);
@@ -183,6 +186,17 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
   const [govbrDownloadOnly,setGovbrDownloadOnly]=useState(false);
   const [activeTab, setActiveTab] = useState<ProcessSection>(()=>typeof window==='undefined'?'cadastral':readProcessLink(window.location.search)?.section||'cadastral');
   useEffect(()=>{if(activeTab==='andamento'&&(!isMasterAdmin||readOnly)){setActiveTab('cadastral');setProcessLink(processId,'cadastral');}},[activeTab,isMasterAdmin,readOnly,processId]);
+
+  const tabList = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const list = tabList.current;
+    const selected = list?.querySelector('button[aria-pressed="true"]');
+    if (!list || !selected) return;
+    const visible = list.getBoundingClientRect();
+    const tab = selected.getBoundingClientRect();
+    if (tab.left < visible.left) list.scrollLeft += tab.left - visible.left;
+    else if (tab.right > visible.right) list.scrollLeft += tab.right - visible.right;
+  }, [activeTab, process?.id, isLoading]);
 
   const [copyFeedback,setCopyFeedback]=useState<{ok:boolean;text:string;documentType?:string}|null>(null);
   useEffect(()=>{
@@ -357,9 +371,11 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
         setSignatureJobs([]); setVerifications([]);
         return;
       }
-      const {process:pData,documents:docsData,signatures:signatureData,verifications:verificationData,reservationReceipts:receiptData}
+      const {process:pData,documents:docsData,signatures:signatureData,verifications:verificationData,
+        reservationReceipts:receiptData,signatureRequiresInstitutionalLogin:institutionalSignatureLogin}
         = await apiClient.getProcessDetail(processId, false);
       if (requestScope !== legacyAccessScope.current || deletionDialogRef.current) return;
+      setSignatureAccess({ accessKey: requestScope, requiresInstitutionalLogin: institutionalSignatureLogin });
       if(lastProcessRevision.current&&(pData.dataRevision<lastProcessRevision.current.revision||(pData.dataRevision===lastProcessRevision.current.revision&&Date.parse(pData.updatedAt)<Date.parse(lastProcessRevision.current.updatedAt))))return;
       if(background&&repositorySubmitInFlight.current)return;
       if(background && editingSectionRef.current){
@@ -990,11 +1006,12 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
     const canRequestSignature = signatureOpen && (isMasterAdmin || (doc.type === 'DECLARACAO' && isCommissionPresident)
       || (doc.type === 'ATA' && isAdvisor) || (doc.type === 'TERMO' && (isStudent || isAdvisor)));
     const frozenDownloadJob=frozenGovbrDownloadJob(process.id,doc.type,revision,doc.currentVersion,signatureJobs,normEmail);
-    const canUseGovbr = canRequestSignature || (signatureOpen && Boolean(frozenDownloadJob));
+    const canUseGovbr = signatureAccessConfirmed && !signatureRequiresInstitutionalLogin
+      && (canRequestSignature || (signatureOpen && Boolean(frozenDownloadJob)));
     const signingJob = doc.status === 'NAO_DISPONIVEL' ? undefined : currentDocumentSignatureJob(process.id,doc.type,revision,doc.currentVersion,signatureJobs);
     const astenJob = signatureJobs.find(job => job.documentType === doc.type && job.provider === 'ASTEN' && !job.removedFromLogsAt && job.sourceDataRevision === revision);
     const usesAutomaticAsten = automaticAsten || ['ATA','TERMO','DECLARACAO'].includes(doc.type);
-    const canSendAsten = canRequestSignature && !usesAutomaticAsten;
+    const canSendAsten = signatureAccessConfirmed && !signatureRequiresInstitutionalLogin && canRequestSignature && !usesAutomaticAsten;
     const astenIntent = process.astenSignatureIntent;
     const automaticStatus = usesAutomaticAsten && doc.status!=='ASSINADO' && !readOnly && !termDeclined && (signatureOpen || astenJob)
       ? automaticAstenDocumentStatus(astenJob, astenIntent?.documentType === doc.type && astenIntent.revision === revision, doc.type !== 'CONVITE' && process.signatureProviderPreferences?.[doc.type] === 'GOV_BR', Boolean(astenIntent?.documentType === doc.type && astenIntent.revision === revision && astenIntent.attemptedAt), astenIntent?.documentType === doc.type && astenIntent.revision === revision ? astenIntent.lastError : undefined)
@@ -1134,10 +1151,9 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
           <button type="button" onClick={()=>{setEditingSection(null);editingSectionRef.current=null;void loadData(true);}} className="rounded-lg bg-amber-800 px-3 py-2 font-bold text-white">Descartar edição e atualizar</button>
         </div>
       )}
-      {localFormat.showStateMachine !== false && <div className="px-3 pt-2"><EtapaProgressBar currentEtapa={process.etapaAtual} historical={process.legacyRecord}/></div>}
       <section id="tcc-detail-workspace" className="portal-tcc-workspace mx-3 mt-2">
       <section aria-label="Seções do TCC" className="portal-tcc-workspace-tabs">
-        <div className="portal-tcc-tab-list">
+        <div ref={tabList} className="portal-tcc-tab-list">
           {([
             {id:'cadastral',label:'Dados do processo',icon:FileText,show:localFormat.showSectionCadastral!==false||localFormat.showSectionBanca!==false},
             {id:'avaliacao',label:'Conceito e Ata',icon:Award,show:localFormat.showSectionAvaliacao!==false},
@@ -1229,7 +1245,8 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
       {/* ========================================================================= */}
       {localFormat.showSectionAvaliacao !== false && isTabVisible('avaliacao') && (
         <>
-        <AdvisorEvaluationPanel publicReadOnly={readOnly} process={process} unsignedAtaUrl={unsignedAtaUrl} canEvaluate={!process.legacyRecord && isAuthenticated && isAdvisor}
+        {signatureRequiresInstitutionalLogin && isAdvisor && process.avaliacao.status !== 'CONCLUIDO' && <p className="portal-instruction p-3 text-sm">Entre com o e-mail institucional para encaminhar a ata para assinatura.</p>}
+        <AdvisorEvaluationPanel publicReadOnly={readOnly} process={process} unsignedAtaUrl={unsignedAtaUrl} canEvaluate={!process.legacyRecord && isAuthenticated && isAdvisor && signatureAccessConfirmed && !signatureRequiresInstitutionalLogin}
           canReviewData={isAuthenticated&&!readOnly&&(isAdvisor||isMasterAdmin)&&!processDataReviewBlocker(process,signatureJobs)} canChangeAdvisorEmail={isMasterAdmin} onEditingChange={setSummaryEditing} onDataReviewed={saved=>{
             if(legacyAccessScope.current!==legacyAccessKey||saved.id!==processId)return;
             lastProcessRevision.current={revision:saved.dataRevision,updatedAt:saved.updatedAt};
@@ -1260,7 +1277,8 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
       {!process.legacyRecord && localFormat.showSectionDocs !== false && isTabVisible('docs') && (repositoryReopenNotice?<aside role="status" className="portal-instruction p-3 text-sm"><p>{repositoryReopenNotice}</p><button type="button" disabled={isSubmittingAcervo} className="portal-action mt-2" onClick={()=>void retryRepositoryDocuments()}>Atualizar documentos</button></aside>:<ProcessDocumentsPanel count={Object.keys(administrativeDocumentLabels).length+1} toolbar={
           !readOnly&&isMasterAdmin?<button type="button" onClick={()=>{setDownloadSelection(documents.filter(doc=>doc.status==='DISPONIVEL'||doc.status==='ASSINADO').map(doc=>doc.type));setDownloadPicker(true);}} disabled={isDownloadingDossier} className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-slate-300 bg-white text-slate-700 disabled:opacity-60" aria-label="Escolher documentos para baixar" title="Baixar documentos"><Download className="h-4 w-4"/></button>:undefined
         } notices={<>
-            {!readOnly&&documents.some(doc=>doc.requiresSignature&&doc.status!=='ASSINADO'&&doc.status!=='NAO_DISPONIVEL')&&<aside className="portal-instruction p-3 text-xs"><p className="font-semibold">Orientações</p><ul className="mt-1 list-disc space-y-1 pl-5"><li>O termo de autorização e publicação deve ser assinado pelos autores e pelo orientador.</li><li>A ASTEN envia automaticamente um e-mail aos signatários. Para assinar, abra a mensagem e acesse o link recebido.</li><li>A geração do documento e o envio do e-mail com o link de assinatura pela ASTEN podem levar alguns minutos.</li><li>Se preferir assinar pelo Gov.br, selecione Gov.br no cartão do documento. Baixe o PDF e, se for responsável pela devolução, envie o mesmo arquivo com todas as assinaturas exigidas.</li></ul></aside>}
+            {signatureRequiresInstitutionalLogin && <p className="portal-instruction p-3 text-sm">Entre com o e-mail institucional para acessar as ações de assinatura.</p>}
+            {!signatureRequiresInstitutionalLogin&&!readOnly&&documents.some(doc=>doc.requiresSignature&&doc.status!=='ASSINADO'&&doc.status!=='NAO_DISPONIVEL')&&<aside className="portal-instruction p-3 text-xs"><p className="font-semibold">Orientações</p><ul className="mt-1 list-disc space-y-1 pl-5"><li>O termo de autorização e publicação deve ser assinado pelos autores e pelo orientador.</li><li>A ASTEN envia automaticamente um e-mail aos signatários. Para assinar, abra a mensagem e acesse o link recebido.</li><li>A geração do documento e o envio do e-mail com o link de assinatura pela ASTEN podem levar alguns minutos.</li><li>Se preferir assinar pelo Gov.br, selecione Gov.br no cartão do documento. Baixe o PDF e, se for responsável pela devolução, envie o mesmo arquivo com todas as assinaturas exigidas.</li></ul></aside>}
             {documentSignatureNotice}
 
             {verifications.length > 0 && (
@@ -1458,6 +1476,9 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
       )}
 
       </div>
+      {localFormat.showStateMachine !== false && (
+        <EtapaProgressBar currentEtapa={process.etapaAtual} historical={process.legacyRecord} />
+      )}
       </section>
 
       {/* ========================================================================= */}
@@ -1465,7 +1486,7 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
       {/* ========================================================================= */}
 
       {/* Audit Log Modal (Full dialog view via gear) */}
-      {govbrDocument&&<GovbrSignatureModal process={process} participantEmail={normEmail} documentType={govbrDocument.type as 'ATA'|'TERMO'|'DECLARACAO'} canApprove={isMasterAdmin&&!govbrDownloadOnly} downloadOnly={govbrDownloadOnly} initialJob={frozenGovbrDownloadJob(process.id,govbrDocument.type,signatureDocumentRevision(process,govbrDocument.type),govbrDocument.currentVersion,signatureJobs,normEmail)||signatureJobs.find(job=>job.documentType===govbrDocument.type&&job.provider==='GOV_BR'&&job.sourceDataRevision===signatureDocumentRevision(process,govbrDocument.type)&&job.status!=='CANCELED')} onChange={()=>void loadData({quiet:true})} onClose={()=>setGovbrDocument(null)}/>}
+      {govbrDocument&&signatureAccessConfirmed&&!signatureRequiresInstitutionalLogin&&<GovbrSignatureModal process={process} participantEmail={normEmail} documentType={govbrDocument.type as 'ATA'|'TERMO'|'DECLARACAO'} canApprove={isMasterAdmin&&!govbrDownloadOnly} downloadOnly={govbrDownloadOnly} initialJob={frozenGovbrDownloadJob(process.id,govbrDocument.type,signatureDocumentRevision(process,govbrDocument.type),govbrDocument.currentVersion,signatureJobs,normEmail)||signatureJobs.find(job=>job.documentType===govbrDocument.type&&job.provider==='GOV_BR'&&job.sourceDataRevision===signatureDocumentRevision(process,govbrDocument.type)&&job.status!=='CANCELED')} onChange={()=>void loadData({quiet:true})} onClose={()=>setGovbrDocument(null)}/>}
       <PortalModalShell zIndexClass="z-[1000002]" open={downloadPicker} onClose={()=>setDownloadPicker(false)} title="Baixar documentos" icon={Download} maxWidthClass="max-w-lg" bodyClassName="p-4" footer={<div className="flex justify-end gap-2"><button type="button" className="portal-action" onClick={()=>setDownloadPicker(false)}>Fechar</button><button type="button" disabled={isDownloadingDossier||!downloadSelection.length} className="portal-action" onClick={()=>void handleDownloadDossier()}>{isDownloadingDossier?'Preparando…':'Baixar selecionados'}</button></div>}>
         <div className="space-y-2">{documents.map(doc=><label key={doc.id} className="flex items-center gap-2 rounded-lg border p-3"><input type="checkbox" disabled={!['DISPONIVEL','ASSINADO'].includes(doc.status)} checked={downloadSelection.includes(doc.type)} onChange={event=>setDownloadSelection(current=>event.target.checked?[...current,doc.type]:current.filter(type=>type!==doc.type))}/><span>{doc.title}<small className="block">{doc.status==='DISPONIVEL'?'Disponível':doc.status==='ASSINADO'?'Assinado':'Não disponível'}</small></span></label>)}</div>
       </PortalModalShell>

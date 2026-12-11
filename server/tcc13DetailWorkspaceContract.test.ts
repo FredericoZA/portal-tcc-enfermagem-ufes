@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 
 const read=(path:string)=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
 
-test('detalhes do TCC usam um único workspace abaixo do fluxo',()=>{
+test('detalhes do TCC mostram o fluxo uma única vez após o conteúdo das abas',()=>{
   const page=read('src/pages/ProcessoDetailPage.tsx');
   assert.match(page,/id="tcc-detail-workspace"/);
   assert.doesNotMatch(page,/aria-label="Identificação do TCC"/);
@@ -12,6 +12,10 @@ test('detalhes do TCC usam um único workspace abaixo do fluxo',()=>{
   assert.match(read('src/components/ProcessSummaryCard.tsx'),/portal-tcc-record-title/);
   assert.match(page,/portal-tcc-workspace-tabs/);
   assert.match(page,/portal-tcc-workspace-content/);
+  const panelContent = page.indexOf('className="portal-tcc-workspace-content');
+  const flow = page.indexOf('<EtapaProgressBar');
+  assert.ok(panelContent < page.indexOf('id="acervo-digital-section"') && page.indexOf('id="acervo-digital-section"') < flow);
+  assert.equal(page.match(/<EtapaProgressBar\b/g)?.length,1);
 });
 
 test('cabeçalho do detalhe mantém somente ações operacionais solicitadas',()=>{

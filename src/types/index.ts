@@ -124,6 +124,8 @@ export interface ExaminerInfo {
 }
 
 export interface DefesaInfo {
+  /** Read projection of the current generated minutes. */
+  ataGenerated?: boolean;
   departmentResponse?: {departmentEmail?:string;attribution?:'EMAIL_LINK'|'MASTER_ADMIN';receiptBody?:string;receiptPresentation?:{institution:string;course:string;color:string;timezone:string;participants:Array<{role:string;name:string}>};receiptDesign?:NonNullable<import('./integrationStudio').IntegrationStudioSettings['receiptDesign']>;revision:number;decision:'CONFIRMED'|'UNAVAILABLE';respondedAt:string;respondedBy:string;local?:string;startAt:string;endAt:string};
   /** Address fixed when the current reservation request is sent. */
   reservationRequestRecipient?: string;

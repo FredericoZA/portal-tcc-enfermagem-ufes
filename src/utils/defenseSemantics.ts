@@ -14,36 +14,15 @@ const validTimestamp = (value?: string) => {
   return Number.isFinite(timestamp) ? timestamp : null;
 };
 
-/**
- * Fonte canônica do estado temporal de uma defesa.
- *
- * Regra institucional de interface:
- * - início anterior ao instante atual => já defendido;
- * - início no instante atual ou futuro => a defender.
- *
- * O horário de término é mantido apenas por compatibilidade de assinatura da
- * função. Ele não participa da classificação, para que calendário, filtro e
- * botão do processo nunca discordem entre si durante ou após o horário marcado.
- */
-export function getDefenseStateFromTimes(startAt?: string, _endAt?: string, now = Date.now()): DefenseState {
-  const start = validTimestamp(startAt);
-  return start !== null && start < now ? 'defended' : 'upcoming';
+type DefenseStateProcess = { defesa?: Pick<ProcessData['defesa'], 'ataGenerated'> };
+
+/** Calendar colors and filters follow the generation of the current ata. */
+export function getDefenseState(process: DefenseStateProcess): DefenseState {
+  return process.defesa?.ataGenerated === true ? 'defended' : 'upcoming';
 }
 
-/**
- * O status administrativo do processo não altera a cor da defesa. A cor é
- * exclusivamente temporal e deriva de defesa.startAt.
- */
-export function getDefenseState(process: Pick<ProcessData, 'status' | 'defesa'>, now = Date.now()): DefenseState {
-  return getDefenseStateFromTimes(process.defesa?.startAt, process.defesa?.endAt, now);
-}
-
-export function matchesDefenseFilter(
-  process: Pick<ProcessData, 'status' | 'defesa'>,
-  filter: DefenseFilter,
-  now = Date.now(),
-): boolean {
-  return filter === 'all' || getDefenseState(process, now) === filter;
+export function matchesDefenseFilter(process: DefenseStateProcess, filter: DefenseFilter): boolean {
+  return filter === 'all' || getDefenseState(process) === filter;
 }
 
 export function getDefenseCalendarSummaryParts(process: DefenseSummaryProcess): { primary: string; time: string; title: string; secondary: string; location: string } {

@@ -17,12 +17,30 @@ const output=path.resolve(process.env.PORTAL_LINK_TEST_OUTPUT||'.portal-data/ema
 const dir=await mkdtemp(path.join(tmpdir(),'portal-browser-session-'));
 const master='master-browser@portal.local',secret='browser-active-session-secret-0123456789abcdef';
 const participant='pessoa@ufes.br',secondAddress='pessoa@example.invalid';
-const testAccess=[participant,secondAddress].map((email,index)=>({
- id:'link-browser-'+index,email,nome:'Pessoa de Teste',active:true,origin:'MASTER_LIST',roles:['ADVISOR'],processIds:[],
+const eligibleStudent='estudante-novo@edu.ufes.br';
+const secondGroup=['professora@ufes.br','professora@example.invalid'];
+const skippedGroup=['outra-pessoa@ufes.br','outra-pessoa@example.invalid'];
+const linkFixtures=[
+ ...[participant,secondAddress].map(email=>[email,'Pessoa de Teste']),
+ ...secondGroup.map(email=>[email,'Docente da Comissão']),
+ ...skippedGroup.map(email=>[email,'Pessoa Não Selecionada']),
+];
+const testAccess=linkFixtures.map(([email,nome],index)=>({
+ id:'link-browser-'+index,email,nome,active:true,origin:'MASTER_LIST',roles:['ADVISOR'],processIds:[],
  createdAt:'2026-10-01T00:00:00Z',updatedAt:'2026-10-01T00:00:00Z',createdBy:master,
 }));
+testAccess.push({
+ id:'link-browser-eligible-student',email:eligibleStudent,nome:'Estudante sem TCC',active:true,origin:'MASTER_LIST',roles:['STUDENT'],processIds:[],
+ createdAt:'2026-10-01T00:00:00Z',updatedAt:'2026-10-01T00:00:00Z',createdBy:master,
+});
 const baseProcess={...structuredClone(DEMO_PROCESSES[0]),id:'browser-deletable',driveFolderId:undefined,defesa:{...structuredClone(DEMO_PROCESSES[0].defesa),invitationDriveFileId:undefined}};
-await writeFile(path.join(dir,'portal-state.json'),JSON.stringify({settings:{...INITIAL_SETTINGS,masterEmail:master,ownerEmail:master},processes:[baseProcess,{...structuredClone(baseProcess),id:'browser-protected',protocolo:'TCC-2026-9001',status:'CONCLUIDO',etapaAtual:'CONCLUIDO',driveFolderId:'institutional-record'}],memberships:[],signatureJobs:[],authorizedStudents:testAccess}));
+const presidencyProcess={
+ ...structuredClone(baseProcess),id:'browser-presidency',protocolo:'TCC-2026-9021',
+ status:'AGUARDANDO_ASSINATURA',etapaAtual:'ASSINATURA',orientador:{nome:'Docente da Comissão',email:secondGroup[0]},
+ avaliacao:{...structuredClone(baseProcess.avaliacao),status:'CONCLUIDO',reviewedAta:{fileId:'browser-example',version:1,verificationCode:'browser-example'}},
+};
+const presidencyMembership={id:'browser-presidency-advisor',processId:presidencyProcess.id,email:secondGroup[0],roles:['ADVISOR'],active:true,createdAt:baseProcess.createdAt,updatedAt:baseProcess.updatedAt};
+await writeFile(path.join(dir,'portal-state.json'),JSON.stringify({settings:{...INITIAL_SETTINGS,masterEmail:master,ownerEmail:master,commissionPresidentEmail:secondGroup[0],masterRecoveryEmails:[secondGroup[0]]},processes:[baseProcess,{...structuredClone(baseProcess),id:'browser-protected',protocolo:'TCC-2026-9001',status:'CONCLUIDO',etapaAtual:'CONCLUIDO',driveFolderId:'institutional-record'},presidencyProcess],memberships:[presidencyMembership],signatureJobs:[],authorizedStudents:testAccess}));
 const port=40700+Math.floor(Math.random()*500),base=`http://127.0.0.1:${port}`;
 const child=spawn(process.execPath,['dist/server/server.cjs'],{cwd:process.cwd(),env:{...process.env,NODE_ENV:'development',HOST:'127.0.0.1',PORT:String(port),PORTAL_DATA_DIR:dir,PORTAL_PUBLIC_URL:base,APP_URL:base,PORTAL_PERSISTENCE_PROVIDER:'local_file',PORTAL_ALLOW_INSECURE_DEMO_AUTH:'false',PORTAL_TEST_DOCUMENT_RENDERER:'true',PORTAL_SERVE_COMPILED_CLIENT:'true',PORTAL_OTP_DELIVERY_MODE:'log',PORTAL_ALLOW_LOCAL_OTP_STORE:'true',PORTAL_ALLOW_LOCAL_SECRET_STORE:'true',PORTAL_SESSION_SECRET:secret,PORTAL_OTP_PEPPER:'browser-session-otp-pepper-0123456789abcdef',ASTEN_INTEGRATION_ENABLED:'false',SUPABASE_URL:'',SUPABASE_SECRET_KEY:'',SUPABASE_SERVICE_ROLE_KEY:'',VERCEL:''},stdio:['ignore','pipe','pipe']});
 let browser,page;let serverOutput='';child.stdout?.on('data',chunk=>{serverOutput+=chunk.toString();});
@@ -148,19 +166,70 @@ try{
  const accessDialog=page.getByRole('dialog',{name:'Acesso',exact:true});
  const mergeDialog=page.getByRole('dialog',{name:'Vincular e-mails',exact:true});
  await accessDialog.waitFor();
- await mergeDialog.getByRole('heading',{name:'Sugestões por nome',exact:true}).waitFor();
+ const accessActions=await accessDialog.locator('header [data-settings-workspace-header-actions] button')
+  .evaluateAll(buttons=>buttons.slice(0,3).map(button=>button.getAttribute('aria-label')));
+ assert.deepEqual(accessActions,['Adicionar acesso','Enviar lista de acessos','Vincular e-mails']);
+ await mergeDialog.getByRole('heading',{name:'Sugestões de vinculação',exact:true}).waitFor();
+ assert.equal(await mergeDialog.getByRole('checkbox').count(),3);
+ assert.equal(await mergeDialog.getByRole('searchbox').count(),0);
+ assert.equal(await mergeDialog.getByRole('button',{name:'Conferir seleção',exact:true}).isEnabled(),false);
+ await mergeDialog.getByRole('checkbox',{name:/Pessoa de Teste/}).check();
+ await mergeDialog.getByRole('checkbox',{name:/Docente da Comissão/}).check();
  await mergeDialog.screenshot({path:path.join(output,'master-vincular-emails.png')});
- await mergeDialog.getByRole('button',{name:/Pessoa de Teste/}).click();
  await mergeDialog.getByRole('button',{name:'Conferir seleção',exact:true}).click();
- assert.ok((await mergeDialog.innerText()).includes(secondAddress));
- await mergeDialog.getByRole('button',{name:'Confirmar vínculo',exact:true}).click();
+ const proposed=mergeDialog.getByRole('listitem');
+ assert.equal(await proposed.count(),2);
+ assert.match(await proposed.filter({hasText:'Pessoa de Teste'}).innerText(),/pessoa@example\.invalid/);
+ assert.match(await proposed.filter({hasText:'Docente da Comissão'}).innerText(),/professora@example\.invalid/);
+ assert.match(await mergeDialog.innerText(),/Funções administrativas continuam no endereço cadastrado para o cargo/);
+ await mergeDialog.screenshot({path:path.join(output,'master-conferir-vinculos.png')});
+ await mergeDialog.getByRole('button',{name:'Confirmar vínculos',exact:true}).click();
  await mergeDialog.waitFor({state:'hidden'});
  const mergedRow=accessDialog.getByRole('row').filter({hasText:participant}).filter({hasText:secondAddress});
  await mergedRow.waitFor();
  assert.equal(await mergedRow.count(),1);
+ const secondRow=accessDialog.getByRole('row').filter({hasText:secondGroup[0]}).filter({hasText:secondGroup[1]});
+ assert.equal(await secondRow.count(),1);
+ const linkedStatus=secondRow.getByRole('button',{name:/Gerenciar status.*2 de 2 ativos/});
+ assert.equal(await linkedStatus.innerText(),'Ativo');
+ assert.match(await linkedStatus.getAttribute('class'),/portal-sheet-status/);
+ await linkedStatus.click();
+ const linkedEmails=page.getByRole('dialog',{name:'E-mails vinculados',exact:true});
+ const linkedAddressStatus=linkedEmails.getByRole('switch',{name:`Acesso de ${secondGroup[1]} ativo`,exact:true});
+ await linkedAddressStatus.waitFor();
+ assert.equal(await linkedAddressStatus.getAttribute('aria-checked'),'true');
+ assert.equal(await linkedEmails.getByRole('button',{name:`Editar ${secondGroup[1]}`,exact:true}).count(),1);
+ assert.equal(await linkedEmails.getByRole('button',{name:`Desvincular ${secondGroup[1]}`,exact:true}).count(),1);
+ assert.equal(await linkedEmails.getByRole('button',{name:`Excluir ${secondGroup[1]}`,exact:true}).count(),1);
+ await linkedEmails.getByRole('button',{name:'Fechar',exact:true}).last().click();
+ const unlinkedStatus=accessDialog.getByRole('switch',{name:/Acesso de Pessoa Não Selecionada ativo/}).first();
+ assert.equal(await unlinkedStatus.innerText(),'Ativo');
+ assert.match(await unlinkedStatus.getAttribute('class'),/portal-sheet-status/);
+ await accessDialog.screenshot({path:path.join(output,'acesso-controles-padronizados.png')});
+ assert.doesNotMatch(await mergedRow.innerText(),/professora@/);
+ assert.equal(await accessDialog.getByRole('row').filter({hasText:skippedGroup[0]}).filter({hasText:skippedGroup[1]}).count(),0);
  await accessDialog.getByRole('button',{name:'Vincular e-mails',exact:true}).click();
- await mergeDialog.getByRole('searchbox',{name:'Buscar por nome ou e-mail'}).waitFor();
+ await mergeDialog.getByRole('checkbox',{name:/Pessoa Não Selecionada/}).waitFor();
+ assert.equal(await mergeDialog.getByRole('checkbox').count(),1);
  await mergeDialog.getByRole('button',{name:'Fechar',exact:true}).last().click();
+ await accessDialog.getByRole('heading',{name:'Acesso',exact:true}).click();
+ await accessDialog.waitFor();
+ async function closeAccessFromBackdrop(viewport, minimumSides, minimumVertical, screenshot) {
+  const bounds=await accessDialog.boundingBox();
+  assert.ok(bounds);
+  assert.ok(bounds.x>=minimumSides && viewport.width-bounds.x-bounds.width>=minimumSides);
+  assert.ok(bounds.y>=minimumVertical && viewport.height-bounds.y-bounds.height>=minimumVertical);
+  await page.screenshot({path:path.join(output,screenshot)});
+  await page.mouse.click(bounds.x/2,bounds.y+bounds.height/2);
+  await accessDialog.waitFor({state:'hidden'});
+ }
+ await closeAccessFromBackdrop({width:1440,height:1100},44,40,'acesso-margem-desktop.png');
+ const mobileViewport={width:390,height:844};
+ await page.setViewportSize(mobileViewport);
+ await page.getByRole('button',{name:/^Acesso Autorizações/}).click();
+ await accessDialog.waitFor();
+ await closeAccessFromBackdrop(mobileViewport,21,31,'acesso-margem-mobile.png');
+ await page.setViewportSize({width:1440,height:1100});
  await page.goto(base+'/?tcc=browser-protected&secao=avaliacao');await concept.waitFor();
  await context.clearCookies();await page.reload();await emailField.waitFor();assert.equal(new URL(page.url()).searchParams.get('tcc'),'browser-protected');assert.equal(new URL(page.url()).searchParams.get('secao'),'avaliacao');
  await page.screenshot({path:path.join(output,'email-link-login.png')});
@@ -178,7 +247,68 @@ try{
  await page.getByRole('button',{name:'Meus TCCs',exact:true}).click();
  await page.getByRole('button',{name:'Vincular e-mails',exact:true}).click();
  await mergeDialog.getByText(secondAddress,{exact:true}).waitFor();
- await mergeDialog.getByRole('button',{name:'Enviar código',exact:true}).waitFor();
+ const sendLinkCode=mergeDialog.getByRole('button',{name:'Enviar código',exact:true});
+ await sendLinkCode.waitFor();
+ assert.equal(await page.getByRole('button',{name:'Cadastrar TCC',exact:true}).count(),0);
  await mergeDialog.screenshot({path:path.join(output,'participante-vincular-emails.png')});
- console.log('Portal access, original TCC destination, Master link shortcut, grouped addresses and participant self-service verified with local data.');
+ const newEmail='endereco-adicional@example.invalid';
+ await mergeDialog.getByLabel('E-mail a vincular').fill(newEmail);
+ await sendLinkCode.click();
+ const linkCodeField=mergeDialog.getByLabel('Código de confirmação');
+ await linkCodeField.waitFor();
+ const newEmailCode=serverOutput.split('\n').reverse().find(line=>line.startsWith(`[Portal OTP desenvolvimento] ${newEmail}: `))?.match(/(\d{6})$/)?.[1];
+ assert.ok(newEmailCode,'Confirmation code issued to the additional address');
+ await linkCodeField.fill(newEmailCode);
+ await mergeDialog.getByRole('button',{name:'Confirmar vínculo',exact:true}).click();
+ await mergeDialog.getByText(newEmail,{exact:true}).waitFor();
+ await mergeDialog.getByRole('status').getByText(/vinculado/).waitFor();
+ await mergeDialog.getByRole('button',{name:'Fechar',exact:true}).last().click();
+ async function signInWithTestEmail(email){
+  assert.ok((await page.request.post(base+'/api/auth/logout')).ok());
+  await context.clearCookies();
+  await page.goto(base+'/');
+  await page.getByRole('button',{name:'Entrar no Portal',exact:true}).click();
+  await emailField.fill(email);
+  await login.getByRole('button',{name:'Enviar código',exact:true}).click();
+  const otp=login.getByPlaceholder('000000');
+  await otp.waitFor();
+  const code=serverOutput.split('\n').reverse().find(line=>line.startsWith(`[Portal OTP desenvolvimento] ${email}: `))?.match(/(\d{6})$/)?.[1];
+  assert.ok(code,'Local OTP generated for the selected login');
+  await otp.fill(code);
+  await login.getByRole('button',{name:'Entrar',exact:true}).click();
+  await login.waitFor({state:'hidden'});
+ }
+ await signInWithTestEmail(eligibleStudent);
+ await page.getByRole('button',{name:'Meus TCCs',exact:true}).click();
+ await page.getByRole('button',{name:'Cadastrar TCC',exact:true}).waitFor();
+ await page.getByRole('button',{name:'Vincular e-mails',exact:true}).waitFor();
+ await page.screenshot({path:path.join(output,'estudante-pode-cadastrar.png')});
+
+ async function openPresidencyProcessWith(email){
+  await signInWithTestEmail(email);
+  await page.getByRole('button',{name:'Meus TCCs',exact:true}).waitFor();
+  const presidencyMenu=page.getByRole('button',{name:'Área do Presidente',exact:true});
+  if(email===secondGroup[0])await presidencyMenu.waitFor();
+  else {
+   assert.equal(await presidencyMenu.count(),0);
+   assert.equal(await page.getByRole('button',{name:'Configurações',exact:true}).count(),0);
+  }
+  await page.getByRole('button',{name:'Meus TCCs',exact:true}).click();
+  await page.getByRole('button',{name:'Vincular e-mails',exact:true}).click();
+  await mergeDialog.getByText('Solicite ao Master a vinculação de endereços para esta conta.',{exact:true}).waitFor();
+  await mergeDialog.getByRole('button',{name:'Fechar',exact:true}).last().click();
+  await page.goto(base+'/?tcc='+presidencyProcess.id+'&secao=docs');
+  const docTab=tcc.getByRole('button',{name:'Documentos administrativos',exact:true});
+  await docTab.waitFor();
+  await docTab.click();
+ }
+ await openPresidencyProcessWith(secondGroup[1]);
+ await tcc.getByText('Entre com o e-mail institucional para acessar as ações de assinatura.',{exact:true}).waitFor();
+ assert.equal(await tcc.getByRole('button',{name:'Gov.br',exact:true}).count(),0);
+ await tcc.screenshot({path:path.join(output,'presidencia-email-alternativo.png')});
+ await openPresidencyProcessWith(secondGroup[0]);
+ await tcc.getByRole('button',{name:'Gov.br',exact:true}).first().waitFor();
+ assert.equal(await tcc.getByText('Entre com o e-mail institucional para acessar as ações de assinatura.',{exact:true}).count(),0);
+ console.log('Acesso, vinculação por código, cadastro de aluno e assinatura institucional verificadas com dados locais.');
+
 }catch(error){if(page){console.log(await page.locator('body').innerText());await page.screenshot({path:path.join(output,'email-link-failure.png')});}throw error;}finally{if(browser)await browser.close();if(child.exitCode===null){const stopped=new Promise(r=>child.once('exit',r));child.kill('SIGTERM');await stopped;}await rm(dir,{recursive:true,force:true});}

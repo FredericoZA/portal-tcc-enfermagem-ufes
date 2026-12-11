@@ -13,7 +13,7 @@ const pending=()=>{
  return p;
 };
 
-test('pedido pendente ocupa o calendário; aceite mantém a defesa e não muda sua cor temporal',()=>{
+test('pedido pendente ocupa o calendário; aceite mantém a defesa e a cor continua vinculada à ata',()=>{
  const p=pending();
  assert.equal(isDefenseOnCalendar(p),true);
  assert.equal(publicDefenseReservationStatus(p),'PENDENTE');

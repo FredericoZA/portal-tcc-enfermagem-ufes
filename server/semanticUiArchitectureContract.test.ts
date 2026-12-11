@@ -48,7 +48,7 @@ test('calendário mantém superfície do portal e mostra horário, título e alu
   assert.ok(home.includes('getDefenseCalendarSummaryParts(proc)'));
   assert.ok(home.includes('portal-calendar-defense-primary'));
   assert.ok(home.includes('portal-calendar-defense-secondary'));
-  assert.ok(home.includes('getDefenseStateFromTimes(ev.start, ev.end)'));
+  assert.match(home, /dayGcal\.map\(\(ev\) => \{\s*const defenseState = 'upcoming'/);
   assert.ok(home.includes('{dayDefenses.map((proc) => {'));
   assert.ok(home.includes('{dayGcal.map((ev) => {'));
   assert.ok(!home.includes('dayDefenses.slice(0, 2)'));

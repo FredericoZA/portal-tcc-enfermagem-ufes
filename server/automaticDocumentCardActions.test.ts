@@ -11,7 +11,7 @@ test('ata, termo e declaração nunca oferecem disparo manual ASTEN, inclusive a
  assert.ok(start>0&&end>start);
  const code=ts.transpileModule(`(function(){${source.slice(start,end)}return {canSendAsten,automaticStatus};})()`,{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
  for(const type of ['ATA','TERMO','DECLARACAO'])for(const automaticAsten of [false,true]){
-  const context={automaticAsten,doc:{type,status:'GERADO'},canRequestSignature:true,astenJob:undefined,process:{astenSignatureIntent:{documentType:type,revision:4},signatureProviderPreferences:{}},revision:4,readOnly:false,termDeclined:false,signatureOpen:true,automaticAstenDocumentStatus};
+  const context={automaticAsten,doc:{type,status:'GERADO'},canRequestSignature:true,astenJob:undefined,process:{astenSignatureIntent:{documentType:type,revision:4},signatureProviderPreferences:{}},revision:4,readOnly:false,termDeclined:false,signatureOpen:true,signatureAccessConfirmed:true,signatureRequiresInstitutionalLogin:false,automaticAstenDocumentStatus};
   const pending=runInNewContext(code,context);
   assert.equal(pending.canSendAsten,false,type);assert.match(pending.automaticStatus,/ASTEN - Preparando envio/);
   const sent=runInNewContext(code,{...context,astenJob:{status:'SENT',providerDispatchState:'SENT'}});

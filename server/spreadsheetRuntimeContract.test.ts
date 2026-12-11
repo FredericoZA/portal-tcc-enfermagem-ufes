@@ -67,10 +67,9 @@ test('paginação canônica é recriada após renderizações React e permanece 
   assert.doesNotMatch(runtime, /portal-spreadsheet-page-size/);
 });
 
-test('Meus TCCs mantém filtros React com paleta amarelo, laranja, verde e azul', () => {
+test('Meus TCCs mantém filtros React e distingue os quatro papéis', () => {
   const runtime = read('src/components/PortalSpreadsheetRuntime.tsx');
   const page = read('src/pages/MeusProcessosPage.tsx');
-  const tokens = read('src/utils/portalSemanticTokens.ts');
   const css = readPortalCss();
   const contract = css;
   assert.match(page, /selectedRoleCategories/);
@@ -78,7 +77,9 @@ test('Meus TCCs mantém filtros React com paleta amarelo, laranja, verde e azul'
   assert.match(page, /selectedRoleCategories\.includes\(roleCat\)/);
   assert.match(page, /ROLE_CONFIGS/);
   assert.doesNotMatch(runtime, /enhanceMyTccFilters|selectedMyTccRoles|portal-runtime-all-filter/);
-  for (const border of ['#d4a300', '#dc2626', '#16a34a', '#2563eb']) assert.match(css, new RegExp(border));
+  for (const role of ['student', 'board', 'evaluator', 'coadvisor']) {
+    assert.match(css, new RegExp(`--portal-role-${role}-border: #[0-9a-f]{6};`));
+  }
   assert.match(css, /portal-native-all-filter\[data-selected="true"\][\s\S]*background:\s*var\(--portal-neutral-bg\)/);
   assert.match(contract, /data-portal-has-filter="true"[\s\S]*border-bottom:\s*var\(--portal-sheet-content-divider\) solid var\(--portal-surface-inner\)/);
 });

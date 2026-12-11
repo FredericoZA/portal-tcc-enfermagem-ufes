@@ -203,9 +203,9 @@ const SETTINGS_GROUPS = [
       { id: 'models-documents', title: 'Documentos e Variáveis', text: 'Modelos oficiais, versões, variáveis detectadas, mescla e propagação em um único espaço.', icon: FileText },
       { id: 'emails', title: 'E-mails', text: 'Mensagens institucionais, destinatários, variáveis, anexos e prévia final.', icon: Mail },
       { id: 'forms', title: 'Formulários', text: 'Formulários, campos, regras, variáveis e prévia.', icon: ClipboardList },
-      { id: 'locations', title: 'Locais', text: 'Edite e mescle os nomes dos espaços de defesa.', icon: MapPin },
       { id: 'operation', title: 'Regras do processo', text: 'Classificações, prazos e apresentação dos documentos.', icon: Sliders },
       { id: 'workflow', title: 'Fluxos', text: 'Etapas, eventos e ações do processo de TCC.', icon: Layers },
+      { id: 'locations', title: 'Locais', text: 'Edite e mescle os nomes dos espaços de defesa.', icon: MapPin },
     ],
   },
   {

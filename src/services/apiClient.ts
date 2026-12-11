@@ -374,6 +374,7 @@ export const apiClient = {
   getProcessDetail: (id: string, includeAudit = true) => fetchApi<{
     process: ProcessData;
     documents: ProcessDocument[];
+    signatureRequiresInstitutionalLogin: boolean;
     signatures: SignatureJob[];
     reservationReceipts?: import('../types/workflowOperations').ReservationReceiptSummary[];
     verifications: { documentType: string; version: number; code: string; url: string; sha256?: string; signedAt?: string }[];
@@ -502,10 +503,10 @@ export const apiClient = {
   reconcileSignatureJob:(id:string)=>fetchApi<SignatureJob>(`/api/signatures/jobs/${id}/reconcile`,{method:'POST'}),
   previewReceipt:(decision:'CONFIRMED'|'UNAVAILABLE',receiptDesign:IntegrationStudioSettings['receiptDesign'],usePublishedModel=false)=>fetchApi<{contentBase64?:string;downloadUrl?:string;fileName:string}>('/api/admin/receipts/preview',{method:'POST',timeoutMs:usePublishedModel?LONG_REQUEST_TIMEOUT_MS:undefined,body:JSON.stringify({decision,receiptDesign,usePublishedModel})}),
   previewDocumentModel:(type:'CONVITE'|'ATA'|'TERMO'|'DECLARACAO',studio:any)=>fetchApi<{analysis:unknown;fileName:string;downloadUrl?:string;contentBase64?:string}>(`/api/admin/models/${type}/preview`,{method:'POST',timeoutMs:LONG_REQUEST_TIMEOUT_MS,body:JSON.stringify({studio})}),
-  getLinkedEmails: () => fetchApi<{ email: string; emails: string[]; canLink: boolean }>('/api/me/linked-emails'),
+  getLinkedEmails: () => fetchApi<{ email: string; emails: string[]; canLink: boolean; unavailableReason?: string }>('/api/me/linked-emails'),
   requestLinkedEmailCode: (email: string) => fetchApi<{ challengeId: string; expiresInMinutes: number }>('/api/me/linked-emails/request-code', { method: 'POST', body: JSON.stringify({ email }) }),
   confirmLinkedEmail: (email: string, code: string, challengeId: string) => fetchApi<{ email: string; emails: string[] }>('/api/me/linked-emails/confirm', { method: 'POST', body: JSON.stringify({ email, code, challengeId }) }),
-  mergeLinkedEmails: (entryIds: string[]) => fetchApi<{ linked: boolean }>('/api/admin/access-list/link-emails', { method: 'POST', body: JSON.stringify({ entryIds }) }),
+  mergeSuggestedEmails: (suggestionKeys: string[]) => fetchApi<{ linked: boolean; groupCount: number }>('/api/admin/access-list/link-emails', { method: 'POST', body: JSON.stringify({ suggestionKeys }) }),
   unlinkAccessEmail: (id: string) => fetchApi<{ unlinked: boolean }>(`/api/admin/access-list/${encodeURIComponent(id)}/unlink-email`, { method: 'POST' }),
   getAuthorizedStudents:()=>fetchApi<AuthorizedStudent[]>('/api/admin/access-list'),
   getAccessListGoogleTemplate:()=>fetchApi<{url:string}>('/api/admin/access-list/google-template',{method:'POST'}),
