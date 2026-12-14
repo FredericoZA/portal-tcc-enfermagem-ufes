@@ -77,7 +77,7 @@ export const InformacoesGeraisTccPage: React.FC<InformacoesGeraisTccPageProps> =
             <h2 id="tcc-sobre-o-trabalho" className="text-sm font-black text-slate-900">Sobre o Trabalho de Conclusão de Curso</h2>
             <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
               <RuleCard title="Obrigatoriedade e número de autores" icon={GraduationCap}>
-                <p>O Trabalho de Conclusão de Curso (TCC) integra as atividades obrigatórias da graduação em Enfermagem e Obstetrícia. O trabalho pode ser desenvolvido individualmente ou em dupla, conforme as orientações acadêmicas do curso.</p>
+                <p>O Trabalho de Conclusão de Curso (TCC) integra as atividades obrigatórias da graduação em Enfermagem e Obstetrícia. O trabalho pode ser desenvolvido individualmente ou, excepcionalmente, em dupla, conforme as orientações acadêmicas do curso.</p>
               </RuleCard>
               <RuleCard title="Quando realizar o TCC" icon={CalendarDays}>
                 <p>A Matriz Curricular 2020 prevê o Trabalho de Conclusão de Curso I (TCC I) no 7º período e o Trabalho de Conclusão de Curso II (TCC II) no 8º. Planeje a elaboração e a defesa até o 8º período. Na organização regular da matriz, o 9º e o 10º períodos são destinados, respectivamente, ao Estágio Curricular I – Atenção Primária em Saúde e ao Estágio Curricular II, com concentração nas atividades de estágio. Essa distribuição da matriz não estabelece, por si só, uma proibição de toda matrícula concomitante; confira sua situação acadêmica com o curso.</p>

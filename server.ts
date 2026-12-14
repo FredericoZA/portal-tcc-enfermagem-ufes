@@ -373,7 +373,7 @@ function withoutParticipantIdentifiers<T extends object>(person: T): T {
   return Object.fromEntries(Object.entries(person).filter(([key]) => !isParticipantIdentifier(key))) as T;
 }
 
-type ProcessParticipants = Pick<ProcessData,'aluno1'|'aluno2'|'orientador'|'coorientador'|'banca'>;
+type ProcessParticipants = Pick<ProcessData,'aluno1'|'aluno2'|'aluno3'|'orientador'|'coorientador'|'banca'>;
 
 function cleanProcessParticipants<T extends ProcessParticipants>(record: T): T {
   const cleanStudent = (student: ProcessParticipants['aluno1']) => ({
@@ -383,6 +383,7 @@ function cleanProcessParticipants<T extends ProcessParticipants>(record: T): T {
     ...record,
     aluno1: cleanStudent(record.aluno1),
     aluno2: record.aluno2 && cleanStudent(record.aluno2),
+    aluno3: record.aluno3 && cleanStudent(record.aluno3),
     orientador: withoutParticipantIdentifiers(record.orientador),
     coorientador: record.coorientador && withoutParticipantIdentifiers(record.coorientador),
     banca: record.banca.map(withoutParticipantIdentifiers)
@@ -433,6 +434,7 @@ function mapProcessParticipants<T extends ProcessParticipants>(
     ...record,
     aluno1: mapPerson(record.aluno1, 'student'),
     aluno2: record.aluno2 && mapPerson(record.aluno2, 'student'),
+    aluno3: record.aluno3 && mapPerson(record.aluno3, 'student'),
     orientador: mapPerson(record.orientador, 'advisor'),
     coorientador: record.coorientador && mapPerson(record.coorientador, 'coadvisor'),
     banca: record.banca.map(member => mapPerson(member, 'examiner'))
@@ -528,7 +530,7 @@ let astenCallbackFingerprints = new Set<string>(persistedPortalState.astenCallba
 let revokedSessionIdsStore = new Set<string>(persistedPortalState.revokedSessionIds || []);
 let removedAccessProcessKeys=new Set<string>(persistedPortalState.removedAccessProcessKeys||[]);
 const accessProcessKey=(email:string,processId:string)=>createHash('sha256').update(`${normalizeEmail(email)}|${processId}`).digest('hex');
-let authorizedStudentsStore: AuthorizedStudent[] = persistedPortalState.authorizedStudents ? hydrateAuthorizedStudents(persistedPortalState.authorizedStudents) : (productionRuntime?[]:DEMO_PROCESSES.flatMap((process) => [process.aluno1, process.aluno2].filter(Boolean).map((student: any) => ({
+let authorizedStudentsStore: AuthorizedStudent[] = persistedPortalState.authorizedStudents ? hydrateAuthorizedStudents(persistedPortalState.authorizedStudents) : (productionRuntime?[]:DEMO_PROCESSES.flatMap((process) => [process.aluno1,process.aluno2,process.aluno3].filter(Boolean).map((student: any) => ({
   id: `student-${normalizeEmail(student.email).replace(/[^a-z0-9]/g, '-')}`,
   nome: student.nome,
   email: normalizeEmail(student.email),
@@ -617,6 +619,7 @@ function reconcileAuthorizationListFromProcesses():void{
   for(const process of processesStore){
     reconcileAccess({nome:process.aluno1.nome,email:process.aluno1.email,processId:process.id,role:'STUDENT',origin:'TCC_FORM',actor:process.createdByEmail});
     if(process.aluno2)reconcileAccess({nome:process.aluno2.nome,email:process.aluno2.email,processId:process.id,role:'STUDENT',origin:'TCC_FORM',actor:process.createdByEmail});
+    if(process.aluno3)reconcileAccess({nome:process.aluno3.nome,email:process.aluno3.email,processId:process.id,role:'STUDENT',origin:'TCC_FORM',actor:process.createdByEmail});
     reconcileAccess({nome:process.orientador.nome,email:process.orientador.email,processId:process.id,role:'ADVISOR',origin:'TCC_FORM',actor:process.createdByEmail});
     if(process.coorientador)reconcileAccess({nome:process.coorientador.nome,email:process.coorientador.email,processId:process.id,role:'CO_ADVISOR',origin:'TCC_FORM',actor:process.createdByEmail});
     for(const examiner of process.banca)reconcileAccess({nome:examiner.nome,email:examiner.email,processId:process.id,role:normalizeEmail(examiner.email)===normalizeEmail(process.orientador.email)?'ADVISOR':'EXAMINER',origin:'TCC_FORM',actor:process.createdByEmail});
@@ -627,7 +630,7 @@ reconcileAuthorizationListFromProcesses();
 function synchronizeProcessParticipants(process:ProcessData,actor:string):void{
   const participants=new Map<string,{nome:string;roles:Set<ProcessRole>}>();
   const add=(nome:string,email:string,role:ProcessRole)=>{const key=normalizeEmail(email);const current=participants.get(key)||{nome,roles:new Set<ProcessRole>()};current.nome=nome||current.nome;current.roles.add(role);participants.set(key,current);};
-  add(process.aluno1.nome,process.aluno1.email,'STUDENT');if(process.aluno2)add(process.aluno2.nome,process.aluno2.email,'STUDENT');add(process.orientador.nome,process.orientador.email,'ADVISOR');if(process.coorientador)add(process.coorientador.nome,process.coorientador.email,'CO_ADVISOR');for(const examiner of process.banca)add(examiner.nome,examiner.email,normalizeEmail(examiner.email)===normalizeEmail(process.orientador.email)?'ADVISOR':'EXAMINER');
+  add(process.aluno1.nome,process.aluno1.email,'STUDENT');if(process.aluno2)add(process.aluno2.nome,process.aluno2.email,'STUDENT');if(process.aluno3)add(process.aluno3.nome,process.aluno3.email,'STUDENT');add(process.orientador.nome,process.orientador.email,'ADVISOR');if(process.coorientador)add(process.coorientador.nome,process.coorientador.email,'CO_ADVISOR');for(const examiner of process.banca)add(examiner.nome,examiner.email,normalizeEmail(examiner.email)===normalizeEmail(process.orientador.email)?'ADVISOR':'EXAMINER');
   for(const entry of authorizedStudentsStore){if(entry.processIds.includes(process.id)&&!participants.has(normalizeEmail(entry.email))){entry.processIds=entry.processIds.filter(id=>id!==process.id);if(entry.origin==='TCC_FORM'&&!entry.processIds.length)entry.active=false;entry.updatedAt=new Date().toISOString();}}
   membershipsStore=membershipsStore.filter(membership=>membership.processId!==process.id);
   let index=0;for(const[email,participant]of participants){const roles=Array.from(participant.roles);for(const role of roles)if(!removedAccessProcessKeys.has(accessProcessKey(email,process.id)))upsertAuthorizedAccess({nome:participant.nome,email,processId:process.id,role,origin:'TCC_FORM',actor});membershipsStore.push({id:`mem-${process.id}-${index++}`,processId:process.id,email,roles,active:true,createdAt:process.createdAt,updatedAt:new Date().toISOString()});}
@@ -768,7 +771,7 @@ function generateGoogleEventsFromProcesses(procs: ProcessData[]): GoogleCalendar
   return procs
     .filter(p => p.defesa && p.defesa.startAt && p.defesa.localStatus === 'CONFIRMADO' && !isDefenseReservationDeclined(p))
     .map(p => {
-      const studentName = formatStudentsString(p.aluno1, p.aluno2);
+      const studentName = formatStudentsString(p.aluno1, p.aluno2,p.aluno3);
       const coorientadorPart = p.coorientador ? `\nCoorientador: ${p.coorientador.nome}` : '';
       const bancaPart = p.banca && p.banca.length > 0 ? `\nBanca: ${p.banca.map(b => b.nome).join(', ')}` : '';
       return {
@@ -1063,7 +1066,7 @@ function isProcessAdvisor(email: string, process: ProcessData): boolean {
     && getActiveProcessRoles(email, process.id).includes('ADVISOR');
 }
 function isReservationAuthor(email:string,process:ProcessData):boolean{
-  const authorEmails=[process.aluno1.email,process.aluno2?.email].filter(Boolean).map(value=>normalizeEmail(String(value)));
+  const authorEmails=[process.aluno1.email,process.aluno2?.email,process.aluno3?.email].filter(Boolean).map(value=>normalizeEmail(String(value)));
   return authorEmails.includes(processAccountAddress(email, process.id) ?? normalizeEmail(email))
     && getActiveProcessRoles(email,process.id).includes('STUDENT');
 }
@@ -1105,10 +1108,10 @@ function isValidPortalEmail(value:unknown):boolean{
   const email=normalizeEmail(String(value||''));
   return email.length<=254&&!/[\r\n\u0000-\u001f\u007f]/.test(email)&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 }
-function validateDistinctProcessParticipants(input:{aluno1:any;aluno2?:any;orientador:any;coorientador?:any;banca:any[]}):string|null{
-  const rawParticipants=[input.aluno1?.email,input.aluno2?.email,input.orientador?.email,input.coorientador?.email,...(Array.isArray(input.banca)?input.banca.map(member=>member?.email):[])].filter(Boolean);
+function validateDistinctProcessParticipants(input:{aluno1:any;aluno2?:any;aluno3?:any;orientador:any;coorientador?:any;banca:any[]}):string|null{
+  const rawParticipants=[input.aluno1?.email,input.aluno2?.email,input.aluno3?.email,input.orientador?.email,input.coorientador?.email,...(Array.isArray(input.banca)?input.banca.map(member=>member?.email):[])].filter(Boolean);
   if(rawParticipants.some(email=>!isValidPortalEmail(email)))return'Todos os participantes precisam ter um e-mail válido.';
-  const students=[input.aluno1?.email,input.aluno2?.email].filter(Boolean).map(value=>normalizeEmail(String(value)));
+  const students=[input.aluno1?.email,input.aluno2?.email,input.aluno3?.email].filter(Boolean).map(value=>normalizeEmail(String(value)));
   if(new Set(students).size!==students.length)return'Os alunos autores precisam ter e-mails diferentes.';
   const evaluators=[input.orientador?.email,input.coorientador?.email,...(Array.isArray(input.banca)?input.banca.map(member=>member?.email):[])].filter(Boolean).map(value=>normalizeEmail(String(value)));
   if(evaluators.some(email=>students.includes(email)))return'Um aluno autor não pode ser cadastrado como orientador, coorientador ou membro examinador do próprio TCC.';
@@ -1144,14 +1147,14 @@ function canRegisterProcess(email:string):boolean{
 }
 function authoredProcess(email: string): ProcessData | undefined {
   const addresses = linkedIdentityAddresses(email);
-  return processesStore.find(process => [process.aluno1.email, process.aluno2?.email].some(candidate => addresses.has(normalizeEmail(candidate || ''))));
+  return processesStore.find(process => [process.aluno1.email, process.aluno2?.email,process.aluno3?.email].some(candidate => addresses.has(normalizeEmail(candidate || ''))));
 }
 function requireFeature(key:PortalFeatureKey){return (_req:express.Request,res:express.Response,next:express.NextFunction)=>isPortalFeatureEnabled(currentSettings,key)?next():res.status(404).json({error:'Recurso não habilitado nesta instalação.'});}
 function currentAcademicCycle():AcademicCycle|undefined{return(currentSettings.academicCycles||[]).find(cycle=>cycle.active&&cycle.status==='OPEN');}
 function findProcessByReference(reference:string):ProcessData|undefined{
   return processesStore.find(process=>process.id===reference)||processesStore.find(process=>process.protocolo===reference)||processesStore.find(process=>process.previousProtocols?.includes(reference));
 }
-function participantEmails(process:ProcessData):string[]{return Array.from(new Set([process.aluno1.email,process.aluno2?.email,process.orientador.email,process.coorientador?.email,...process.banca.map(member=>member.email)].filter(Boolean).map(value=>normalizeEmail(String(value)))));}
+function participantEmails(process:ProcessData):string[]{return Array.from(new Set([process.aluno1.email,process.aluno2?.email,process.aluno3?.email,process.orientador.email,process.coorientador?.email,...process.banca.map(member=>member.email)].filter(Boolean).map(value=>normalizeEmail(String(value)))));}
 function normalizeLocation(value:string):string{return value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();}
 function findDefenseConflicts(input:{startAt:string;endAt:string;local:string;alternateLocation?:string;emails:string[];excludeProcessId?:string}){
   return inspectDefenseConflicts(processesStore,input,isPortalFeatureEnabled(currentSettings,'DEFENSE_CONFLICTS'),currentSettings.defenseLocationCatalog?.entries);
@@ -1171,7 +1174,7 @@ function visibleProcessSignatureEvidence(job:SignatureJob):boolean{
   return !job.removedFromLogsAt || (job.status==='ARCHIVED' && Boolean(job.driveSignedFileId));
 }
 function escapeHtml(v:string){return v.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[c]||c));}
-function documentPreviewSummary(type:'CONVITE'|'ATA'|'TERMO'|'DECLARACAO',p:ProcessData):string{return `${type} • ${p.protocolo} • ${formatStudentsString(p.aluno1,p.aluno2)} • ${p.titulo}. A aparência final é preservada a partir do modelo ativo no Google Drive do Master.`;}
+function documentPreviewSummary(type:'CONVITE'|'ATA'|'TERMO'|'DECLARACAO',p:ProcessData):string{return `${type} • ${p.protocolo} • ${formatStudentsString(p.aluno1,p.aluno2,p.aluno3)} • ${p.titulo}. A aparência final é preservada a partir do modelo ativo no Google Drive do Master.`;}
 function publicPortalBaseUrl():string{const explicit=String(process.env.PORTAL_PUBLIC_URL||process.env.APP_URL||'').trim();if(explicit)return explicit.replace(/\/$/,'');const vercel=String(process.env.VERCEL_PROJECT_PRODUCTION_URL||'').trim();return vercel?`https://${vercel.replace(/^https?:\/\//,'').replace(/\/$/,'')}`:'';}
 function buildDocumentVerificationCode(p:ProcessData,type:'ATA'|'TERMO'|'DECLARACAO',documentVersion=1):string{const secret=String(process.env.PORTAL_VERIFICATION_SECRET||process.env.PORTAL_SESSION_SECRET||(productionRuntime?'':'portal-tcc-development-verification-secret')).trim();return documentVerificationCode({secret,installationId:resolveInstallationProfile(currentSettings).installationId,processId:p.id,documentType:type,dataRevision:p.dataRevision,documentVersion});}
 function evaluationPreviewBinding(p:ProcessData,actor:string,evaluation:ReturnType<typeof acceptEvaluation>,provider:string,operator=actor){const local=displayDefenseLocation(p.defesa.local,currentSettings.defenseLocationCatalog);return {...(local!==p.defesa.local?{defenseLocation:local}:{}),processId:p.id,dataRevision:p.dataRevision,schemaRevision:currentSettings.integrationStudio?.revision||0,modelFingerprint:ataModelFingerprint(currentSettings.documentModels?.ATA),actor:normalizeEmail(actor),provider,ataSignerPolicy:'BOARD_AUTHORS_PROTECTED_V2',signaturePolicyDigest:captureSignaturePolicySnapshot({...p,avaliacao:{...p.avaliacao,...evaluation}},'ATA',currentSettings).digest,coadvisorPresent:evaluation.coadvisorPresent,result: evaluation.resultadoCode,answers:evaluation.answers,parecer:evaluation.parecer,closingWording:evaluation.closingWording,ataNarrative:evaluation.ataNarrative,...(operator!==actor?{operator:normalizeEmail(operator)}:{})};}
@@ -1188,9 +1191,9 @@ async function recordSignatureOperationInAccountView(res:express.Response,email:
 function buildOfficialTemplateReplacements(p:ProcessData,verificationCode?:string,extraVariables?:Record<string,unknown>,documentType?:string):Record<string,string>{
   const students=authorNames(p);const banca=(p.banca||[]).map(item=>`${academicName(item)}${item.instituicao?` (${item.instituicao})`:''}`).join(', ');const date=p.defesa?.startAt?formatDateExtensoWithWeekday(p.defesa.startAt):'';const time=p.defesa?.startAt?formatTime24h(p.defesa.startAt):'';const dateTime=[date,time&&`às ${time}`].filter(Boolean).join(' ');const local=p.defesa?.local||'';const result=p.avaliacao?.resultadoLabel||p.avaliacao?.resultadoCode||'';const replacements:Record<string,string>={
     CAMPO_01:students,CAMPO_02:p.titulo,CAMPO_03:p.orientador.nome,CAMPO_04:dateTime,CAMPO_06:banca,CAMPO_07_LOCAL:local,CAMPO_09:result,CAMPO_10:'',CAMPO_11:p.avaliacao?.parecer||'',CAMPO_12:p.protocolo,CAMPO_13:p.driveFolderUrl||'',CAMPO_COORIENTADOR:p.coorientador?.nome||'',
-    ALUNOS_NOMES:students,ALUNO_NOME:p.aluno1.nome,NOME_ALUNO:p.aluno1.nome,ALUNO_2_NOME:p.aluno2?.nome||'',ALUNO_MATRICULA:'',ALUNO_EMAIL:p.aluno1.email,EMAIL_ALUNO:p.aluno1.email,TCC_TITULO:p.titulo,TITULO_TRABALHO:p.titulo,ORIENTADOR_NOME:p.orientador.nome,NOME_ORIENTADOR:p.orientador.nome,COORIENTADOR_NOME:p.coorientador?.nome||'',DEFESA_DATA_HORA_EXTENSO:dateTime,DEFESA_DATA:date,DATA_DEFESA:date,DEFESA_HORA:time,DEFESA_LOCAL:local,LOCAL_DEFESA:local,BANCA_NOMES:banca,AVALIACAO_RESULTADO:result,AVALIACAO_NOTA:'',AVALIACAO_PARECER:p.avaliacao?.parecer||'',PROTOCOLO:p.protocolo,DRIVE_PASTA_URL:p.driveFolderUrl||'',PALAVRAS_CHAVE:p.acervo?.palavrasChave?.join('; ')||'',RESUMO_SINTETICO:p.acervo?.resumoSintese||'',PUBLICAR_TRABALHO_COMPLETO:p.acervo?.publishFullWork?'SIM':'NÃO',PUBLICAR_RESUMO_EXPANDIDO:p.acervo?.publishExpandedAbstract?'SIM':'NÃO',VALIDACAO_CODIGO:verificationCode||'',VALIDACAO_URL:verificationCode&&publicPortalBaseUrl()?`${publicPortalBaseUrl()}/validar/${verificationCode}`:'',
+    ALUNOS_NOMES:students,ALUNO_NOME:p.aluno1.nome,NOME_ALUNO:p.aluno1.nome,ALUNO_2_NOME:p.aluno2?.nome||'',ALUNO_3_NOME:p.aluno3?.nome||'',ALUNO_MATRICULA:'',ALUNO_EMAIL:p.aluno1.email,EMAIL_ALUNO:p.aluno1.email,TCC_TITULO:p.titulo,TITULO_TRABALHO:p.titulo,ORIENTADOR_NOME:p.orientador.nome,NOME_ORIENTADOR:p.orientador.nome,COORIENTADOR_NOME:p.coorientador?.nome||'',DEFESA_DATA_HORA_EXTENSO:dateTime,DEFESA_DATA:date,DATA_DEFESA:date,DEFESA_HORA:time,DEFESA_LOCAL:local,LOCAL_DEFESA:local,BANCA_NOMES:banca,AVALIACAO_RESULTADO:result,AVALIACAO_NOTA:'',AVALIACAO_PARECER:p.avaliacao?.parecer||'',PROTOCOLO:p.protocolo,DRIVE_PASTA_URL:p.driveFolderUrl||'',PALAVRAS_CHAVE:p.acervo?.palavrasChave?.join('; ')||'',RESUMO_SINTETICO:p.acervo?.resumoSintese||'',PUBLICAR_TRABALHO_COMPLETO:p.acervo?.publishFullWork?'SIM':'NÃO',PUBLICAR_RESUMO_EXPANDIDO:p.acervo?.publishExpandedAbstract?'SIM':'NÃO',VALIDACAO_CODIGO:verificationCode||'',VALIDACAO_URL:verificationCode&&publicPortalBaseUrl()?`${publicPortalBaseUrl()}/validar/${verificationCode}`:'',
     'Hora de Início da Defesa':time,
-    'data do preenchimento':formatDateWithWeekday(new Date().toISOString()),'alunos':students,'titulo do trabalho':p.titulo,'orientador (1)':p.orientador.nome,'examinador (2)':(p.banca||[]).find(item=>item.funcao==='EXAMINER_2')?.nome||(p.banca||[])[0]?.nome||'','examinador (3)':(p.banca||[]).find(item=>item.funcao==='EXAMINER_3')?.nome||(p.banca||[])[1]?.nome||'','data da defesa (extenso total)':date,'hora de inicio da defesa (extenso)':time,'local da defesa':local,'hora de início da defesa (por extenso)':time,'data da defesa (por extenso total)':date,'situação':result,'parecer':p.avaliacao?.parecer||'','data da defesa (por extenso)':formatDateWithWeekday(p.defesa?.startAt||''),'nome completo aluno (1)':p.aluno1.nome,'nome completo aluno (2)':p.aluno2?.nome||'','coorientador':p.coorientador?.nome||'','Coorientador(a) Prof(ª). Dr(ª).':p.coorientador?'Coorientador(a) Prof(ª). Dr(ª).':''
+    'data do preenchimento':formatDateWithWeekday(new Date().toISOString()),'alunos':students,'titulo do trabalho':p.titulo,'orientador (1)':p.orientador.nome,'examinador (2)':(p.banca||[]).find(item=>item.funcao==='EXAMINER_2')?.nome||(p.banca||[])[0]?.nome||'','examinador (3)':(p.banca||[]).find(item=>item.funcao==='EXAMINER_3')?.nome||(p.banca||[])[1]?.nome||'','data da defesa (extenso total)':date,'hora de inicio da defesa (extenso)':time,'local da defesa':local,'hora de início da defesa (por extenso)':time,'data da defesa (por extenso total)':date,'situação':result,'parecer':p.avaliacao?.parecer||'','data da defesa (por extenso)':formatDateWithWeekday(p.defesa?.startAt||''),'nome completo aluno (1)':p.aluno1.nome,'nome completo aluno (2)':p.aluno2?.nome||'','nome completo aluno (3)':p.aluno3?.nome||'','coorientador':p.coorientador?.nome||'','Coorientador(a) Prof(ª). Dr(ª).':p.coorientador?'Coorientador(a) Prof(ª). Dr(ª).':''
   };
   for(const[rawKey,value]of Object.entries(extraVariables||{})){const normalized=String(rawKey).normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-zA-Z0-9]+/g,'_').replace(/^_+|_+$/g,'').toUpperCase();if(normalized)replacements[normalized]=value===null||value===undefined?'':String(value);}
   if(documentType==='ATA'){
@@ -1235,7 +1238,7 @@ async function renderOfficialTemplatePdf(p:ProcessData,type:'CONVITE'|'ATA'|'TER
     return createProfessionalPdf({title:`TESTE ${type}`,protocol:p.protocolo,body});
   }
   if(!model.contentSha256)throw new DocumentModelError('DOCUMENT_MODEL_UNPUBLISHED');
-  const accessToken=await getGoogleWorkspaceAccessToken();const outputName=buildPortalDriveFileName({protocol:p.protocolo,title:p.titulo,studentNames:[p.aluno1.nome,p.aluno2?.nome].filter(Boolean) as string[],documentType:type,version:p.dataRevision,lifecycle:'GERADO'});
+  const accessToken=await getGoogleWorkspaceAccessToken();const outputName=buildPortalDriveFileName({protocol:p.protocolo,title:p.titulo,studentNames:[p.aluno1.nome,p.aluno2?.nome,p.aluno3?.nome].filter(Boolean) as string[],documentType:type,version:p.dataRevision,lifecycle:'GERADO'});
   await verifyMasterDocumentModelFingerprint({accessToken,fileId:model.driveFileId,contentSha256:model.contentSha256,driveRevisionId:model.driveRevisionId,driveModifiedTime:model.driveModifiedTime});
   const artifactId=String(studioOverride?.docTemplates.find(item=>String(item.type).toUpperCase()===type)?.id||`tmpl-${type.toLowerCase()}`);
   const crest=institutionalDocumentLogo(studioOverride);
@@ -1298,7 +1301,7 @@ async function uploadFormArchiveJob(job:FormArchiveJob,process:ProcessData):Prom
     const accessToken=await getGoogleWorkspaceAccessToken();
     if(!currentSettings.driveRootFolderId)throw new Error('Pasta raiz do Drive não configurada.');
     await ensureStoredProcessFolder(process,accessToken,currentSettings.driveRootFolderId);
-    const uploaded=await uploadProcessFormPdf({accessToken,processFolderId:process.driveFolderId,processId:process.id,protocol:process.protocolo,studentNames:[snapshot.aluno1.nome,snapshot.aluno2?.nome].filter(Boolean) as string[],formType:job.formType,version:job.version,pdf,sha256:job.sha256,readerEmails:authorizedProcessDriveReaderEmails(process)});
+    const uploaded=await uploadProcessFormPdf({accessToken,processFolderId:process.driveFolderId,processId:process.id,protocol:process.protocolo,studentNames:[snapshot.aluno1.nome,snapshot.aluno2?.nome,snapshot.aluno3?.nome].filter(Boolean) as string[],formType:job.formType,version:job.version,pdf,sha256:job.sha256,readerEmails:authorizedProcessDriveReaderEmails(process)});
     job.status='ARCHIVED';job.driveFileId=String(uploaded.id);job.fileName=String(uploaded.name||'');job.lastError=undefined;job.updatedAt=new Date().toISOString();
     if(job.formType==='CONFIRMACAO_LOCAL'){await persistPortalStateDurably();await publishReservationArchive(process,job,accessToken,pdf);}
     job.artifactBase64='';delete job.registrationSnapshot;
@@ -1344,7 +1347,7 @@ async function uploadTemplatedReservationArchive(job:FormArchiveJob, process:Pro
       }
       const uploaded=await uploadProcessFormPdf({
         accessToken,processFolderId:process.driveFolderId,processId:process.id,protocol:process.protocolo,
-        studentNames:[snapshot.aluno1.nome,snapshot.aluno2?.nome].filter(Boolean) as string[],
+        studentNames:[snapshot.aluno1.nome,snapshot.aluno2?.nome,snapshot.aluno3?.nome].filter(Boolean) as string[],
         formType:job.formType,version:job.version,pdf,sha256,reservedFileId,readerEmails:authorizedProcessDriveReaderEmails(process),
       });
       if(String(uploaded.id)!==reservedFileId)throw new Error('O Drive não confirmou o identificador reservado para o comprovante.');
@@ -1427,7 +1430,7 @@ async function archiveStudioFormSubmission(process:ProcessData,form:any,submissi
     await ensureStoredProcessFolder(process,accessToken,currentSettings.driveRootFolderId);
     const siblings=studioFormSubmissionsStore.filter(item=>item.processId===process.id&&item.formId===submission.formId).sort((a,b)=>a.submittedAt.localeCompare(b.submittedAt));
     const version=Math.max(1,siblings.findIndex(item=>item.id===submission.id)+1);
-    const uploaded=await uploadProcessFormPdf({accessToken,processFolderId:process.driveFolderId,processId:process.id,protocol:process.protocolo,studentNames:[process.aluno1.nome,process.aluno2?.nome].filter(Boolean) as string[],formType:`CUSTOM_${submission.formId}`,version,pdf,sha256:createHash('sha256').update(pdf).digest('hex')});
+    const uploaded=await uploadProcessFormPdf({accessToken,processFolderId:process.driveFolderId,processId:process.id,protocol:process.protocolo,studentNames:[process.aluno1.nome,process.aluno2?.nome,process.aluno3?.nome].filter(Boolean) as string[],formType:`CUSTOM_${submission.formId}`,version,pdf,sha256:createHash('sha256').update(pdf).digest('hex')});
     submission.archiveStatus='ARCHIVED';submission.driveFileId=String(uploaded.id);submission.archiveError=undefined;
   }catch(error){submission.archiveStatus='FAILED';submission.archiveError=error instanceof Error?error.message:'Falha ao arquivar no Drive.';}
   await persistPortalStateDurably();return submission;
@@ -1451,7 +1454,7 @@ async function createInstitutionalDossier(process:ProcessData,actorEmail:string,
     expected:(()=>{const archive=formArchiveJobsStore.find(job=>job.processId===process.id&&job.status==='ARCHIVED'&&job.driveFileId===process.defesa.locationProof?.driveFileId&&job.formType==='CONFIRMACAO_LOCAL');return archive?{formType:archive.formType,formVersion:archive.version,expectedSha256:archive.sha256,allowPublicRead:true}:undefined;})()
   });
   for(const archive of formArchiveJobsStore.filter(job=>job.processId===process.id&&job.status==='ARCHIVED'))candidates.push({path:`00_FORMULARIOS/${archive.formType}/${archive.fileName||`${archive.formType}.pdf`}`,fileId:archive.driveFileId,kind:`FORM_${archive.formType}`,expected:{formType:archive.formType,formVersion:archive.version,expectedSha256:archive.sha256,allowPublicRead:archive.formType==='CONFIRMACAO_LOCAL'}});
-  for(const job of signatureJobsStore.filter(item=>item.processId===process.id&&item.status==='ARCHIVED')){const signedName=buildPortalDriveFileName({protocol:process.protocolo,title:process.titulo,studentNames:[process.aluno1.nome,process.aluno2?.nome].filter(Boolean) as string[],documentType:job.documentType,version:job.documentVersion,lifecycle:'ASSINADO'});candidates.push({path:`DOCUMENTOS_ASSINADOS/${job.documentType}/${signedName}`,fileId:job.driveSignedFileId,kind:`SIGNED_${job.documentType}`,expected:{artifactType:job.documentType,signatureJobId:job.id,expectedSha256:job.signedSha256,allowPublicRead:true}});}
+  for(const job of signatureJobsStore.filter(item=>item.processId===process.id&&item.status==='ARCHIVED')){const signedName=buildPortalDriveFileName({protocol:process.protocolo,title:process.titulo,studentNames:[process.aluno1.nome,process.aluno2?.nome,process.aluno3?.nome].filter(Boolean) as string[],documentType:job.documentType,version:job.documentVersion,lifecycle:'ASSINADO'});candidates.push({path:`DOCUMENTOS_ASSINADOS/${job.documentType}/${signedName}`,fileId:job.driveSignedFileId,kind:`SIGNED_${job.documentType}`,expected:{artifactType:job.documentType,signatureJobId:job.id,expectedSha256:job.signedSha256,allowPublicRead:true}});}
   for(const candidate of candidates){if(selectedTypes&&!selectedTypes.includes(candidate.kind==='INVITATION'?'CONVITE':candidate.kind.replace(/^SIGNED_/,'')))continue;if(!candidate.fileId){if(!['EXPANDED_ABSTRACT','INVITATION'].includes(candidate.kind))missing.push(`${candidate.kind}: arquivo não localizado.`);continue;}if(!accessToken){missing.push(`${candidate.kind}: Google indisponível.`);continue;}try{const kind=candidate.kind==='FULL_WORK'?'trabalho-completo':candidate.kind==='EXPANDED_ABSTRACT'?'resumo-expandido':'';const downloaded=await downloadDrivePdf(accessToken,candidate.fileId,{processId:process.id,...candidate.expected,...(kind?{artifactType:kind==='trabalho-completo'?'TRABALHO_COMPLETO':'RESUMO_EXPANDIDO',expectedSha256:kind==='trabalho-completo'?process.acervo?.trabalhoCompletoSha256:process.acervo?.resumoExpandidoSha256,allowPublicRead:candidate.kind==='FULL_WORK'?publicAcademicRead.FULL_WORK:publicAcademicRead.EXPANDED_ABSTRACT}:{})});addBuffer(candidate.path,downloaded.pdf,candidate.kind);}catch(error){missing.push(`${candidate.kind}: ${error instanceof Error?error.message:'falha no download'}`);}if(files.reduce((sum,file)=>sum+file.bytes,0)>100*1024*1024)throw new Error('O dossiê ultrapassou o limite de 100 MB.');}
   const profile=resolveInstallationProfile(currentSettings);const manifest={schemaVersion:1,installation:{id:profile.installationId,institution:profile.institutionName,course:profile.courseName},protocol:process.protocolo,generatedAt:new Date().toISOString(),generatedBy:actorEmail,files,missing};const manifestBuffer=Buffer.from(JSON.stringify(manifest,null,2),'utf8'),manifestHash=createHash('sha256').update(manifestBuffer).digest('hex');zip.file('00_MANIFESTO/manifest.json',manifestBuffer);zip.file('00_MANIFESTO/manifest.sha256',`${manifestHash}  manifest.json\n`);const output=await zip.generateAsync({type:'nodebuffer',compression:'DEFLATE',compressionOptions:{level:6}});return{zip:output,fileName:`${process.protocolo}__DOSSIER_INSTITUCIONAL.zip`,manifestHash,included:files.length,missing};
 }
@@ -1760,7 +1763,7 @@ async function syncStoredProcessData(portalProcess:ProcessData,accessToken:strin
   };
   if(!await current())throw Error('Os dados foram alterados antes da sincronização.');
   const file=await syncProcessDataMarkdown({accessToken,processFolderId:folderId,processId:portalProcess.id,revision,fileId:portalProcess.driveDataSync?.fileId,
-    fileName:buildDriveProcessFileName({protocol:portalProcess.protocolo,studentNames:[portalProcess.aluno1.nome,portalProcess.aluno2?.nome].filter(Boolean) as string[],kind:'DADOS',extension:'md'}),markdown,assertCurrent:current,
+    fileName:buildDriveProcessFileName({protocol:portalProcess.protocolo,studentNames:[portalProcess.aluno1.nome,portalProcess.aluno2?.nome,portalProcess.aluno3?.nome].filter(Boolean) as string[],kind:'DADOS',extension:'md'}),markdown,assertCurrent:current,
     bindFileId:async fileId=>{
       if(!await current())throw Error('Os dados foram alterados antes de vincular o arquivo.');
       portalProcess.driveDataSync={status:'PENDING',revision,updatedAt:new Date().toISOString(),fileId};
@@ -1774,7 +1777,7 @@ async function ensureStoredProcessFolder(portalProcess:ProcessData,accessToken:s
   if(portalProcess.legacyRecord&&!portalProcess.driveFolderId)throw Error('A pasta original do legado precisa ser vinculada antes desta operação.');
   const folder=localReviewFilesEnabled()
     ?portalProcess.driveFolderId?{id:portalProcess.driveFolderId,webViewLink:portalProcess.driveFolderUrl}:await sourceFilesFolder({accessToken,rootFolderId,protocol:portalProcess.protocolo,processId:portalProcess.id})
-    :await ensurePortalProcessDriveFolder({accessToken,rootFolderId,protocol:portalProcess.protocolo,processId:portalProcess.id,folderId:portalProcess.driveFolderId,studentNames:[portalProcess.aluno1.nome,portalProcess.aluno2?.nome].filter(Boolean) as string[],legacy:portalProcess.legacyRecord});
+    :await ensurePortalProcessDriveFolder({accessToken,rootFolderId,protocol:portalProcess.protocolo,processId:portalProcess.id,folderId:portalProcess.driveFolderId,studentNames:[portalProcess.aluno1.nome,portalProcess.aluno2?.nome,portalProcess.aluno3?.nome].filter(Boolean) as string[],legacy:portalProcess.legacyRecord});
   portalProcess.driveFolderId=folder.id;portalProcess.driveFolderUrl=folder.webViewLink;portalProcess.driveSyncedAt=new Date().toISOString();
   if(options.deferDataSync)return folder.id;
   try{await syncStoredProcessData(portalProcess,accessToken);}
@@ -1969,7 +1972,7 @@ async function executeConfiguredDocumentAction(portalProcess:ProcessData,templat
   }
   const pdf=await renderOfficialTemplatePdf(portalProcess,'CONVITE',undefined,variables);
   const sha256=createHash('sha256').update(pdf).digest('hex');
-  const fileName=buildPortalDriveFileName({protocol:portalProcess.protocolo,title:portalProcess.titulo,studentNames:[portalProcess.aluno1.nome,portalProcess.aluno2?.nome].filter(Boolean) as string[],documentType:'CONVITE',version:portalProcess.dataRevision,lifecycle:'GERADO'});
+  const fileName=buildPortalDriveFileName({protocol:portalProcess.protocolo,title:portalProcess.titulo,studentNames:[portalProcess.aluno1.nome,portalProcess.aluno2?.nome,portalProcess.aluno3?.nome].filter(Boolean) as string[],documentType:'CONVITE',version:portalProcess.dataRevision,lifecycle:'GERADO'});
   const uploaded=await uploadGeneratedPdfToDrive({rootFolderId:currentSettings.driveRootFolderId,protocol:portalProcess.protocolo,accessToken,processFolderId:folderId,processId:portalProcess.id,jobId:`workflow_${idempotencyKey}`,documentType:'CONVITE',fileName,pdf,sha256,readerEmails:authorizedProcessDriveReaderEmails(portalProcess)});
   portalProcess.defesa.invitationDriveFileId=String(uploaded.id);
   auditLogsStore.push({id:`log-${Date.now()}-workflow-invitation`,processId:portalProcess.id,actorEmail,actorRoles:[...getUserRolesForEmail(actorEmail).globalRoles,...getActiveProcessRoles(actorEmail,portalProcess.id)],action:'CONVITE_GERADO_PELO_FLUXO',entityType:'process_document',entityId:String(uploaded.id),after:{documentType:'CONVITE',sha256,fileName},timestamp:new Date().toISOString()});
@@ -2054,7 +2057,7 @@ function reservationWorkflowStudio(source:typeof currentSettings.integrationStud
     ...actions.filter((action:any)=>{const refId=String(action?.refId||action?.referenceId||'');return refId!=='email-reserva'&&!departmentTemplateIds.has(refId);})
   ];
   const guidanceId='email-instrucoes-cadastro';
-  if(!studio.emailTemplates.some((email:any)=>email.id===guidanceId))studio.emailTemplates.push({id:guidanceId,name:'Orientações de acesso e confirmação da reserva',recipient:'{{ALUNO_1_EMAIL}}, {{ALUNO_2_EMAIL}}, {{ORIENTADOR_EMAIL}}',subject:'[Portal TCC] Cadastro recebido — {{PROTOCOLO}}',body:'Prezado(a) <<DESTINATARIO_NOME>>,\n\nO cadastro do TCC <<PROTOCOLO>> foi recebido. O pedido de reserva foi encaminhado ao departamento.\n\nTítulo: <<TITULO>>\nData e horário pretendidos: <<DEFESA_DATA_HORA>>\nLocal: <<DEFESA_LOCAL>>\nLocal alternativo: <<LOCAL_ALTERNATIVO>>\n\n<<ORIENTACOES_ACESSO>>\n\nAtenciosamente,\nComissão de TCC',attachments:[]});
+  if(!studio.emailTemplates.some((email:any)=>email.id===guidanceId))studio.emailTemplates.push({id:guidanceId,name:'Orientações de acesso e confirmação da reserva',recipient:'{{ALUNO_1_EMAIL}}, {{ALUNO_2_EMAIL}}, {{ALUNO_3_EMAIL}}, {{ORIENTADOR_EMAIL}}',subject:'[Portal TCC] Cadastro recebido — {{PROTOCOLO}}',body:'Prezado(a) <<DESTINATARIO_NOME>>,\n\nO cadastro do TCC <<PROTOCOLO>> foi recebido. O pedido de reserva foi encaminhado ao departamento.\n\nTítulo: <<TITULO>>\nData e horário pretendidos: <<DEFESA_DATA_HORA>>\nLocal: <<DEFESA_LOCAL>>\nLocal alternativo: <<LOCAL_ALTERNATIVO>>\n\n<<ORIENTACOES_ACESSO>>\n\nAtenciosamente,\nComissão de TCC',attachments:[]});
   if(!initial.actions.some((action:any)=>action.refId===guidanceId))initial.actions.push({id:'action-registration-guidance',type:'email',refId:guidanceId,title:'Orientar autores e orientador sobre o acesso e a reserva'});
   initial.stageNumber=Number(initial.stageNumber||1);
   return studio;
@@ -2361,7 +2364,7 @@ async function createSignatureJobUnlocked(p:ProcessData,type:'ATA'|'TERMO'|'DECL
   const baseIdempotencyKey=createHash('sha256').update(`${p.id}|${type}|${provider}|${authenticationProfile}|${providerRepositoryId||''}|${providerFolderId||''}|${revision}|${contentSha256}|${signerHash}`).digest('hex');
   const idempotencyKey=signatureJobsStore.some(job=>job.idempotencyKey===baseIdempotencyKey&&job.removedFromLogsAt)?createHash('sha256').update(`${baseIdempotencyKey}|replacement:${documentVersion}`).digest('hex'):baseIdempotencyKey;
   const existing=signatureJobsStore.find(j=>j.idempotencyKey===idempotencyKey&&!j.removedFromLogsAt);if(existing)return existing;
-  const now=new Date().toISOString();const studentNames=[p.aluno1.nome,p.aluno2?.nome].filter(Boolean) as string[];
+  const now=new Date().toISOString();const studentNames=[p.aluno1.nome,p.aluno2?.nome,p.aluno3?.nome].filter(Boolean) as string[];
   const job:SignatureJob={id:`sig_${idempotencyKey.slice(0,24)}`,processId:p.id,protocol:p.protocolo,documentType:type,...(type==='ATA'?{ataSignerPolicy:'BOARD_AUTHORS_V1' as const}:{}),documentTitle,documentVersion,sourceDataRevision:revision,fileName:buildPortalDriveFileName({protocol:p.protocolo,title:p.titulo,studentNames,documentType:type,version:documentVersion,lifecycle:'GERADO'}),mimeType:'application/pdf',contentSha256,idempotencyKey,status:provider==='GOV_BR'?'READY_FOR_REVIEW':'QUEUED',signers,signerPolicySnapshot,createdAt:now,createdBy:actor,updatedAt:now,provider,providerCreationState:provider==='ASTEN'?'PENDING':undefined,providerAuthenticationProfile:authenticationProfile,verificationCode,renderVariables:{...renderVariables}};
   if(provider==='ASTEN'){job.providerRepositoryId=providerRepositoryId;job.providerFolderId=providerFolderId;}
   if(localDocumentModelsEnabled())job.driveUnsignedFileId=storeLocalGovbrPdf(pdf);
@@ -2639,7 +2642,7 @@ async function finishArchivedSignature(job:SignatureJob,actorEmail:string):Promi
   try{
     if(job.documentType==='TERMO'&&process.acervo.publicationChange){
       assertRenewedPublicationSigners(process,job);
-      const required=[process.aluno1.email,process.aluno2?.email,process.orientador.email].filter(Boolean).map(email=>String(email).trim().toLowerCase());
+      const required=[process.aluno1.email,process.aluno2?.email,process.aluno3?.email,process.orientador.email].filter(Boolean).map(email=>String(email).trim().toLowerCase());
       if(required.some(email=>!job.signers.some(s=>s.email.trim().toLowerCase()===email&&s.status==='SIGNED')))throw Error('O novo termo aguarda a assinatura de todos os autores e do orientador.');
     }
     if(historicalIndex>=0){
@@ -2765,7 +2768,7 @@ async function archiveSignatureJobAutomatically(job:SignatureJob,archiveOnly=fal
     const response=await callAsten('downloadPDFEnvelopeDocs',{idEnvelope:job.providerEnvelopeId,incluirDocs:'N',versaoSemCertificado:null},asten.token);
     const pdf=extractAstenSignedPdf(response);
     await assertSignedPdfIntegrity(pdf);
-    const fileName=buildPortalDriveFileName({protocol:process.protocolo,title:process.titulo,studentNames:[process.aluno1.nome,process.aluno2?.nome].filter(Boolean) as string[],documentType:job.documentType,version:job.documentVersion,lifecycle:'ASSINADO'});
+    const fileName=buildPortalDriveFileName({protocol:process.protocolo,title:process.titulo,studentNames:[process.aluno1.nome,process.aluno2?.nome,process.aluno3?.nome].filter(Boolean) as string[],documentType:job.documentType,version:job.documentVersion,lifecycle:'ASSINADO'});
     const signedSha256=createHash('sha256').update(pdf).digest('hex');
     const driveFile=await uploadSignedPdfToDrive({rootFolderId:currentSettings.driveRootFolderId,protocol:process.protocolo,accessToken:googleAccessToken,processFolderId:process.driveFolderId,processId:process.id,jobId:job.id,documentType:job.documentType,fileName,pdf,sha256:signedSha256,readerEmails:authorizedProcessDriveReaderEmails(process)});
     archive={driveSignedFileId:String(driveFile.id),driveSignedWebViewLink:String(driveFile.webViewLink||''),signedSha256};
@@ -4291,7 +4294,7 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
     const date=(value:string)=>{const parsed=new Date(value);return Number.isFinite(parsed.getTime())?parsed.toISOString().replace(/[-:]/g,'').replace(/\.\d{3}Z$/,'Z'):'';};
     const host=String(req.get('host')||'portal.local');
     const lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Portal Institucional de TCC//Agenda//PT','CALSCALE:GREGORIAN','METHOD:PUBLISH',`X-WR-CALNAME:${escapeIcs(resolveInstallationProfile(currentSettings).portalName)}`,`X-WR-TIMEZONE:${escapeIcs(currentSettings.integrationStudio?.operationsPolicy?.timezone||currentSettings.timezone||'America/Sao_Paulo')}`];
-    for(const process of processesStore.filter(item=>item.status!=='EM_RASCUNHO'&&effectiveDefenseReservationStatus(item)==='CONFIRMADO'&&isDefenseOnCalendar(item)))lines.push('BEGIN:VEVENT',`UID:${escapeIcs(process.id)}@${escapeIcs(host)}`,`DTSTAMP:${date(process.updatedAt)}`,`DTSTART:${date(process.defesa.startAt)}`,`DTEND:${date(defenseEndAt(process.defesa.startAt))}`,`SUMMARY:${escapeIcs(`Defesa de TCC — ${formatStudentsString(process.aluno1,process.aluno2)}`)}`,`DESCRIPTION:${escapeIcs(`${process.titulo} | ${process.protocolo}`)}`,`LOCATION:${escapeIcs(process.defesa.local)}`,'END:VEVENT');
+    for(const process of processesStore.filter(item=>item.status!=='EM_RASCUNHO'&&effectiveDefenseReservationStatus(item)==='CONFIRMADO'&&isDefenseOnCalendar(item)))lines.push('BEGIN:VEVENT',`UID:${escapeIcs(process.id)}@${escapeIcs(host)}`,`DTSTAMP:${date(process.updatedAt)}`,`DTSTART:${date(process.defesa.startAt)}`,`DTEND:${date(defenseEndAt(process.defesa.startAt))}`,`SUMMARY:${escapeIcs(`Defesa de TCC — ${formatStudentsString(process.aluno1,process.aluno2,process.aluno3)}`)}`,`DESCRIPTION:${escapeIcs(`${process.titulo} | ${process.protocolo}`)}`,`LOCATION:${escapeIcs(process.defesa.local)}`,'END:VEVENT');
     lines.push('END:VCALENDAR');res.setHeader('Content-Type','text/calendar; charset=utf-8');res.setHeader('Content-Disposition','attachment; filename="agenda-defesas.ics"');res.setHeader('Cache-Control','public, max-age=300');res.send(lines.join('\r\n'));
   });
 
@@ -5522,7 +5525,7 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
     try { req.body = { ...req.body, ...acceptRegistration(req.body, currentSettings.integrationStudio, currentSettings.defenseLocationCatalog?.entries) }; }
     catch (error) { return res.status(400).json({ error: error instanceof Error ? error.message : 'Cadastro inválido.' }); }
 
-    const requestedStudentEmails = [req.body?.aluno1?.email, req.body?.aluno2?.email]
+    const requestedStudentEmails = [req.body?.aluno1?.email, req.body?.aluno2?.email, req.body?.aluno3?.email]
       .map((value) => normalizeEmail(String(value || '')))
       .filter(Boolean);
     const duplicateStudentEmail = requestedStudentEmails.find(studentEmail => authoredProcess(studentEmail));
@@ -5535,6 +5538,7 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
     const {
       aluno1,
       aluno2,
+      aluno3,
       orientador,
       coorientador,
       titulo,
@@ -5552,7 +5556,7 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
     if (!isAdministrative && actorEmail!==aluno1Email) {
       return res.status(403).json({error:'O aluno deve cadastrar o próprio TCC usando o e-mail autorizado.'});
     }
-    const studentEmails=[aluno1Email,aluno2?.email?normalizeEmail(aluno2.email):''].filter(Boolean);
+    const studentEmails=[aluno1Email,aluno2?.email?normalizeEmail(aluno2.email):'',aluno3?.email?normalizeEmail(aluno3.email):''].filter(Boolean);
     const installationProfile=resolveInstallationProfile(currentSettings);
     const answers=req.body.registrationAnswers;
     for(const fieldKey of REGISTRATION_CONTACT_FIELDS){
@@ -5578,7 +5582,7 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
     if (!banca || banca.length < 2) {
       return res.status(400).json({ error: 'Banca deve ter pelo menos dois examinadores além do orientador.' });
     }
-    const participantConflict=validateDistinctProcessParticipants({aluno1,aluno2,orientador,coorientador,banca});
+    const participantConflict=validateDistinctProcessParticipants({aluno1,aluno2,aluno3,orientador,coorientador,banca});
     if(participantConflict)return res.status(400).json({error:participantConflict,code:'INVALID_PARTICIPANT_COMPOSITION'});
 
     if (!Number.isFinite(Date.parse(defesa?.startAt || ''))) {
@@ -5650,6 +5654,7 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
         matricula: '',
         email: normalizeEmail(aluno2.email)
       } : null,
+      ...(aluno3?{aluno3:{nome:aluno3.nome.trim(),tratamento:aluno3.tratamento||undefined,matricula:'',email:normalizeEmail(aluno3.email)}}:{}),
       orientador: {
         nome: orientador.nome.trim(),
         tratamento:orientador.tratamento||undefined,titulacao:orientador.titulacao||undefined,
@@ -5698,6 +5703,7 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
     processProtocolCountersStore=protocolReservation.counters;
     upsertAuthorizedAccess({nome:newProcess.aluno1.nome,email:newProcess.aluno1.email,processId:newId,role:'STUDENT',origin:'TCC_FORM',actor:operator.email});
     if(newProcess.aluno2)upsertAuthorizedAccess({nome:newProcess.aluno2.nome,email:newProcess.aluno2.email,processId:newId,role:'STUDENT',origin:'TCC_FORM',actor:operator.email});
+    if(newProcess.aluno3)upsertAuthorizedAccess({nome:newProcess.aluno3.nome,email:newProcess.aluno3.email,processId:newId,role:'STUDENT',origin:'TCC_FORM',actor:operator.email});
     upsertAuthorizedAccess({nome:newProcess.orientador.nome,email:newProcess.orientador.email,processId:newId,role:'ADVISOR',origin:'TCC_FORM',actor:operator.email});
     if(newProcess.coorientador)upsertAuthorizedAccess({nome:newProcess.coorientador.nome,email:newProcess.coorientador.email,processId:newId,role:'CO_ADVISOR',origin:'TCC_FORM',actor:operator.email});
     for(const examiner of newProcess.banca)upsertAuthorizedAccess({nome:examiner.nome,email:examiner.email,processId:newId,role:'EXAMINER',origin:'TCC_FORM',actor:operator.email});
@@ -5713,11 +5719,12 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
       updatedAt: nowISO
     });
 
-    if (newProcess.aluno2) {
+    for (const student of [newProcess.aluno2,newProcess.aluno3]) {
+      if(!student)continue;
       membershipsStore.push({
-        id: `mem-${Date.now()}-2`,
+        id: `mem-${Date.now()}-${student===newProcess.aluno2?'2':'student3'}`,
         processId: newId,
-        email: newProcess.aluno2.email,
+        email: student.email,
         roles: ['STUDENT'],
         active: true,
         createdAt: nowISO,
@@ -6057,13 +6064,13 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
     if(!isMaster&&releaseBlocker)return res.status(409).json({error:releaseBlocker,code:'DATA_REVIEW_NOT_RELEASED'});
     if(!Number.isInteger(req.body?.expectedDataRevision)||req.body.expectedDataRevision!==process.dataRevision)return res.status(409).json({error:'Os dados do TCC mudaram. Atualize a ficha antes de registrar a correção.',code:'STALE_DATA_REVISION'});
     if(req.body?.confirmed!==true)return res.status(400).json({error:'Confirme que os dados corrigidos correspondem à defesa realizada.',code:'DATA_REVIEW_CONFIRMATION_REQUIRED'});
-    const allowed=new Set(['expectedDataRevision','confirmed','titulo','authorOrder','aluno1','aluno2','orientador','coorientador','banca','defesa','registrationAnswers']);
+    const allowed=new Set(['expectedDataRevision','confirmed','titulo','authorOrder','aluno1','aluno2','aluno3','orientador','coorientador','banca','defesa','registrationAnswers']);
     if(Object.keys(req.body||{}).some(key=>!allowed.has(key)))return res.status(400).json({error:'A revisão permite corrigir apenas os dados cadastrais e o agendamento. Use as ações próprias para movimentar o processo.',code:'PROTECTED_WORKFLOW_FIELDS'});
     if(Object.hasOwn(req.body,'titulo')&&(typeof req.body.titulo!=='string'||req.body.titulo.length>10000))return res.status(400).json({error:'Informe um título válido para o trabalho.'});
-    for(const key of ['aluno1','aluno2','orientador','coorientador']){
+    for(const key of ['aluno1','aluno2','aluno3','orientador','coorientador']){
       if(!Object.hasOwn(req.body,key))continue;
       const value=req.body[key];
-      if(value===null&&['aluno2','coorientador'].includes(key))continue;
+      if(value===null&&['aluno2','aluno3','coorientador'].includes(key))continue;
       if(!value||typeof value!=='object'||Array.isArray(value))return res.status(400).json({error:'Informe os dados válidos dos participantes.'});
     }
     let proposed:ReturnType<typeof validateReservationChange>|undefined;
@@ -6116,7 +6123,7 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
       req.body?.revalidateIssuedInvitation === true;
     if (revalidateInvitation && req.body.expectedDataRevision !== existing.dataRevision)
       return res.status(409).json({ error: 'Atualize o TCC antes de confirmar a revalidação da reserva.', code: 'STALE_DATA_REVISION' });
-    if(!dataReview&&!scheduleOnly&&((invitationIssued&&!revalidateInvitation)||hasIssuedSignature)&&Object.keys(req.body||{}).some(key=>['protocolo','titulo','authorOrder','aluno1','aluno2','orientador','coorientador','banca','defesa'].includes(key)))return res.status(409).json({error:'Já existe documento emitido com estes dados. Use a ação de revisão prevista para a etapa do TCC.',code:'ISSUED_DOCUMENT_LOCK'});
+    if(!dataReview&&!scheduleOnly&&((invitationIssued&&!revalidateInvitation)||hasIssuedSignature)&&Object.keys(req.body||{}).some(key=>['protocolo','titulo','authorOrder','aluno1','aluno2','aluno3','orientador','coorientador','banca','defesa'].includes(key)))return res.status(409).json({error:'Já existe documento emitido com estes dados. Use a ação de revisão prevista para a etapa do TCC.',code:'ISSUED_DOCUMENT_LOCK'});
 
 
 
@@ -6125,7 +6132,7 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
       if(!Array.isArray(board)||board.length!==2||board.some(member=>!member||typeof member!=='object'||Array.isArray(member)||!['EXAMINER_2','EXAMINER_3'].includes(member.funcao))||new Set(board.map(member=>member.funcao)).size!==2)return res.status(400).json({error:'Informe os dois examinadores com funções distintas. A orientação é definida no campo do orientador.',code:'INVALID_EXAMINER_ROLES'});
     }
     for(const [key,value] of Object.entries(req.body||{})){
-      const people=key==='banca'&&Array.isArray(value)?value:['aluno1','aluno2','orientador','coorientador'].includes(key)?[value]:[];
+      const people=key==='banca'&&Array.isArray(value)?value:['aluno1','aluno2','aluno3','orientador','coorientador'].includes(key)?[value]:[];
       for(const [index,person] of (people as any[]).entries()){
         if(!person)continue;const student=key.startsWith('aluno');const previous=key==='banca'?(existing.banca.find(member=>member.id===person.id)||existing.banca[index]):(existing as any)[key];
         const treatments: readonly string[] = student ? STUDENT_TREATMENTS : key === 'banca' ? COMMITTEE_TREATMENTS : FACULTY_TREATMENTS;
@@ -6138,7 +6145,7 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
     const {globalRoles}=getUserRolesForEmail(actorEmail),isAdministrative=isFullAdministrator;
     const participantAddress=processAccountAddress(actorEmail,existing.id) ?? normalizeEmail(actorEmail);
     const canCorrectBeforeInvitation=(!invitationIssued||revalidateInvitation)&&activeRoles.some(role=>role==='STUDENT'||role==='ADVISOR');
-    const allowedKeys=scheduleOnly?[]:dataReview||isAdministrative||canCorrectBeforeInvitation?['titulo','authorOrder','aluno1','aluno2','orientador','coorientador','banca',...(dataReview?['registrationAnswers']:[])]:['titulo'];
+    const allowedKeys=scheduleOnly?[]:dataReview||isAdministrative||canCorrectBeforeInvitation?['titulo','authorOrder','aluno1','aluno2','aluno3','orientador','coorientador','banca',...(dataReview?['registrationAnswers']:[])]:['titulo'];
     const forbiddenKeys=Object.keys(req.body||{}).filter(key=>['avaliacao','acervo','etapaAtual','status','driveFolderId','driveFolderUrl','driveSyncedAt','driveDataSync'].includes(key));
     if(forbiddenKeys.length)return res.status(400).json({error:'Conceito e ata, entrega final, estado e vínculos do Drive só podem mudar pelas ações próprias do fluxo.',code:'PROTECTED_WORKFLOW_FIELDS'});
     const acceptedUpdates:any=Object.fromEntries(Object.entries(req.body||{}).filter(([key])=>allowedKeys.includes(key)));
@@ -6149,7 +6156,7 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
       }
       acceptedUpdates.titulo = title;
     }
-    for(const key of ['aluno1','aluno2','orientador','coorientador','banca']){
+    for(const key of ['aluno1','aluno2','aluno3','orientador','coorientador','banca']){
       const value=acceptedUpdates[key];
       if(!value)continue;
       const normalize=(person:any)=>{
@@ -6179,15 +6186,16 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
       updatedAt: new Date().toISOString()
     };
     if(!scheduleOnly){
-    const authors=[updated.aluno1,updated.aluno2].filter(Boolean) as Array<NonNullable<ProcessData['aluno2']>>;
+    if(updated.aluno3&&!updated.aluno2)return res.status(400).json({error:'Informe o segundo autor antes do terceiro.'});
+    const authors=[updated.aluno1,updated.aluno2,updated.aluno3].filter(Boolean) as Array<NonNullable<ProcessData['aluno2']>>;
     if(!updated.titulo?.trim()||!updated.aluno1?.nome?.trim()||!isValidPortalEmail(updated.aluno1?.email)||authors.some(author=>!author.nome?.trim()||!isValidPortalEmail(author.email))||!updated.orientador?.nome?.trim()||!isValidPortalEmail(updated.orientador?.email)||!Array.isArray(updated.banca)||updated.banca.length<2||updated.banca.some(member=>!member.nome?.trim()||!isValidPortalEmail(member.email)))return res.status(400).json({error:'Preserve título, autores com nome e e-mail, orientador e os dois examinadores com dados válidos.'});
     if(updated.coorientador&&(!updated.coorientador.nome?.trim()||!isValidPortalEmail(updated.coorientador.email)))return res.status(400).json({error:'Informe nome e e-mail válidos para o coorientador.'});
     const previousCoauthor=normalizeEmail(existing.aluno2?.email||''),nextCoauthor=normalizeEmail(updated.aluno2?.email||'');
     if(previousCoauthor!==nextCoauthor)updated.coauthorAcceptance={status:'NOT_REQUIRED'};
-    if(!isAdministrative&&activeRoles.includes('STUDENT')&&!([updated.aluno1.email,updated.aluno2?.email].filter(Boolean).map(value=>normalizeEmail(String(value))).includes(participantAddress)))return res.status(403).json({error:'O aluno autenticado não pode retirar o próprio vínculo de autoria do TCC.'});
+    if(!isAdministrative&&activeRoles.includes('STUDENT')&&!([updated.aluno1.email,updated.aluno2?.email,updated.aluno3?.email].filter(Boolean).map(value=>normalizeEmail(String(value))).includes(participantAddress)))return res.status(403).json({error:'O aluno autenticado não pode retirar o próprio vínculo de autoria do TCC.'});
     if(!isAdministrative&&activeRoles.includes('ADVISOR')&&normalizeEmail(updated.orientador.email)!==participantAddress)return res.status(403).json({error:'O orientador não pode retirar o próprio vínculo. Solicite a correção do e-mail ao Master.'});
-    if(['aluno1','aluno2','orientador','coorientador','banca'].some(key=>Object.hasOwn(acceptedUpdates,key))){const participantConflict=validateDistinctProcessParticipants(updated);if(participantConflict)return res.status(400).json({error:participantConflict,code:'INVALID_PARTICIPANT_COMPOSITION'});}
-    if(['aluno1','aluno2'].some(key=>Object.hasOwn(acceptedUpdates,key))){const studentEmails=[updated.aluno1.email,updated.aluno2?.email].filter(Boolean).map(email=>normalizeEmail(String(email)));if(studentEmails.some(email=>!studentRegistrationEmailAllowed(email)))return res.status(400).json({error:'Informe e-mails válidos para os autores.'});const conflict=processesStore.find(process=>process.id!==existing.id&&studentEmails.some(email=>[process.aluno1.email,process.aluno2?.email].filter(Boolean).map(value=>normalizeEmail(String(value))).includes(email)));if(conflict)return res.status(409).json({error:`Cada aluno pode participar como autor de apenas um TCC. Já existe o processo ${conflict.protocolo}.`});}
+    if(['aluno1','aluno2','aluno3','orientador','coorientador','banca'].some(key=>Object.hasOwn(acceptedUpdates,key))){const participantConflict=validateDistinctProcessParticipants(updated);if(participantConflict)return res.status(400).json({error:participantConflict,code:'INVALID_PARTICIPANT_COMPOSITION'});}
+    if(['aluno1','aluno2','aluno3'].some(key=>Object.hasOwn(acceptedUpdates,key))){const studentEmails=[updated.aluno1.email,updated.aluno2?.email,updated.aluno3?.email].filter(Boolean).map(email=>normalizeEmail(String(email)));if(studentEmails.some(email=>!studentRegistrationEmailAllowed(email)))return res.status(400).json({error:'Informe e-mails válidos para os autores.'});const conflict=processesStore.find(process=>process.id!==existing.id&&studentEmails.some(email=>[process.aluno1.email,process.aluno2?.email,process.aluno3?.email].filter(Boolean).map(value=>normalizeEmail(String(value))).includes(email)));if(conflict)return res.status(409).json({error:`Cada aluno pode participar como autor de apenas um TCC. Já existe o processo ${conflict.protocolo}.`});}
     }
     if(dataReview){
       try{updated.registrationAnswers=mergeProcessReviewAnswers({...updated,registrationAnswers:existing.registrationAnswers},acceptedUpdates.registrationAnswers,currentSettings.integrationStudio,proposedSchedule?.custom,currentSettings.defenseLocationCatalog?.entries);}
@@ -6203,7 +6211,7 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
     const updatedEmails=participantEmails(updated);
     const needsScheduleCheck=dataReview
       ? scheduleChanged||!isDeepStrictEqual([...updatedEmails].sort(),participantEmails(existing).sort())
-      : proposedSchedule||['aluno1','aluno2','orientador','coorientador','banca'].some(key=>Object.hasOwn(acceptedUpdates,key));
+      : proposedSchedule||['aluno1','aluno2','aluno3','orientador','coorientador','banca'].some(key=>Object.hasOwn(acceptedUpdates,key));
     if(updated.defesa?.startAt&&(updated.defesa.departmentResponse?.decision!=='UNAVAILABLE'||scheduleChanged)&&needsScheduleCheck){
       const endAt=defenseEndAt(updated.defesa.startAt);
       const conflicts=findDefenseConflicts({startAt:updated.defesa.startAt,endAt,local:updated.defesa.local,alternateLocation:updated.defesa.localStatus==='CONFIRMADO'&&!scheduleChanged?undefined:updated.defesa.alternateLocation,emails:updatedEmails,excludeProcessId:updated.id});
@@ -6219,7 +6227,7 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
       canRestartReservation(existing) && !hasIssuedSignature;
     if(reservationRestarted)updated=restartReservation(existing,updated,operator.email,updated.updatedAt);
     const renamedFolder=updated.protocolo!==existing.protocolo&&Boolean(existing.driveFolderId);
-    if(renamedFolder)await renamePortalProcessFolder({accessToken:await getGoogleWorkspaceAccessToken(),fileId:existing.driveFolderId!,previousProtocol:existing.protocolo,protocol:updated.protocolo,rootFolderId:currentSettings.driveRootFolderId||'',processId:existing.id,studentNames:[updated.aluno1.nome,updated.aluno2?.nome].filter(Boolean) as string[]});
+    if(renamedFolder)await renamePortalProcessFolder({accessToken:await getGoogleWorkspaceAccessToken(),fileId:existing.driveFolderId!,previousProtocol:existing.protocolo,protocol:updated.protocolo,rootFolderId:currentSettings.driveRootFolderId||'',processId:existing.id,studentNames:[updated.aluno1.nome,updated.aluno2?.nome,updated.aluno3?.nome].filter(Boolean) as string[]});
     const reviewRollback=dataReview?{memberships:structuredClone(membershipsStore),access:structuredClone(authorizedStudentsStore),jobs:structuredClone(signatureJobsStore),auditLength:auditLogsStore.length}:undefined;
     if(!localReviewFilesEnabled())updated.driveDataSync={
       status:'PENDING',revision:updated.dataRevision,updatedAt:updated.updatedAt,fileId:existing.driveDataSync?.fileId,
@@ -6253,7 +6261,7 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
         processesStore[procIndex]=existing;
         if(reviewRollback){membershipsStore=reviewRollback.memberships;authorizedStudentsStore=reviewRollback.access;signatureJobsStore=reviewRollback.jobs;auditLogsStore.splice(reviewRollback.auditLength);}
       }
-      if(renamedFolder)await renamePortalProcessFolder({accessToken:await getGoogleWorkspaceAccessToken(),fileId:existing.driveFolderId!,previousProtocol:updated.protocolo,protocol:existing.protocolo,rootFolderId:currentSettings.driveRootFolderId||'',processId:existing.id,studentNames:[existing.aluno1.nome,existing.aluno2?.nome].filter(Boolean) as string[]}).catch(()=>undefined);
+      if(renamedFolder)await renamePortalProcessFolder({accessToken:await getGoogleWorkspaceAccessToken(),fileId:existing.driveFolderId!,previousProtocol:updated.protocolo,protocol:existing.protocolo,rootFolderId:currentSettings.driveRootFolderId||'',processId:existing.id,studentNames:[existing.aluno1.nome,existing.aluno2?.nome,existing.aluno3?.nome].filter(Boolean) as string[]}).catch(()=>undefined);
       throw error;
     }
     await syncPersistedProcessData(updated);
@@ -6782,7 +6790,7 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
         const localUrl=`/api/processes/${process.id}/files/${req.params.kind}/download`;
         if(previousId&&previousHash===sha256)return{status:200,body:{id:previousId,fileName:artifactType==='TRABALHO_COMPLETO'?process.acervo?.trabalhoCompletoFileName:process.acervo?.resumoExpandidoFileName,downloadUrl:localUrl,sha256,version:previousVersion||1,reused:true}};
         const version=Math.max(1,Number(previousVersion||0)+1);
-        const canonicalName=buildProcessArchiveFileName({protocol:process.protocolo,studentNames:[process.aluno1.nome,process.aluno2?.nome||''].filter(Boolean),title:process.titulo,artifactLabel:artifactType,version});
+        const canonicalName=buildProcessArchiveFileName({protocol:process.protocolo,studentNames:[process.aluno1.nome,process.aluno2?.nome||'',process.aluno3?.nome||''].filter(Boolean),title:process.titulo,artifactLabel:artifactType,version});
         const uploaded=await uploadSourceFile({accessToken,processFolderId:process.driveFolderId!,processId:process.id,artifactType,fileName:canonicalName,version,previousFileId:previousId,pdf:file.bytes,sha256});
         if(!localReviewFilesEnabled()){
           const readerEmails=authorizedProcessDriveReaderEmails(process);
@@ -7368,7 +7376,7 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
       return {
         process:{
           id:process.id,protocolo:process.protocolo,titulo:process.titulo,status:process.status,dataRevision:process.dataRevision,
-          aluno1:publicView.aluno1,aluno2:publicView.aluno2,orientador:publicView.orientador,coorientador:publicView.coorientador,
+          aluno1:publicView.aluno1,aluno2:publicView.aluno2,aluno3:publicView.aluno3,orientador:publicView.orientador,coorientador:publicView.coorientador,
           banca:publicView.banca,defesa:{startAt:publicView.defesa.startAt,local:publicView.defesa.local},
           acervo:{resumoSintese:process.acervo?.resumoSintese,palavrasChave:process.acervo?.palavrasChave}
         },
@@ -7912,7 +7920,7 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
       try{
         if(!localDocumentModelsEnabled()){
           const {accessToken,folderId}=await ensureWorkflowProcessFolder(process);
-          const fileName=buildPortalDriveFileName({protocol:process.protocolo,title:process.titulo,studentNames:[process.aluno1.nome,process.aluno2?.nome].filter(Boolean) as string[],documentType:job.documentType,version:job.documentVersion,lifecycle:'ASSINADO'});
+          const fileName=buildPortalDriveFileName({protocol:process.protocolo,title:process.titulo,studentNames:[process.aluno1.nome,process.aluno2?.nome,process.aluno3?.nome].filter(Boolean) as string[],documentType:job.documentType,version:job.documentVersion,lifecycle:'ASSINADO'});
           const uploaded=await uploadSignedPdfToDrive({rootFolderId:currentSettings.driveRootFolderId,protocol:process.protocolo,accessToken,processFolderId:folderId,processId:process.id,jobId:job.id,documentType:job.documentType,fileName,pdf,sha256:review.sha256,readerEmails:authorizedProcessDriveReaderEmails(process)});
           archive={...archive,driveSignedFileId:String(uploaded.id),driveSignedWebViewLink:String(uploaded.webViewLink||'')};
         }

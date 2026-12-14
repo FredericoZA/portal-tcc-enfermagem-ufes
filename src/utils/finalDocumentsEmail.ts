@@ -1,12 +1,13 @@
+import {joinAuthorNames} from './personPresentation';
 import {processLink} from './processLink';
 
 export const isFinalDocumentsEmail=(eventCode='',templateId='')=>templateId==='email-conclusao'||(!templateId&&eventCode==='PROCESS_COMPLETED');
 const escape=(value:string)=>value.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
 
 /** One shared notification. Shared by delivery and the Studio preview. */
-export function finalDocumentsEmail(input:{process:{id:string;protocolo:string;titulo:string;aluno1:{nome:string;email:string};aluno2?:{nome:string;email:string};orientador:{nome:string;email:string};banca:Array<{nome:string;email:string}>};recipient:string;baseUrl:string;courseName:string;color?:string}){
+export function finalDocumentsEmail(input:{process:{id:string;protocolo:string;titulo:string;aluno1:{nome:string;email:string};aluno2?:{nome:string;email:string};aluno3?:{nome:string;email:string};orientador:{nome:string;email:string};banca:Array<{nome:string;email:string}>};recipient:string;baseUrl:string;courseName:string;color?:string}){
  const {process:p}=input;
- const names=[p.aluno1.nome,p.aluno2?.nome].filter(Boolean).join(' e ');
+ const names=joinAuthorNames([p.aluno1.nome,p.aluno2?.nome,p.aluno3?.nome].filter(Boolean));
  const href=processLink(input.baseUrl,p.id,'docs');
  const greeting='Prezados membros da banca,';
  const intro='A declaração de participação na banca foi assinada pela presidência da Comissão de TCC. Consulte e baixe o PDF em Documentos administrativos.';

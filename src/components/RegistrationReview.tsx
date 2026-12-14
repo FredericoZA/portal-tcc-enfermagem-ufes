@@ -9,10 +9,11 @@ import {contactCheckLabel, type RegistrationContactChecks, type RegistrationCont
 import {isEmailHeaderAddress} from '../utils/emailAddress';
 import {isActiveFacultyField} from '../utils/registrationInstitutionalEmail';
 
-const PERSON_FIELD = /^(?:ALUNO_[12]|ORIENTADOR|COORIENTADOR|EXAMINADOR_[23])_(?:NOME|EMAIL|INSTITUICAO|TRATAMENTO|TITULACAO)$/;
+const PERSON_FIELD = /^(?:ALUNO_[123]|ORIENTADOR|COORIENTADOR|EXAMINADOR_[23])_(?:NOME|EMAIL|INSTITUICAO|TRATAMENTO|TITULACAO)$/;
 const PARTICIPANTS = [
   ['ALUNO_1', 'Autor'],
   ['ALUNO_2', 'Autor'],
+  ['ALUNO_3', 'Autor'],
   ['ORIENTADOR', 'Orientador'],
   ['EXAMINADOR_2', 'Examinador'],
   ['EXAMINADOR_3', 'Examinador'],
@@ -35,7 +36,8 @@ export function RegistrationReview({ fields, valueFor, findings = [], institutio
   const values = new Map(fields.map(field => [field.fieldKey, valueFor(field)]));
   const value = (key: string) => values.get(key) || '';
   const participants = PARTICIPANTS.filter(([prefix]) => value(`${prefix}_NOME`));
-  const processFields = fields.filter(field => !PERSON_FIELD.test(field.fieldKey) && !isActiveFacultyField(field.fieldKey) && !isRegistrationIdentifierField(field.fieldKey, field.label) && valueFor(field) !== '');
+  // The participants already show the author list. Repeating both branching questions is ambiguous.
+  const processFields = fields.filter(field => !['TEM_ALUNO_2','TEM_ALUNO_3'].includes(field.fieldKey) && !PERSON_FIELD.test(field.fieldKey) && !isActiveFacultyField(field.fieldKey) && !isRegistrationIdentifierField(field.fieldKey, field.label) && valueFor(field) !== '');
   const processColumns = [0, 1].map(column => processFields.filter((_, index) => index % 2 === column)).filter(column => column.length > 0);
 
   return <section className="space-y-3" aria-labelledby="document-identification-title">

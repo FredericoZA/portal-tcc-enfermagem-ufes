@@ -1,7 +1,7 @@
 import {isManagedDefenseLocation} from './reservationLocation';
 import {emailInstructionBox} from './operationalEmailLayout';
 import type {ProcessData} from '../types';
-import {academicName} from './personPresentation';
+import {academicName,joinAuthorNames} from './personPresentation';
 import {formatDateNumericWithWeekday,formatTime24h} from './formatters';
 import {defenseEndAt} from './defenseSchedule';
 import {processLink} from './processLink';
@@ -20,12 +20,12 @@ export function reservationEmailInstructions():string[]{
  ];
 }
 /** One room request, one explicit reply instruction and one Portal link. */
-export function reservationRequestEmail(input:{process:Pick<ProcessData,'id'|'protocolo'|'titulo'|'aluno1'|'orientador'|'defesa'>&Partial<Pick<ProcessData,'aluno2'>>;baseUrl:string;courseName:string;color?:string;confirmationUrl?:string;audience?:'department'|'participant';advisorApproval?:boolean}):{text:string;html:string}{
+export function reservationRequestEmail(input:{process:Pick<ProcessData,'id'|'protocolo'|'titulo'|'aluno1'|'orientador'|'defesa'>&Partial<Pick<ProcessData,'aluno2'|'aluno3'>>;baseUrl:string;courseName:string;color?:string;confirmationUrl?:string;audience?:'department'|'participant';advisorApproval?:boolean}):{text:string;html:string}{
  const p=input.process,place=spaceDescription(p.defesa.local),participant=input.audience==='participant';
  const advisor=input.advisorApproval??!isManagedDefenseLocation(p.defesa.local);
  const authority=advisor?'orientador':'departamento';
  const greeting=participant?'Prezados autores e orientador,':advisor?'Prezado orientador,':'Prezado Departamento,';
- const authors=[p.aluno1.nome,p.aluno2?.nome].filter(Boolean).join(' e ');
+ const authors=joinAuthorNames([p.aluno1.nome,p.aluno2?.nome,p.aluno3?.nome].filter(Boolean));
  const intro=participant?`O cadastro do trabalho foi recebido. O agendamento abaixo aguarda confirmação do ${authority}.`:`Solicitamos a reserva ${place.request} para a realização da defesa do Trabalho de Conclusão de Curso de autoria de ${authors}.`;
  const details=[`Título: ${p.titulo}`,...(participant?[`Autoria: ${authors}`]:[]),`Data: ${formatDateNumericWithWeekday(p.defesa.startAt)}`,`Horário: ${formatTime24h(p.defesa.startAt)} às ${formatTime24h(defenseEndAt(p.defesa.startAt))} (1 hora e 30 minutos)`,`Local: ${p.defesa.local}`,`Orientador: ${academicName(p.orientador,'abbreviated')}`];
  const observation='';

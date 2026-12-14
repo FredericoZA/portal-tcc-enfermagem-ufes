@@ -67,7 +67,9 @@ export const DEFAULT_MATRIX_COLUMNS: MatrixColumn[] = [
   { id: 'CAMPO_COORIENTADOR', name: 'COORIENTADOR_NOME', label: 'Coorientador(a)', dataType: 'text' },
   { id: 'ALUNO_EMAIL', name: 'ALUNO_EMAIL', label: 'E-mail do aluno', dataType: 'email', aliases: ['EMAIL_ALUNO'] },
   { id: 'ALUNO_2_NOME', name: 'ALUNO_2_NOME', label: 'Segundo aluno', dataType: 'text' },
+  { id: 'ALUNO_3_NOME', name: 'ALUNO_3_NOME', label: 'Terceiro aluno', dataType: 'text' },
   { id: 'ALUNO_2_EMAIL', name: 'ALUNO_2_EMAIL', label: 'E-mail do segundo aluno', dataType: 'email' },
+  { id: 'ALUNO_3_EMAIL', name: 'ALUNO_3_EMAIL', label: 'E-mail do terceiro aluno', dataType: 'email' },
   { id: 'ORIENTADOR_EMAIL', name: 'ORIENTADOR_EMAIL', label: 'E-mail do orientador', dataType: 'email' },
   { id: 'COORIENTADOR_EMAIL', name: 'COORIENTADOR_EMAIL', label: 'E-mail do coorientador', dataType: 'email' },
   { id: 'BANCA_EMAILS', name: 'BANCA_EMAILS', label: 'E-mails da banca', dataType: 'email' },
@@ -666,7 +668,7 @@ export const ConfiguracoesPage: React.FC<{ openEmailLinks?: boolean }> = ({ open
         id: 'email-confirmacao',
         name: 'E-mail de Confirmação de Agendamento',
         triggerStage: 'Etapa 3 - Agendamento Confirmado',
-        recipient: '<<ALUNO_EMAIL>>, <<ALUNO_2_EMAIL>>, <<ORIENTADOR_EMAIL>>',
+        recipient: '<<ALUNO_EMAIL>>, <<ALUNO_2_EMAIL>>, <<ALUNO_3_EMAIL>>, <<ORIENTADOR_EMAIL>>',
         subject: '[Portal TCC] Agendamento confirmado — <<CAMPO_12>>',
         body: 'Prezado(a) <<CAMPO_01>>,\n\nSua defesa de TCC foi agendada e confirmada.\n\nTítulo: <<CAMPO_02>>\nData/Horário: <<CAMPO_04>>\nLocal: <<CAMPO_07_LOCAL>>\n\nAcompanhe o status em seu painel: <<LINK_PORTAL>>\n\nAtenciosamente,\nComissão de Trabalho de Conclusão de Curso do Departamento de Enfermagem',
         attachments: []

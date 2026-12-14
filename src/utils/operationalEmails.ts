@@ -44,7 +44,7 @@ export function upgradeOperationalEmailTemplate<T extends EmailTemplate>(templat
 
 export function recipientEmailVariables(p:ProcessData,recipient:string,variables:Record<string,string>,baseUrl:string,eventCode='',templateId=''):Record<string,string>{
  const email=recipient.trim().toLowerCase();
- const students=[p.aluno1,p.aluno2].filter(Boolean);
+ const students=[p.aluno1,p.aluno2,p.aluno3].filter(Boolean);
  const student=students.find(person=>person!.email.toLowerCase()===email);
  const advisor=p.orientador.email.toLowerCase()===email;
  const person=student||(advisor?p.orientador:null)||p.coorientador&&p.coorientador.email.toLowerCase()===email&&p.coorientador||p.banca.find(member=>member.email.toLowerCase()===email);

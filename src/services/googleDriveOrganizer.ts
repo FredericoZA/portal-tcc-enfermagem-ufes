@@ -31,8 +31,8 @@ export async function bootstrapPortalDriveStructure(accessToken:string,rootInput
 }
 
 /** Destinations are created by uploads, so absent optional files leave no empty tree. */
-export async function ensureProcessDriveStructure(accessToken:string,processesRootId:string,process:Pick<ProcessData,'id'|'protocolo'>&Partial<Pick<ProcessData,'aluno1'|'aluno2'|'legacyRecord'|'driveFolderId'>>):Promise<DriveStructureManifest>{
-  const name=buildDriveProcessFolderName({protocol:process.protocolo,studentNames:[process.aluno1?.nome,process.aluno2?.nome].filter(Boolean) as string[],legacy:process.legacyRecord});
+export async function ensureProcessDriveStructure(accessToken:string,processesRootId:string,process:Pick<ProcessData,'id'|'protocolo'>&Partial<Pick<ProcessData,'aluno1'|'aluno2'|'aluno3'|'legacyRecord'|'driveFolderId'>>):Promise<DriveStructureManifest>{
+  const name=buildDriveProcessFolderName({protocol:process.protocolo,studentNames:[process.aluno1?.nome,process.aluno2?.nome,process.aluno3?.nome].filter(Boolean) as string[],legacy:process.legacyRecord});
   const read=async(id:string):Promise<GoogleDriveFile>=>{
     const response=await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(id)}?fields=id,name,mimeType,trashed,parents,webViewLink,appProperties,properties&supportsAllDrives=true`,{headers:{Authorization:`Bearer ${accessToken}`}});
     if(!response.ok)throw new Error('A pasta vinculada ao processo não está disponível.');

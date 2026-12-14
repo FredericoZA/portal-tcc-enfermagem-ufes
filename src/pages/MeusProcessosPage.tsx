@@ -220,7 +220,7 @@ export const MeusProcessosPage: React.FC<MeusProcessosPageProps> = ({
     // Fallback detection from process data itself
     const proc = processes.find((p) => p.id === procId);
     if (proc) {
-      if (normalizeEmail(proc.aluno1.email) === norm || (proc.aluno2 && normalizeEmail(proc.aluno2.email) === norm)) {
+      if (normalizeEmail(proc.aluno1.email) === norm || (proc.aluno2 && normalizeEmail(proc.aluno2.email) === norm) || (proc.aluno3 && normalizeEmail(proc.aluno3.email) === norm)) {
         if (!roles.includes('STUDENT')) roles.push('STUDENT');
       }
       if (normalizeEmail(proc.orientador.email) === norm) {
@@ -281,6 +281,7 @@ export const MeusProcessosPage: React.FC<MeusProcessosPageProps> = ({
         proc.protocolo.toLowerCase().includes(searchTerm.toLowerCase()) ||
         proc.titulo.toLowerCase().includes(searchTerm.toLowerCase()) ||
         proc.aluno1.nome.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        (proc.aluno3 && proc.aluno3.nome.toLowerCase().includes(searchTerm.toLowerCase())) ||
         (proc.aluno2 && proc.aluno2.nome.toLowerCase().includes(searchTerm.toLowerCase())) ||
         proc.orientador.nome.toLowerCase().includes(searchTerm.toLowerCase()) ||
         (proc.acervo?.resumoSintese && proc.acervo.resumoSintese.toLowerCase().includes(searchTerm.toLowerCase())) ||
@@ -315,9 +316,9 @@ export const MeusProcessosPage: React.FC<MeusProcessosPageProps> = ({
       } else if (sortColumn === 'aluno1') {
         valA = a.aluno1?.nome || '';
         valB = b.aluno1?.nome || '';
-      } else if (sortColumn === 'aluno2') {
-        valA = a.aluno2?.nome || '';
-        valB = b.aluno2?.nome || '';
+      } else if (sortColumn === 'aluno2' || sortColumn === 'aluno3') {
+        valA = a[sortColumn]?.nome || '';
+        valB = b[sortColumn]?.nome || '';
       } else if (sortColumn === 'orientador') {
         valA = a.orientador?.nome || '';
         valB = b.orientador?.nome || '';
@@ -351,11 +352,18 @@ export const MeusProcessosPage: React.FC<MeusProcessosPageProps> = ({
   // O runtime canônico precisa receber todas as linhas para criar páginas reais.
   const displayedProcesses = allFilteredProcesses;
 
+  // Preserve saved layouts for individual projects and pairs. The third column follows the second.
+  const columnsForRows = (rows: ProcessData[]) => {
+    const hasTrio = rows.some(row => Boolean(row.aluno3));
+    return columnOrder.filter(key => visibleColumns[key] && key !== 'aluno3')
+      .flatMap(key => key === 'aluno2' && hasTrio ? [key, 'aluno3'] : [key]);
+  };
+
   const handleExportExcel = (dataToExport: ProcessData[]) => {
-    const activeCols = columnOrder.filter((k) => visibleColumns[k]);
+    const activeCols = columnsForRows(dataToExport);
     const headers = activeCols.map((k) => {
       const found = ALL_MEUS_PROCESSOS_COLUMNS.find((c) => c.key === k);
-      return found ? found.label : k;
+      return k === 'aluno3' ? 'Aluno 3' : found ? found.label : k;
     });
 
     const csvContent = [
@@ -373,7 +381,8 @@ export const MeusProcessosPage: React.FC<MeusProcessosPageProps> = ({
             case 'progresso': return `"${getStepNumberLabel(progress.label).replace('Fase ', '')}"`;
             case 'titulo': return `"${(p.titulo || '').replace(/"/g, '""')}"`;
             case 'aluno1': return `"${cleanPersonName(p.aluno1?.nome || '').replace(/"/g, '""')}"`;
-            case 'aluno2': return `"${cleanPersonName(p.aluno2?.nome || '').replace(/"/g, '""')}"`;
+            case 'aluno2':
+            case 'aluno3': return `"${cleanPersonName(p[k]?.nome || '').replace(/"/g, '""')}"`;
             case 'orientador': return `"${academicName(p.orientador, 'abbreviated').replace(/"/g, '""')}"`;
             case 'membro1': return `"${(ev1?.nome ? academicName(ev1, 'abbreviated') : 'A definir').replace(/"/g, '""')}"`;
             case 'membro2': return `"${(ev2?.nome ? academicName(ev2, 'abbreviated') : 'A definir').replace(/"/g, '""')}"`;
@@ -419,12 +428,12 @@ export const MeusProcessosPage: React.FC<MeusProcessosPageProps> = ({
     return displayParticipantInstitution(str.replace(/^\s*\(\s*/, '').replace(/\s*\)\s*$/, '').trim());
   };
 
-  const activeColumns = columnOrder.filter((k) => visibleColumns[k]);
+  const activeColumns = columnsForRows(displayedProcesses);
 
   const renderHeaderCell = (colKey: string) => {
-    if (!visibleColumns[colKey]) return null;
+
     const colDef = ALL_MEUS_PROCESSOS_COLUMNS.find(c => c.key === colKey);
-    const rawLabel = colDef?.label || colKey;
+    const rawLabel = colKey === 'aluno3' ? 'Aluno 3' : colDef?.label || colKey;
     const formattedLabel = formatColumnLabel(colKey, rawLabel, meusProcessosTextFormat, customLabels);
     const widthClass = `${getColWidthClass(colKey, columnWidths, colKey === 'resumo' ? 'w-[100px] min-w-[88px]' : 'min-w-[95px]')} ${getColumnWeightClass(colKey, meusProcessosTextFormat)}`;
     return (
@@ -441,7 +450,7 @@ export const MeusProcessosPage: React.FC<MeusProcessosPageProps> = ({
   };
 
   const renderBodyCell = (colKey: string, proc: ProcessData) => {
-    if (!visibleColumns[colKey]) return null;
+
     const isPast = proc.defesa?.startAt ? new Date(proc.defesa.startAt).getTime() < Date.now() : false;
     const evalMembers = (proc.banca || []).filter(b => b.funcao !== 'ORIENTADOR');
     const ev1 = evalMembers[0];
@@ -509,21 +518,18 @@ export const MeusProcessosPage: React.FC<MeusProcessosPageProps> = ({
           </td>
         );
       case 'aluno2':
+      case 'aluno3': {
+        const student = proc[colKey];
         return (
-          <td key="aluno2" className={`${styles.cellPadClass} ${widthClass} ${alignClass} ${styles.borderClass} align-middle`}>
-            <div className="w-full mx-auto">
-              {proc.aluno2?.nome ? (
-                <>
-                  <div className={`${styles.cellWeightClass} ${styles.cellTextColorClass} ${styles.cellFontSizeClass} ${styles.cellWrapClass} ${alignClass}`}>
-                    {formatCellText('aluno2', cleanPersonName(proc.aluno2.nome), meusProcessosTextFormat, '')}
-                  </div>
-                </>
-              ) : (
-                <span className="text-slate-400 font-mono text-[11px]">—</span>
-              )}
-            </div>
+          <td key={colKey} className={`${styles.cellPadClass} ${widthClass} ${alignClass} ${styles.borderClass} align-middle`}>
+            {student?.nome ? (
+              <div className={`${styles.cellWeightClass} ${styles.cellTextColorClass} ${styles.cellFontSizeClass} ${styles.cellWrapClass} ${alignClass}`}>
+                {formatCellText(colKey, cleanPersonName(student.nome), meusProcessosTextFormat, '')}
+              </div>
+            ) : <span className="text-slate-400 font-mono text-[11px]">—</span>}
           </td>
         );
+      }
       case 'orientador':
         return (
           <td key="orientador" className={`${styles.cellPadClass} ${widthClass} ${alignClass} ${styles.borderClass} align-middle`}>

@@ -17,6 +17,7 @@ export interface RegistrationMemberRow {
 const PARTICIPANTS = [
   { prefix: 'ALUNO_1', kind: 'student' },
   { prefix: 'ALUNO_2', kind: 'student' },
+  { prefix: 'ALUNO_3', kind: 'student' },
   { prefix: 'ORIENTADOR', kind: 'advisor' },
   { prefix: 'EXAMINADOR_2', kind: 'examiner' },
   { prefix: 'EXAMINADOR_3', kind: 'examiner' },
@@ -40,6 +41,7 @@ export function buildRegistrationMemberRows(
 ): RegistrationMemberRow[] {
   return PARTICIPANTS.flatMap(({ prefix, kind }) => {
     if (prefix === 'ALUNO_2' && read(answers, 'TEM_ALUNO_2') !== 'Sim') return [];
+    if (prefix === 'ALUNO_3' && (read(answers,'TEM_ALUNO_2') !== 'Sim'||read(answers,'TEM_ALUNO_3') !== 'Sim')) return [];
     if (prefix === 'COORIENTADOR' && read(answers, 'TEM_COORIENTADOR') !== 'Sim') return [];
 
     const name = read(answers, `${prefix}_NOME`);

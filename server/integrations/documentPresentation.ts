@@ -80,7 +80,7 @@ export function optionalAuthorBlockRequests(document:any,process:ProcessData):an
 
 /** Compact only the authorization signature area; preserve body, letterhead and date. */
 export function authorizationSignatureLayoutRequests(document:any,process:ProcessData):any[]{
- const names=new Set([process.orientador,process.aluno1,process.aluno2].filter(Boolean).flatMap((person:any)=>[person.nome.trim(),academicName(person,'abbreviated'),academicName(person,'full')]).filter(Boolean));
+ const names=new Set([process.orientador,process.aluno1,process.aluno2,process.aluno3].filter(Boolean).flatMap((person:any)=>[person.nome.trim(),academicName(person,'abbreviated'),academicName(person,'full')]).filter(Boolean));
  const groups:Array<{index:number;request:any}>=[];
  const walk=(node:any,tabId?:string)=>{
   if(!node||typeof node!=='object')return;
@@ -162,7 +162,7 @@ export function declarationDateLayoutRequests(document:any):any[]{
  * Paragraph spacing avoids inserting a phantom author or changing the template text.
  */
 export function ataStudentSignatureLayoutRequests(document:any,process:ProcessData):any[]{
- const authors=new Set([process.aluno1,process.aluno2].filter(Boolean).map(person=>person!.nome.trim()));
+ const authors=new Set([process.aluno1,process.aluno2,process.aluno3].filter(Boolean).map(person=>person!.nome.trim()));
  const requests:any[]=[];
  const walk=(node:any,tabId?:string)=>{
   if(!node||typeof node!=='object')return;

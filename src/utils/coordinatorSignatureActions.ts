@@ -10,6 +10,7 @@ interface DeclarationPerson {
 export interface PresidencyProcess extends Pick<ProcessData, 'id' | 'protocolo' | 'titulo' | 'status' | 'dataRevision'> {
   aluno1: DeclarationPerson;
   aluno2: DeclarationPerson | null;
+  aluno3?: DeclarationPerson | null;
   orientador: DeclarationPerson;
   coorientador: DeclarationPerson | null;
   banca: (DeclarationPerson & {funcao: string})[];

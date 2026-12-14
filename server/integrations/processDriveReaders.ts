@@ -11,8 +11,8 @@ function validReaderEmail(value:string):boolean{
 }
 
 /** Only the persisted authors and advisor are automatically enrolled. */
-export function processDriveReaderEmails(process:Pick<ProcessData,'aluno1'|'aluno2'|'orientador'>,hasAccess:(email:string)=>boolean):string[]{
-  return [...new Set([process.aluno1?.email,process.aluno2?.email,process.orientador?.email]
+export function processDriveReaderEmails(process:Pick<ProcessData,'aluno1'|'aluno2'|'aluno3'|'orientador'>,hasAccess:(email:string)=>boolean):string[]{
+  return [...new Set([process.aluno1?.email,process.aluno2?.email,process.aluno3?.email,process.orientador?.email]
     .map(value=>String(value||'').trim().toLowerCase()).filter(email=>validReaderEmail(email)&&hasAccess(email)))];
 }
 

@@ -37,7 +37,7 @@ export function authorMayChangePublication(
     hasAccess &&
     p.status === 'CONCLUIDO' &&
     Boolean(p.acervo?.submittedAt) &&
-    (master || (!p.legacyRecord && (same(p.aluno1.email) || same(p.aluno2?.email))))
+    (master || (!p.legacyRecord && (same(p.aluno1.email) || same(p.aluno2?.email) || same(p.aluno3?.email))))
   );
 }
 export function beginPublicationChoice(
@@ -133,7 +133,7 @@ export function beginPublicationChoice(
   };
 }
 export function assertRenewedPublicationSigners(p: ProcessData, job: Pick<SignatureJob, 'signers'>): void {
-  const required = [p.aluno1.email, p.aluno2?.email, p.orientador.email]
+  const required = [p.aluno1.email, p.aluno2?.email,p.aluno3?.email, p.orientador.email]
     .filter((v): v is string => Boolean(v))
     .map((v) => v.trim().toLowerCase());
   if (required.some((email) => !job.signers.some((s) => s.email.trim().toLowerCase() === email)))

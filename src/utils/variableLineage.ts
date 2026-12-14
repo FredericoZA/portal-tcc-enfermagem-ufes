@@ -17,6 +17,6 @@ export function variableLineage(studio: Partial<IntegrationStudioSettings>) {
   for (const stage of studio.workflowStages || []) for (const action of (Array.isArray(stage.actions)?stage.actions:[]) as any[]) if (action.condition?.fieldKey) add(action.condition.fieldKey,'uses',`Fluxo: ${stage.title} → ${action.title}`);
   for (const [artifact,rules] of Object.entries(operationalConfig(studio).presentations)) for (const rule of rules) { add(rule.source,'uses',`${artifact}: marcador ${rule.marker} (${rule.format})`); add(rule.marker,'origins',`Formatação de ${rule.source}`); }
   for (const field of ['AREA_TEMATICA','TEMA_PRINCIPAL','TIPO_DE_ESTUDO','FINALIDADE_DO_TRABALHO','PALAVRAS_CHAVE']) add(field,'uses','Panorama estatístico e qualidade dos dados');
-  for (const field of ['PROTOCOLO','ALUNO_1_NOME','ALUNO_2_NOME']) add(field,'uses','Nome dos arquivos do Drive (primeiro nome do autor)');
+  for (const field of ['PROTOCOLO','ALUNO_1_NOME','ALUNO_2_NOME','ALUNO_3_NOME']) add(field,'uses','Nome dos arquivos do Drive (primeiro nome do autor)');
   return [...map.values()].sort((a,b)=>a.key.localeCompare(b.key)).map(row=>({ key:row.key, origins:[...row.origins],uses:[...row.uses] }));
 }

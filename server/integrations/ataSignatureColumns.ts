@@ -1,3 +1,4 @@
+import {ataSignerLimit} from '../../src/utils/documentSignatureState';
 import {PDFDocument,StandardFonts} from 'pdf-lib';
 import type {ProcessData} from '../../src/types';
 import {academicName,facultyRole} from '../../src/utils/personPresentation';
@@ -11,13 +12,14 @@ function matchingStops(stops:Array<{offset:number;alignment?:string}>,column:num
 }
 /** Native tab stops are read-only in Docs API: inherit them from the DOCX/native model. */
 export async function ataSignatureColumnRequests(document:any,process:ProcessData,signers?:SignatureSignerSnapshot[]):Promise<AtaColumnRequests>{
- if(signers&&(signers.length<4||signers.length>6))throw new Error('A ata exige entre quatro e seis signatários.');
+ const seven=ataSignerLimit(process)===7;
+ if(signers&&(signers.length<4||signers.length>(seven?7:6)))throw new Error(seven?'A ata exige entre quatro e sete signatários.':'A ata exige entre quatro e seis signatários.');
  const body=documentMainBody(document);
  if(!body){if(signers)throw new Error('Não foi possível conferir as assinaturas configuradas da ata.');return [];}
  const examiners=(process.banca||[]).filter(person=>person.funcao!=='ORIENTADOR'&&(!process.orientador.email||person.email!==process.orientador.email)).sort((a,b)=>Number(a.funcao.match(/\d+/)?.[0]||99)-Number(b.funcao.match(/\d+/)?.[0]||99));
  if(examiners.length!==2||!process.orientador.nome?.trim()||!process.aluno1.nome?.trim()){if(signers)throw new Error('Confira os participantes da ata antes de gerar as assinaturas configuradas.');return [];}
  const co=process.avaliacao?.coadvisorPresent===true?process.coorientador:null;
- const people=[process.orientador,...examiners,process.aluno1,process.aluno2,process.coorientador].filter(Boolean);
+ const people=[process.orientador,...examiners,process.aluno1,process.aluno2,process.aluno3,process.coorientador].filter(Boolean);
  const names=new Set([...people.flatMap(person=>[person!.nome.trim(),academicName(person,'abbreviated'),academicName(person,'full')]),...(signers||[]).map(signer=>signer.name.trim())]);
  const roles=/^(?:Orienta(?:dor|dora)(?: e [Pp]residente)?|Examinador(?:a|\(a\))?|Integrante da banca|Coorientador(?:a)?|Alun[oa](?: autor(?:a)?)?|Autoria|Presidência da Comissão de TCC|Presidente da Comissão(?: de TCC)?)$/u;
  const lines=body.text.split('\n');
@@ -31,7 +33,7 @@ export async function ataSignatureColumnRequests(document:any,process:ProcessDat
  }
  while(last>first&&!lines[last].trim())last--;
  const signatureNames=lines.slice(first,last+1).filter(line=>names.has(line.trim()));
- if(![process.orientador,...examiners,process.aluno1,...(process.aluno2?[process.aluno2]:[])].every(person=>signatureNames.some(name=>[person.nome.trim(),academicName(person,'abbreviated'),academicName(person,'full')].includes(name.trim()))))throw new Error('Confira os blocos de assinatura da ata antes de organizar as duas colunas.');
+ if(![process.orientador,...examiners,process.aluno1,...(process.aluno2?[process.aluno2]:[]),...(process.aluno3?[process.aluno3]:[])].every(person=>signatureNames.some(name=>[person.nome.trim(),academicName(person,'abbreviated'),academicName(person,'full')].includes(name.trim()))))throw new Error('Confira os blocos de assinatura da ata antes de organizar as duas colunas.');
  const pdf=await PDFDocument.create(),font=await pdf.embedFont(StandardFonts.TimesRomanBold);
  const width=Number(document.documentStyle?.documentSize?.width?.magnitude)||595.28;
  const available=width-85.04,column=available/2,maxWidth=column-18;
@@ -53,12 +55,15 @@ export async function ataSignatureColumnRequests(document:any,process:ProcessDat
  let pairs:Array<Array<{name:string;role:string}|null>>=[
   [faculty(process.orientador,'orientador'),student(process.aluno1)],
   [faculty(examiners[0],'examinador'),student(process.aluno2)],
-  [faculty(examiners[1],'examinador'),co?faculty(co,'coorientador'):null],
+  [faculty(examiners[1],'examinador'),process.aluno3?student(process.aluno3):co?faculty(co,'coorientador'):null],
  ];
+ if(process.aluno3&&co)pairs.push([faculty(co,'coorientador'),null]);
  if(signers){
   const left=signers.filter(signer=>signer.role==='ADVISOR'||signer.role==='EXAMINER');
   const right=signers.filter(signer=>signer.role!=='ADVISOR'&&signer.role!=='EXAMINER');
-  if(left.length!==3||right.length>3)throw new Error('Confira os três integrantes titulares da banca e os demais signatários da ata.');
+  if(left.length!==3)throw new Error('Confira os três integrantes titulares da banca.');
+  if(seven&&right.length===4&&right[3].role==='CO_ADVISOR')left.push(right.pop()!);
+  if(right.length>3)throw new Error('Confira os três integrantes titulares da banca e os demais signatários da ata.');
   pairs=left.map((signer,index)=>[signaturePresentation(process,signer,'ATA'),right[index]?signaturePresentation(process,right[index],'ATA'):null]);
  }
  const output:Array<{text:string;name:boolean;first:boolean}>=[];

@@ -30,7 +30,10 @@ export function documentSignatureArchived(jobs:SignatureJob[],processId:string,d
  return matching.some(job=>job.sourceDataRevision===revision&&job.status==='ARCHIVED'&&Boolean(job.driveSignedFileId));
 }
 
-type AtaProcess=Pick<ProcessData,'id'|'avaliacao'>&Partial<Pick<ProcessData,'aluno1'|'aluno2'|'orientador'|'coorientador'|'banca'>>;
+type AtaProcess=Pick<ProcessData,'id'|'avaliacao'>&Partial<Pick<ProcessData,'aluno1'|'aluno2'|'aluno3'|'orientador'|'coorientador'|'banca'>>;
+export function ataSignerLimit(process:Pick<AtaProcess,'aluno2'|'aluno3'|'coorientador'|'avaliacao'>):6|7{
+ return process.aluno2&&process.aluno3&&process.coorientador&&process.avaliacao?.coadvisorPresent===true ? 7 : 6;
+}
 function ataSignerSetComplete(process:AtaProcess,job:SignatureJob):boolean{
  const signers=job.signers||[];
  if(!signers.every(signer=>signer.status==='SIGNED'))return false;
@@ -39,15 +42,15 @@ function ataSignerSetComplete(process:AtaProcess,job:SignatureJob):boolean{
  if(process.coorientador&&typeof process.avaliacao?.coadvisorPresent!=='boolean')return false;
  const examiners=process.banca.filter(person=>person.funcao==='EXAMINER_2'||person.funcao==='EXAMINER_3');
  if(examiners.filter(person=>person.funcao==='EXAMINER_2').length!==1||examiners.filter(person=>person.funcao==='EXAMINER_3').length!==1)return false;
- const expected=[{role:'ADVISOR',email:process.orientador.email},...examiners.map(person=>({role:'EXAMINER',email:person.email})),{role:'STUDENT',email:process.aluno1.email},...(process.aluno2?[{role:'STUDENT',email:process.aluno2.email}]:[]),...(process.coorientador&&process.avaliacao.coadvisorPresent===true?[{role:'CO_ADVISOR',email:process.coorientador.email}]:[])];
+ const expected=[{role:'ADVISOR',email:process.orientador.email},...examiners.map(person=>({role:'EXAMINER',email:person.email})),{role:'STUDENT',email:process.aluno1.email},...(process.aluno2?[{role:'STUDENT',email:process.aluno2.email}]:[]),...(process.aluno3?[{role:'STUDENT',email:process.aluno3.email}]:[]),...(process.coorientador&&process.avaliacao.coadvisorPresent===true?[{role:'CO_ADVISOR',email:process.coorientador.email}]:[])];
  const normalized=(email:string)=>email.trim().toLowerCase();
  const emails=expected.map(s=>normalized(s.email));
- if(expected.length<4||expected.length>6||emails.some(email=>!email)||new Set(emails).size!==emails.length)return false;
+ if(expected.length<4||expected.length>ataSignerLimit(process)||emails.some(email=>!email)||new Set(emails).size!==emails.length)return false;
  const key=(people:Array<{role:string;email:string}>)=>people.map(person=>`${person.role}:${normalized(person.email)}`).sort().join('|');
  if(job.signerPolicySnapshot){
   const snapshot=job.signerPolicySnapshot;
   try{validateSignatureRecipientRoles({type:'ATA',signatureRecipientRoles:snapshot.roles});}catch{return false;}
-  if(snapshot.version!==1||snapshot.documentType!=='ATA'||!/^[a-f0-9]{64}$/.test(snapshot.digest)||!Array.isArray(snapshot.signers)||snapshot.signers.length!==signers.length||signers.length>6||key(snapshot.signers)!==key(signers))return false;
+  if(snapshot.version!==1||snapshot.documentType!=='ATA'||!/^[a-f0-9]{64}$/.test(snapshot.digest)||!Array.isArray(snapshot.signers)||snapshot.signers.length!==signers.length||signers.length>ataSignerLimit(process)||key(snapshot.signers)!==key(signers))return false;
   const frozenKey=new Set(snapshot.signers.map(s=>`${s.role}:${normalized(s.email)}`));
   return expected.every(s=>frozenKey.has(`${s.role}:${normalized(s.email)}`))&&new Set(signers.map(s=>normalized(s.email))).size===signers.length;
  }

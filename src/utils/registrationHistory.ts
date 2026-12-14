@@ -3,7 +3,7 @@ import {isRegistrationIdentifierField,registrationAnswersWithoutIdentifiers} fro
 const TTL=7*24*60*60*1000;
 const PREFIX='portal-registration-v2:';
 export type RegistrationMemory={savedAt:number;answers:RegistrationAnswers;section:number;recent:Record<string,string[]>};
-export const identityField=(key:string)=>/^(ALUNO_[12]|ORIENTADOR|COORIENTADOR|EXAMINADOR_[23])_(NOME|EMAIL|INSTITUICAO)$/.test(key);
+export const identityField=(key:string)=>/^(ALUNO_[123]|ORIENTADOR|COORIENTADOR|EXAMINADOR_[23])_(NOME|EMAIL|INSTITUICAO)$/.test(key);
 export function readRegistrationMemory(storage:Pick<Storage,'getItem'|'removeItem'>&Partial<Pick<Storage,'setItem'>>,user:string,now=Date.now()):RegistrationMemory|null{
  const key=PREFIX+user.trim().toLowerCase();
  try{

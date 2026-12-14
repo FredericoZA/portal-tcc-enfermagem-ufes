@@ -97,3 +97,16 @@ test('o readback preserva uma linha de assinatura com apenas um nome antes da pr
  readback.tabs[0].documentTab.body.content[1].paragraph.paragraphStyle.tabStops=[];
  assert.throws(()=>assertAtaSignatureTabs(readback),/todos os blocos/);
 });
+
+test('trio e coorientação presente preservam a banca e usam uma quarta linha apenas para a sétima assinatura',async()=>{
+ const {deriveSignatureSigners}=await import('../workflow/signaturePolicy');
+ const p=fixture(true,true);
+ p.aluno3={nome:'Clara Almeida',email:'clara@example.invalid',tratamento:'Aluna',matricula:''};
+ const source='Corpo da ata\nProf. Dr. José Silva\nOrientador e Presidente\nProf.ª Dr.ª Maria Santos\nExaminadora\nProf. Me. Rui Lima\nExaminador\nAna Souza\nAluna autora\nBruno Castro\nAluno autor\nClara Almeida\nAluna autora\nProf.ª Dr.ª Paula Costa\nCoorientadora\nRodapé';
+ const signers=deriveSignatureSigners(p,'ATA',{commissionPresidentName:'Teste',commissionPresidentEmail:'p@example.invalid'});
+ assert.equal(signers.length,7);
+ const requests=await ataSignatureColumnRequests(document(source),p,signers);
+ const result=apply(source,requests);
+ assert.match(result,/\tProf\. Me\. Rui Lima\tClara Almeida\n\tExaminador\tAluna autora\n\tProf\.ª Dr\.ª Paula Costa\n\tCoorientadora\nRodapé/);
+ assertAtaSignatureColumnReadback(document(result),requests.signatureRows!);
+});

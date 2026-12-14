@@ -103,6 +103,7 @@ export function synchronizeProcessRegistrationAnswers(
   for (const prefix of [
     'ALUNO_1',
     'ALUNO_2',
+    'ALUNO_3',
     'ORIENTADOR',
     'COORIENTADOR',
     'EXAMINADOR_2',
@@ -126,6 +127,7 @@ export function synchronizeProcessRegistrationAnswers(
   };
   setPerson('ALUNO_1', process.aluno1);
   setPerson('ALUNO_2', process.aluno2);
+  setPerson('ALUNO_3', process.aluno3);
   setPerson('ORIENTADOR', process.orientador);
   setPerson('COORIENTADOR', process.coorientador);
   for (const member of process.banca) {
@@ -137,11 +139,12 @@ export function synchronizeProcessRegistrationAnswers(
       process.authorOrder === 'ALUNO_2_FIRST' && process.aluno2 ? 1 : 0
     ];
   answers.TITULO = process.titulo;
+  answers.TEM_ALUNO_3 = process.aluno3 ? 'Sim' : 'Não';
   answers.TEM_ALUNO_2 = process.aluno2 ? 'Sim' : 'Não';
   answers.TEM_COORIENTADOR = process.coorientador ? 'Sim' : 'Não';
   answers.AUTORIA_REFERENCIA = process.aluno2
     ? process.aluno1.tratamento === 'Aluna' &&
-      process.aluno2.tratamento === 'Aluna'
+      process.aluno2.tratamento === 'Aluna' && (!process.aluno3 || process.aluno3.tratamento === 'Aluna')
       ? 'as alunas'
       : 'os alunos'
     : process.aluno1.tratamento === 'Aluna'

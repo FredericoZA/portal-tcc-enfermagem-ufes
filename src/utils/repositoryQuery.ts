@@ -7,7 +7,7 @@ export function matchesRepositoryQuery(process:ProcessData,input:{search:string;
  const term=input.search.toLocaleLowerCase('pt-BR').trim();
  const institutions=[process.orientador,process.coorientador,...(process.banca||[])].map(person=>institutionSearchText(person?.instituicao||'')).join(' ');
  const institutionTerm=term.normalize('NFD').replace(/[\u0300-\u036f]/g,'');
- const values=[process.titulo,process.protocolo,formatStudentsString(process.aluno1,process.aluno2),process.orientador?.nome,process.coorientador?.nome,process.defesa?.local,...(process.acervo?.palavrasChave||[]),...(process.banca||[]).map(person=>person.nome)];
+ const values=[process.titulo,process.protocolo,formatStudentsString(process.aluno1,process.aluno2,process.aluno3),process.orientador?.nome,process.coorientador?.nome,process.defesa?.local,...(process.acervo?.palavrasChave||[]),...(process.banca||[]).map(person=>person.nome)];
  const matchText=!term||values.some(value=>(value||'').toLocaleLowerCase('pt-BR').includes(term))||institutions.includes(institutionTerm);
  if(!matchText)return false;
  return matchesDefenseDateRange(process,input.startDate,input.endDate);

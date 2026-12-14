@@ -116,7 +116,7 @@ const fields: Record<string, string> = {
   astenCanceled: 'Envelopes cancelados na Asten', astenExpired: 'Envelopes expirados na Asten', astenPreserved: 'Envelopes preservados na Asten', clearHistory: 'Limpeza do histórico solicitada',
 };
 const hiddenField = /(?:^|\.)(?:id|processId|entityId|dataRevision|reservationRevision|revision|createdAt|updatedAt|workflowRunId|driveFileId|driveFolderId|sha256|contentSha256|signedSha256|encryptedSha256|sourceSha256|idempotencyKey|rfcMessageId|replyThreadId|replyMessageId|gmailMessageId|gmailThreadId|emailHash|emailHashes|callbackFingerprint|sourceDataRevision)(?:\.|$)|base64|token|secret|password|credential|api[_-]?key|artifact|contentText|htmlBody|renderedHtml|renderedText/i;
-const participantField = (path: string) => path.startsWith('aluno1.') || path.startsWith('aluno2.') ? 'Autor' : path.startsWith('orientador.') ? 'Orientador' : path.startsWith('coorientador.') ? 'Coorientador' : /^banca\.\d+\./.test(path) ? 'Examinador' : '';
+const participantField = (path: string) => path.startsWith('aluno1.') || path.startsWith('aluno2.') || path.startsWith('aluno3.') ? 'Autor' : path.startsWith('orientador.') ? 'Orientador' : path.startsWith('coorientador.') ? 'Coorientador' : /^banca\.\d+\./.test(path) ? 'Examinador' : '';
 const words = (value: string) => value.replace(/([a-zá-ú])([A-ZÁ-Ú])/g, '$1 $2').replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim().toLocaleLowerCase('pt-BR');
 export function redactAuditText(value: unknown): string {
   return String(value ?? '').replace(/data:[^\s]+/gi, '[imagem preservada no cadastro]')

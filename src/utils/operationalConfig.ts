@@ -174,9 +174,12 @@ export const REGISTRATION_QUESTIONS: RegistrationQuestion[] = [
   {...q('ALUNO_1_NOME', 'Nome completo do Aluno 1', 'Aluno', 'text', undefined, FULL_NAME_VALIDATION),helpText:'Informe o nome que deve aparecer nos documentos, incluindo o nome social quando utilizado. Este nome aparecerá primeiro. Cadastre os autores na ordem em que devem ser apresentados.'},
   {...q('ALUNO_1_EMAIL', 'E-mail do aluno', 'Aluno', 'email'),helpText:'Use o e-mail cadastrado na lista de acesso.'},
 
-  { ...q('TEM_ALUNO_2', 'O trabalho tem segundo autor?', 'Segundo autor', 'select'), options: ['Não', 'Sim'] },
+  { ...q('TEM_ALUNO_2', 'Tem mais aluno?', 'Segundo autor', 'select'), options: ['Não', 'Sim'] },
   {...q('ALUNO_2_NOME', 'Nome completo do Aluno 2', 'Segundo autor', 'text', when('TEM_ALUNO_2'), FULL_NAME_VALIDATION),helpText:'Informe o nome que deve aparecer nos documentos, incluindo o nome social quando utilizado. Este nome aparecerá depois do Aluno 1.'},
   q('ALUNO_2_EMAIL', 'E-mail do segundo autor', 'Segundo autor', 'email', when('TEM_ALUNO_2')),
+  {...q('TEM_ALUNO_3','Tem mais aluno?', 'Segundo autor', 'select',when('TEM_ALUNO_2')), required:false,options:['Não','Sim']},
+  q('ALUNO_3_NOME','Nome completo do Aluno 3','Segundo autor','text',when('TEM_ALUNO_3'),FULL_NAME_VALIDATION),
+  q('ALUNO_3_EMAIL','E-mail do terceiro autor','Segundo autor','email',when('TEM_ALUNO_3')),
   {...q('AUTORIA_REFERENCIA','Complete a frase para os documentos','Segundo autor','select'),options:[...AUTHOR_REFERENCE_OPTIONS],helpText:'Escolha como a autoria deste trabalho deve ser mencionada. A frase será usada nos quatro documentos.'},
 
   ...personPresentationQuestions('ORIENTADOR','Orientador',false),
@@ -241,7 +244,7 @@ export function registrationQuestions(studio?: Partial<IntegrationStudioSettings
   for (const custom of configured) {
     const fieldKey = aliases[canonicalKey(custom.fieldKey)] || canonicalKey(custom.fieldKey);
     if (isRegistrationIdentifierField(fieldKey, custom.label)) continue;
-    if (['ALUNO_1_TRATAMENTO','ALUNO_2_TRATAMENTO','AUTORIA_ORDEM','LOCAL_ALTERNATIVO'].includes(fieldKey))continue;
+    if (['ALUNO_1_TRATAMENTO','ALUNO_2_TRATAMENTO','ALUNO_3_TRATAMENTO','AUTORIA_ORDEM','LOCAL_ALTERNATIVO'].includes(fieldKey))continue;
     if (!fieldKey || seen.has(fieldKey) || ['CAMPO_06', 'BANCA_EMAILS'].includes(fieldKey)) continue;
     seen.add(fieldKey);
     const core = REGISTRATION_QUESTIONS.find(f => f.fieldKey === fieldKey);
@@ -281,10 +284,20 @@ export function registrationQuestions(studio?: Partial<IntegrationStudioSettings
     const emailIndex = ordered.findIndex(field => field.fieldKey === `${prefix}_EMAIL`);
     ordered.splice(emailIndex, 0, { ...question, section: ordered[emailIndex].section });
   }
-  return ordered.map(sourceField => {
+  // Keep both questions next to their authors, including in older published forms.
+  const authorKeys = ['TEM_ALUNO_2','ALUNO_2_NOME','ALUNO_2_EMAIL','TEM_ALUNO_3','ALUNO_3_NOME','ALUNO_3_EMAIL','AUTORIA_REFERENCIA'];
+  const section = ordered.find(field=>field.fieldKey==='TEM_ALUNO_2')!.section;
+  const authorFields = authorKeys.map(key=>({...ordered.find(field=>field.fieldKey===key)!,section}));
+  const fields = ordered.filter(field=>!authorKeys.includes(field.fieldKey));
+  const start = ordered.findIndex(field=>authorKeys.includes(field.fieldKey));
+  fields.splice(start,0,...authorFields);
+  return fields.map(sourceField => {
     const field={...sourceField,section:sourceField.section==='Orientação'?'Orientador':sourceField.section==='Coorientação'?'Coorientador':sourceField.section};
     if(/_NOME$/.test(field.fieldKey)){
-      return {...field,helpText: /^ALUNO_[12]_NOME$/.test(field.fieldKey) ? 'Informe o nome completo ou nome social. A ordem dos autores será a mesma nos documentos.' : 'Informe o nome completo ou nome social para os documentos.'};
+      return {...field,helpText: /^ALUNO_[123]_NOME$/.test(field.fieldKey) ? 'Informe o nome completo ou nome social. A ordem dos autores será a mesma nos documentos.' : 'Informe o nome completo ou nome social para os documentos.'};
+    }
+    if(field.fieldKey==='TEM_ALUNO_2'||field.fieldKey==='TEM_ALUNO_3'){
+      return {...field,label:'Tem mais aluno?',options:['Não','Sim'],helpText:undefined};
     }
     if(field.fieldKey==='AUTORIA_REFERENCIA')return {...field,fieldType:'select',options:answers?authorReferenceOptions(answers.TEM_ALUNO_2==='Sim'):[...AUTHOR_REFERENCE_OPTIONS]};
     if(field.fieldKey===ACADEMIC_PERIOD_FIELD)return {...field,label:ACADEMIC_PERIOD_LABEL,helpText:academicPeriodHelpText(),required:false,fieldType:'select',options:academicPeriodOptions(answers?.[ACADEMIC_PERIOD_FIELD])};
@@ -336,6 +349,7 @@ export function registrationPayload(a: RegistrationAnswers, timezone: string) {
     authorOrder:'ALUNO_1_FIRST' as const,
     aluno1: canonicalPerson('ALUNO_1', a),
     aluno2: s('TEM_ALUNO_2') === 'Sim' ? canonicalPerson('ALUNO_2', a) : null,
+    aluno3: s('TEM_ALUNO_2') === 'Sim' && s('TEM_ALUNO_3') === 'Sim' ? canonicalPerson('ALUNO_3', a) : null,
     orientador: canonicalPerson('ORIENTADOR', a),
     coorientador: s('TEM_COORIENTADOR') === 'Sim' ? canonicalPerson('COORIENTADOR', a) : null,
     titulo: normalizeReviewedTccTitle(s('TITULO')),

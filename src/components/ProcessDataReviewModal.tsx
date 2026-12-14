@@ -1,3 +1,4 @@
+import {isEmailAddress} from '../utils/emailAddress';
 import {CapitalizationReview} from './CapitalizationReview';
 import {hasUppercaseTitlePassage} from '../utils/reviewedTccTitle';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -488,7 +489,7 @@ export function ProcessDataReviewModal({
                 )}
                 <label className="block">
                   <span className="mb-1 block text-sm font-semibold">
-                    Há segundo autor?
+                    Tem mais aluno?
                   </span>
                   <select
                     className="portal-input max-w-xs"
@@ -496,6 +497,7 @@ export function ProcessDataReviewModal({
                     onChange={(e) =>
                       setValues((current) => ({
                         ...current,
+                        aluno3: null,
                         aluno2:
                           e.target.value === 'Sim' ? { ...blankAuthor } : null,
                         authorOrder: 'ALUNO_1_FIRST',
@@ -515,6 +517,17 @@ export function ProcessDataReviewModal({
                         setValues((current) => ({ ...current, aluno2: next })),
                       'autor2',
                     )}
+                    {(values.aluno3 || (values.aluno2.nome.trim() && isEmailAddress(values.aluno2.email.trim()))) && <label className="block">
+                      <span className="mb-1 block text-sm font-semibold">Tem mais aluno?</span>
+                      <select className="portal-input max-w-xs" value={values.aluno3?'Sim':'Não'}
+                        onChange={e=>setValues(current=>({...current,aluno3:e.target.value==='Sim'?{...blankAuthor}:null}))}>
+                        <option>Não</option><option>Sim</option>
+                      </select>
+                    </label>}
+                    {values.aluno3 && <>
+                      <h4 className="text-sm font-semibold">Autor 3</h4>
+                      {personFields(values.aluno3,next=>setValues(current=>({...current,aluno3:next})),'autor3')}
+                    </>}
                     <label className="block">
                       <span className="mb-1 block text-sm font-semibold">
                         Ordem dos autores nos documentos
@@ -531,10 +544,10 @@ export function ProcessDataReviewModal({
                         }
                       >
                         <option value="ALUNO_1_FIRST">
-                          {values.aluno1.nome} · {values.aluno2.nome}
+                          {values.aluno1.nome} · {values.aluno2.nome}{values.aluno3 && ' · '+values.aluno3.nome}
                         </option>
                         <option value="ALUNO_2_FIRST">
-                          {values.aluno2.nome} · {values.aluno1.nome}
+                          {values.aluno2.nome} · {values.aluno1.nome}{values.aluno3 && ' · '+values.aluno3.nome}
                         </option>
                       </select>
                     </label>

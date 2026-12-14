@@ -1056,7 +1056,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
 
   const filteredProcesses = processes.filter((proc) => {
     const term = searchTerm.toLowerCase();
-    const students = formatStudentsString(proc.aluno1, proc.aluno2).toLowerCase();
+    const students = formatStudentsString(proc.aluno1, proc.aluno2,proc.aluno3).toLowerCase();
     const orientador = (proc.orientador?.nome || '').toLowerCase();
     const title = (proc.titulo || '').toLowerCase();
     const protocol = (proc.protocolo || '').toLowerCase();
@@ -1243,7 +1243,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
       if (defensesSearch) {
         const term = defensesSearch.toLowerCase();
         const titleMatch = (proc.titulo || '').toLowerCase().includes(term);
-        const studentMatch = formatStudentsString(proc.aluno1, proc.aluno2).toLowerCase().includes(term);
+        const studentMatch = formatStudentsString(proc.aluno1, proc.aluno2,proc.aluno3).toLowerCase().includes(term);
         const advisorMatch = (proc.orientador?.nome || '').toLowerCase().includes(term);
         const protocolMatch = (proc.protocolo || '').toLowerCase().includes(term);
         if (!titleMatch && !studentMatch && !advisorMatch && !protocolMatch) return false;
@@ -1407,6 +1407,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
                   <>
                     <div className={`${defStyles.cellFontSizeClass} ${defStyles.cellWeightClass} ${defStyles.cellTextColorClass} leading-tight ${defStyles.cellWrapClass}`}>
                       {formatCellText('aluno2', cleanPersonName(proc.aluno2.nome), defensesTextFormat, '')}
+                      {proc.aluno3?.nome && <div className="mt-1"><strong>Aluno 3 · </strong>{formatCellText('aluno2', cleanPersonName(proc.aluno3.nome), defensesTextFormat, '')}</div>}
                     </div>
                   </>
                 ) : (
@@ -2030,7 +2031,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
                                           </span>
                                           <StudentNames
                                             aluno1={proc.aluno1}
-                                            aluno2={proc.aluno2}
+                                            aluno2={proc.aluno2} aluno3={proc.aluno3}
                                             align="left"
                                             itemClassName="text-xs font-black text-slate-900"
                                           />
@@ -2497,6 +2498,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
                         <>
                           <div className={`${acervoStyles.cellFontSizeClass} ${acervoStyles.cellWeightClass} ${acervoStyles.cellTextColorClass} leading-tight ${acervoStyles.cellWrapClass}`}>
                             {formatCellText('aluno2', cleanPersonName(proc.aluno2.nome), acervoTextFormat, '')}
+                            {proc.aluno3?.nome && <div className="mt-1"><strong>Aluno 3 · </strong>{formatCellText('aluno2', cleanPersonName(proc.aluno3.nome), acervoTextFormat, '')}</div>}
                           </div>
                         </>
                       ) : (
@@ -2799,7 +2801,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-slate-50 p-3 rounded border border-slate-200">
                 <div>
                   <span className="font-bold text-slate-500 normal-case text-[10px] block mb-0.5">Discente(s):</span>
-                  <StudentNames aluno1={selectedLibDoc.aluno1} aluno2={selectedLibDoc.aluno2} align="left" itemClassName="font-bold text-slate-900 text-xs" />
+                  <StudentNames aluno1={selectedLibDoc.aluno1} aluno2={selectedLibDoc.aluno2} aluno3={selectedLibDoc.aluno3} align="left" itemClassName="font-bold text-slate-900 text-xs" />
                 </div>
                 <div>
                   <span className="font-bold text-slate-500 normal-case text-[10px] block">Orientador(a):</span>

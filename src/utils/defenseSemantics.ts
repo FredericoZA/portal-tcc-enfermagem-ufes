@@ -6,7 +6,7 @@ export const DEFENSE_PENDING_CONFIRMATION_LABEL = '(aguardando confirmação)';
 export type DefenseState = 'upcoming' | 'defended';
 export type DefenseFilter = 'all' | DefenseState;
 
-type DefenseSummaryProcess = Pick<ProcessData, 'titulo' | 'defesa'> & {aluno1?: {nome?: string} | null; aluno2?: {nome?: string} | null};
+type DefenseSummaryProcess = Pick<ProcessData, 'titulo' | 'defesa'> & {aluno1?: {nome?: string} | null; aluno2?: {nome?: string} | null; aluno3?: {nome?: string} | null};
 
 const validTimestamp = (value?: string) => {
   if (!value) return null;
@@ -31,7 +31,7 @@ export function getDefenseCalendarSummaryParts(process: DefenseSummaryProcess): 
     ? 'Horário a definir'
     : new Date(timestamp).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
   const title = String(process.titulo || 'Trabalho de Conclusão de Curso').replace(/\s+/g, ' ').trim();
-  const students = [process.aluno1?.nome, process.aluno2?.nome]
+  const students = [process.aluno1?.nome, process.aluno2?.nome,process.aluno3?.nome]
     .map((name) => String(name || '').replace(/\s+/g, ' ').trim())
     .filter(Boolean)
     .join(' · ');
@@ -48,7 +48,7 @@ export function formatDefenseCalendarSummary(process: DefenseSummaryProcess, max
   const title = normalizedTitle.length > maxTitleLength
     ? `${normalizedTitle.slice(0, Math.max(1, maxTitleLength - 1)).trimEnd()}…`
     : normalizedTitle;
-  const students = [process.aluno1?.nome, process.aluno2?.nome]
+  const students = [process.aluno1?.nome, process.aluno2?.nome,process.aluno3?.nome]
     .map((name) => String(name || '').replace(/\s+/g, ' ').trim())
     .filter(Boolean)
     .join(' · ');

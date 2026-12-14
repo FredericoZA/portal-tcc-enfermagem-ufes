@@ -95,3 +95,17 @@ test('cadastro preserva a grafia escolhida para título e instituições sem exi
  assert.equal(result.banca[1].instituicao,'UNIVERSIDADE FEDERAL DO RIO DE JANEIRO');
  assert.equal(result.registrationAnswers.EXAMINADOR_2_INSTITUICAO,'FAESA');
 });
+
+test('terceiro autor depende do segundo, exige nome e e-mail próprios e sai ao retornar para dupla',()=>{
+  const trio={...validAnswers(),TEM_ALUNO_2:'Sim',TEM_ALUNO_3:'Sim',ALUNO_2_NOME:'Sofia Moura',ALUNO_2_EMAIL:'sofia@edu.ufes.br',ALUNO_3_NOME:'Cecília Gomes',ALUNO_3_EMAIL:'cecilia@edu.ufes.br',AUTORIA_REFERENCIA:'as alunas'};
+  const submit=(override={})=>acceptRegistration({registrationAnswers:{...trio,...override}});
+  assert.equal(submit().aluno3?.tratamento,'Aluna');
+  assert.throws(()=>submit({TEM_ALUNO_2:'Não'}),/segundo autor/);
+  assert.throws(()=>submit({ALUNO_3_NOME:''}),/obrigatório/);
+  assert.throws(()=>submit({ALUNO_3_EMAIL:''}),/obrigatório/);
+  assert.throws(()=>submit({ALUNO_3_EMAIL:'SOFIA@edu.ufes.br'}),/e-mail diferente/);
+  const pair=submit({TEM_ALUNO_3:'Não'});
+  assert.equal(pair.aluno3,null);
+  assert.equal(pair.registrationAnswers.ALUNO_3_EMAIL,undefined);
+  assert.equal(pair.registrationAnswers.ALUNO_3_NOME,undefined);
+});

@@ -575,7 +575,7 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
     .map(membership => normalizeEmail(membership.email)))];
   const normEmail = registeredAddresses.includes(authenticatedAddress) || registeredAddresses.length !== 1
     ? authenticatedAddress : registeredAddresses[0];
-  const isStudent = !readOnly && (normalizeEmail(process.aluno1.email) === normEmail || Boolean(process.aluno2 && normalizeEmail(process.aluno2.email) === normEmail));
+  const isStudent = !readOnly && (normalizeEmail(process.aluno1.email) === normEmail || Boolean(process.aluno2 && normalizeEmail(process.aluno2.email) === normEmail) || Boolean(process.aluno3 && normalizeEmail(process.aluno3.email) === normEmail));
   const isAdvisor = !readOnly && normalizeEmail(process.orientador.email) === normEmail;
   const unsignedAtaUrl = isAuthenticated && !readOnly && (isAdvisor||isMasterAdmin) && unsignedAtaPreviewSource(process,signatureJobs)
     ? `/api/processes/${encodeURIComponent(process.id)}/evaluation/unsigned-ata.pdf` : undefined;
@@ -1184,7 +1184,7 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
               </button>
             )}
             {!readOnly&&<button type="button" onClick={()=>{setAuditHistory(null);setShowAuditLogModal(true);}} className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-white bg-white text-slate-950" title="Histórico de Auditoria" aria-label="Abrir histórico de auditoria"><History className="h-4 w-4"/></button>}
-            {isMasterAdmin&&!readOnly&&<button type="button" onClick={()=>{deletionScopeRef.current=deletionScope;deletionDialogRef.current=true;setDeletionTarget({id:process.id,protocol:process.protocolo,title:process.titulo||'',authors:formatStudentsString(process.aluno1,process.aluno2)});setShowDeleteModal(true);}} className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-white bg-white text-rose-700" aria-label="Excluir trabalho"><Trash2 className="h-4 w-4"/></button>}
+            {isMasterAdmin&&!readOnly&&<button type="button" onClick={()=>{deletionScopeRef.current=deletionScope;deletionDialogRef.current=true;setDeletionTarget({id:process.id,protocol:process.protocolo,title:process.titulo||'',authors:formatStudentsString(process.aluno1,process.aluno2,process.aluno3)});setShowDeleteModal(true);}} className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-white bg-white text-rose-700" aria-label="Excluir trabalho"><Trash2 className="h-4 w-4"/></button>}
           </div>
         </header>
       ) : null}
@@ -1240,6 +1240,7 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
                 {[
                   {role:participantRole('student',process.registrationAnswers,'ALUNO_1',process.aluno1),person:process.aluno1,student:true,key:'aluno1'},
                   ...(process.aluno2?[{role:participantRole('student',process.registrationAnswers,'ALUNO_2',process.aluno2),person:process.aluno2,student:true,key:'aluno2'}]:[]),
+                  ...(process.aluno3?[{role:participantRole('student',process.registrationAnswers,'ALUNO_3',process.aluno3),person:process.aluno3,student:true,key:'aluno3'}]:[]),
                   {role:participantRole('advisor',process.registrationAnswers,'ORIENTADOR',process.orientador),person:process.orientador,student:false,key:'orientador'},
                   ...process.banca.filter(person=>readOnly?person.funcao!=='ORIENTADOR':normalizeEmail(person.email)!==normalizeEmail(process.orientador.email)&&normalizeEmail(person.email)!==normalizeEmail(process.coorientador?.email||'')).map((person,index)=>({role:participantRole('examiner',process.registrationAnswers,`EXAMINADOR_${person.funcao.match(/EXAMINER_(\d+)/)?.[1]||index+2}`,person),person,student:false,key:'banca'})),
                   ...(process.coorientador?.nome?.trim()?[{role:participantRole('coadvisor',process.registrationAnswers,'COORIENTADOR',process.coorientador),person:process.coorientador,student:false,key:'coorientador'}]:[])
@@ -1251,7 +1252,7 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
                     : {[key]:{...withoutRegistrationIdentifiers(person),[property]:value}};
                   const contactField: RegistrationContactField = key==='banca'
                     ? ('funcao' in person && person.funcao==='EXAMINER_3'?'EXAMINADOR_3_EMAIL':'EXAMINADOR_2_EMAIL')
-                    : ({aluno1:'ALUNO_1_EMAIL',aluno2:'ALUNO_2_EMAIL',orientador:'ORIENTADOR_EMAIL',coorientador:'COORIENTADOR_EMAIL'} as const)[key as 'aluno1'|'aluno2'|'orientador'|'coorientador'];
+                    : ({aluno1:'ALUNO_1_EMAIL',aluno2:'ALUNO_2_EMAIL',aluno3:'ALUNO_3_EMAIL',orientador:'ORIENTADOR_EMAIL',coorientador:'COORIENTADOR_EMAIL'} as const)[key as 'aluno1'|'aluno2'|'aluno3'|'orientador'|'coorientador'];
                   const loginAddress=normalizeEmail(person.email)===normEmail;
                   const contactStatus=contactCheckLabel(process.contactChecks?.[contactField],person.email);
                   const showContactAction=canCheckContacts&&!loginAddress&&isEmailHeaderAddress(person.email)&&contactStatus!=='E-mail confirmado'&&contactStatus!=='Aguardando confirmação';

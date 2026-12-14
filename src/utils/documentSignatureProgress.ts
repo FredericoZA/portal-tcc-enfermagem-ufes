@@ -10,7 +10,7 @@ export function documentSignatureProgress(process:ProcessData,doc:ProcessDocumen
  const job=currentDocumentSignatureJob(process.id,doc.type,revision,doc.currentVersion,jobs);
  const generated=Boolean(job?.driveUnsignedFileId||job?.driveSignedFileId||job&&['SENT','PARTIALLY_SIGNED','SIGNED','DRIVE_SYNC_PENDING','ARCHIVED'].includes(job.status)||doc.status==='ASSINADO'||doc.type==='ATA'&&process.avaliacao?.reviewedAta);
  if(!generated)return undefined;
- const total=job?.signers.length|| (doc.type==='ATA'?3+1+Number(Boolean(process.aluno2))+Number(Boolean(process.coorientador&&process.avaliacao?.coadvisorPresent)):doc.type==='TERMO'?2+Number(Boolean(process.aluno2)):1);
+ const total=job?.signers.length|| (doc.type==='ATA'?3+1+Number(Boolean(process.aluno2))+Number(Boolean(process.aluno3))+Number(Boolean(process.coorientador&&process.avaliacao?.coadvisorPresent)):doc.type==='TERMO'?2+Number(Boolean(process.aluno2))+Number(Boolean(process.aluno3)):1);
  return {generated:true,total,signed:job?.signers.filter(s=>s.status==='SIGNED').length||0,status:job?.status,provider:job?.provider||doc.signatureProvider||'ASTEN',emailSent:Boolean(job?.provider==='ASTEN'&&(job.sentAt||job.providerDispatchState==='SENT'||job.status==='PARTIALLY_SIGNED'))};
 }
 export function signatureProgressDescription(progress:DocumentSignatureProgress, documentType?:ProcessDocument['type']):string{

@@ -1,3 +1,4 @@
+import {isEmailAddress} from '../utils/emailAddress';
 import {CapitalizationReview} from './CapitalizationReview';
 import {allowsCapitalizationChoice,needsCapitalizationReview} from '../utils/capitalizationReview';
 import {hasUppercaseTitlePassage, normalizeReviewedTccTitle, UPPERCASE_TCC_TITLE_MESSAGE} from '../utils/reviewedTccTitle';
@@ -57,7 +58,7 @@ export function registrationReviewValue(field:RegistrationQuestion,value:unknown
 function registrationAuthorPreview(answers:RegistrationAnswers){
  answers=withAuthorReference(answers);
  const student=(n:number):StudentInfo=>({nome:normalizePersonName(String(answers[`ALUNO_${n}_NOME`]||'')),email:'',matricula:'',tratamento:answers[`ALUNO_${n}_TRATAMENTO`]==='Aluna'?'Aluna':answers[`ALUNO_${n}_TRATAMENTO`]==='Aluno'?'Aluno':undefined});
- return authorIntroduction({aluno1:student(1),aluno2:answers.TEM_ALUNO_2==='Sim'?student(2):null,authorOrder:'ALUNO_1_FIRST'});
+ return authorIntroduction({aluno1:student(1),aluno2:answers.TEM_ALUNO_2==='Sim'?student(2):null,aluno3:answers.TEM_ALUNO_2==='Sim'&&answers.TEM_ALUNO_3==='Sim'?student(3):null,authorOrder:'ALUNO_1_FIRST'});
 }
 const STUDENT_ACCESS_EMAIL_HELP = 'Peça à secretaria para atualizar seu e-mail na lista de acesso e entre novamente com a conta institucional.';
 
@@ -84,8 +85,8 @@ function Question({ field, value, readOnly, onChange,optionLabels,recent=[], pre
   const institutionalEmailIssue = institutionalEmailRule && normalized && !institutionalEmailRule.accepts(String(normalized))
     ? institutionalEmailRule.hint : null;
   const issue=readOnly&&institutionalEmailIssue?`${institutionalEmailIssue} ${STUDENT_ACCESS_EMAIL_HELP}`:touched?(institutionalEmailIssue||(field.required&&!String(normalized??'').trim()?'Preencha este campo.':field.fieldType==='email'&&normalized&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(normalized))?'Confira o e-mail. Use nome@domínio, sem espaços.':validateStudioAnswer(normalized,field.validation))):null;
-  return <label className={`block ${field.fieldType==='textarea'||['DEFESA_LOCAL','LOCAL_ALTERNATIVO','DEFESA_DATA_HORA'].includes(field.fieldKey)?'sm:col-span-2':''}`}>
-    <span className="mb-2 block text-sm font-semibold">{({DEFESA_LOCAL:'Local da defesa',LOCAL_ALTERNATIVO:'Local alternativo',DEFESA_DATA_HORA:'Data e horário da defesa'} as Record<string,string>)[field.fieldKey]||field.label.replace(/\b(?:Aluno|avaliador) [123]\b/gi, match => /^aluno/i.test(match)?'aluno autor':'examinador')}{field.required?' *':''}</span>
+  return <label className={`block ${field.fieldType==='textarea'||['TEM_ALUNO_2','TEM_ALUNO_3','DEFESA_LOCAL','LOCAL_ALTERNATIVO','DEFESA_DATA_HORA'].includes(field.fieldKey)?'sm:col-span-2':''}`}>
+    <span className="mb-2 block text-sm font-semibold">{({ALUNO_1_NOME:'Nome completo do primeiro autor',ALUNO_2_NOME:'Nome completo do segundo autor',ALUNO_3_NOME:'Nome completo do terceiro autor',DEFESA_LOCAL:'Local da defesa',LOCAL_ALTERNATIVO:'Local alternativo',DEFESA_DATA_HORA:'Data e horário da defesa'} as Record<string,string>)[field.fieldKey]||field.label.replace(/\b(?:Aluno|avaliador) [123]\b/gi, match => /^aluno/i.test(match)?'aluno autor':'examinador')}{field.required?' *':''}</span>
     {field.fieldType==='datetime-local'?<span className="portal-registration-date-time grid grid-cols-2 gap-3"><input aria-label="Data da defesa" className="portal-input" type="date" value={String(value??'').split('T')[0]||''} onChange={e=>onChange(`${e.target.value}T${String(value??'').split('T')[1]||'14:00'}`)}/><input aria-label="Horário da defesa" className="portal-input" type="time" step={60} value={String(value??'').split('T')[1]||''} onChange={e=>onChange(`${String(value??'').split('T')[0]||''}T${e.target.value}`)}/></span>:field.fieldType==='checkbox'?<input type="checkbox" className="h-6 w-6" checked={value===true} onChange={e=>onChange(e.target.checked)}/>:
       field.fieldType==='textarea'?<textarea className="portal-input" rows={5} value={String(value??'')} maxLength={field.validation?.maxLength||10000} onChange={e=>onChange(e.target.value)}/>:
       ['select','radio'].includes(field.fieldType)?<select className="portal-input" value={String(value??'')} onChange={e=>onChange(e.target.value)}><option value="">{/^EXAMINADOR_[23]_TRATAMENTO$/.test(field.fieldKey)?'Sem tratamento':'Selecione…'}</option>{field.options?.map(option=><option key={option} value={option}>{option==='__OUTRO_LOCAL__'?'Outro local — informar endereço/nome':optionLabels?.[option]||option}</option>)}</select>:
@@ -108,7 +109,7 @@ export function ConfigurableRegistration({ onSuccess, onCancel, previewStudio }:
   const installationProfile = resolveInstallationProfile(settings);
   const institutionAcronym = installationProfile.institutionAcronym;
   const [studio,setStudio]=useState<Partial<IntegrationStudioSettings>|undefined>(previewStudio||settings?.integrationStudio);
-  const [answers,setAnswers]=useState<RegistrationAnswers>({ALUNO_1_EMAIL:userEmail,TEM_ALUNO_2:'Não',TEM_COORIENTADOR:'Não'});
+  const [answers,setAnswers]=useState<RegistrationAnswers>({ALUNO_1_EMAIL:userEmail,TEM_ALUNO_2:'Não',TEM_ALUNO_3:'Não',TEM_COORIENTADOR:'Não'});
   const [section,setSection]=useState(0);
   const [confirmedCases,setConfirmedCases]=useState<Record<string,string>>({});
   const [recent,setRecent]=useState<Record<string,string[]>>({});
@@ -144,10 +145,26 @@ export function ConfigurableRegistration({ onSuccess, onCancel, previewStudio }:
   const sections=[...new Set(fields.map(f=>f.section||'Trabalho'))].filter(s=>s!=='Reserva do local').concat('Reserva do local');
   const currentSection=Math.min(section,sections.length-1);
   const isReservationStep=currentSection===sections.length-1;
-  const visible=fields.filter(f=>evaluateStudioCondition(f.visibleWhen,answers));
+  const visible=fields.filter(f=>evaluateStudioCondition(f.visibleWhen,answers) &&
+    (!f.fieldKey.startsWith('ALUNO_3_') || answers.TEM_ALUNO_2==='Sim'));
   const selected=visible.filter(f=>(f.section||'Trabalho')===sections[currentSection]);
   const reviewValue=(field:RegistrationQuestion)=>registrationReviewValue(field,answers[field.fieldKey],venues);
-  const changeAnswer=(key:string,value:string|boolean)=>setAnswers(current=>key==='TEM_ALUNO_2'?{...current,[key]:value,AUTORIA_REFERENCIA:''}:{...current,[key]:value});
+  const changeAnswer=(key:string,value:string|boolean)=>setAnswers(current=>{
+    const next={...current,[key]:value};
+    if(key==='TEM_ALUNO_2')next.AUTORIA_REFERENCIA='';
+    if(key==='TEM_ALUNO_2'&&value!=='Sim'){
+      next.TEM_ALUNO_3='Não';
+      delete next.ALUNO_2_NOME;
+      delete next.ALUNO_2_EMAIL;
+      delete next.ALUNO_2_TRATAMENTO;
+    }
+    if(next.TEM_ALUNO_3!=='Sim'){
+      delete next.ALUNO_3_NOME;
+      delete next.ALUNO_3_EMAIL;
+      delete next.ALUNO_3_TRATAMENTO;
+    }
+    return next;
+  });
   const renderQuestion=(field:RegistrationQuestion)=><Question institutionalEmailRule={registrationInstitutionalEmailRule(field.fieldKey,installationProfile)} confirmedCase={confirmedCases[field.fieldKey]} onConfirmCase={value=>setConfirmedCases(current=>({...current,[field.fieldKey]:value}))} suspended={busy} preview={Boolean(previewStudio)} recent={registrationFieldHistory(recent,field.fieldKey)} field={field} value={answers[field.fieldKey]} readOnly={field.fieldKey==='ALUNO_1_EMAIL'&&(!isMasterAdmin||Boolean(previewStudio))} onChange={value=>changeAnswer(field.fieldKey,value)}/>;
 
   const findings=registrationFindings(Object.fromEntries(visible.map(f=>[f.fieldKey,answers[f.fieldKey]??''])),workflowPolicy(studio));
@@ -175,7 +192,7 @@ export function ConfigurableRegistration({ onSuccess, onCancel, previewStudio }:
       const loadedVenues=registrationStudio.operationalConfig?.reservation?.venues;
       const clean=(values:RegistrationAnswers)=>Object.fromEntries(Object.entries(registrationAnswersWithoutIdentifiers(values)).filter(([key])=>allowed.has(key)).map(([key,value])=>[key,typeof value==='string' ? normalizeRestoredRegistrationValue(key,value,loadedVenues) : value])) as RegistrationAnswers;
       const restored=serverDraft?clean(serverDraft.answers):local?clean(local.answers):undefined;
-      const next:RegistrationAnswers={ALUNO_1_EMAIL:userEmail,TEM_ALUNO_2:'Não',TEM_COORIENTADOR:'Não',...restored};
+      const next:RegistrationAnswers={ALUNO_1_EMAIL:userEmail,TEM_ALUNO_2:'Não',TEM_ALUNO_3:'Não',TEM_COORIENTADOR:'Não',...restored};
       if(!isMasterAdmin)next.ALUNO_1_EMAIL=userEmail;
       if(applicantName&&!String(next.ALUNO_1_NOME||'').trim()&&String(next.ALUNO_1_EMAIL||'').trim().toLowerCase()===userEmail.trim().toLowerCase())next.ALUNO_1_NOME=applicantName;
       setAnswers(next);
@@ -324,6 +341,8 @@ export function ConfigurableRegistration({ onSuccess, onCancel, previewStudio }:
         </div>;
       }
 
+      if(field.fieldKey==='TEM_ALUNO_3' && answers.TEM_ALUNO_3!=='Sim' &&
+         !(String(answers.ALUNO_2_NOME||'').trim() && isEmailAddress(String(answers.ALUNO_2_EMAIL||'').trim())))return null;
       if(field.fieldKey==='AUTORIA_REFERENCIA')return <div key={field.fieldKey} className="sm:col-span-2 space-y-2"><label className="block text-sm font-semibold">Complete a frase para os documentos *<span className="mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-slate-300 bg-[var(--portal-surface-panel)] p-3"><span>{answers.TEM_ALUNO_2==='Sim'?'Estavam presentes':'Estava presente'}</span><select aria-label="Referência da autoria nos documentos" required className="portal-input !w-auto" value={String(answers.AUTORIA_REFERENCIA||'')} onChange={event=>changeAnswer('AUTORIA_REFERENCIA',event.target.value)}><option value="">Selecione…</option>{field.options?.map(option=><option key={option} value={option}>{option}</option>)}</select><strong>{registrationIdentityNames(answers)||'nome preenchido no cadastro'}.</strong></span></label><p className="sr-only" role="status" aria-live="polite">{registrationIdentitySentence(answers)}</p></div>;
       const prefix=field.fieldKey.replace(/_(?:TRATAMENTO|TITULACAO|NOME)$/,'');
       const faculty=/^(?:ORIENTADOR|COORIENTADOR|EXAMINADOR_[23])$/.test(prefix);
