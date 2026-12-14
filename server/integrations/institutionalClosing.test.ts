@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {institutionalClosingRequests,institutionalClosingStyleRequests,assertInvitationIdentification} from './institutionalClosing';
+import {institutionalClosingRequests,institutionalClosingStyleRequests,assertInvitationIdentification,assertDeclarationIdentification} from './institutionalClosing';
 import {DOCUMENT_ISSUER_LINES} from '../../src/utils/institutionalIdentity';
 import {adaptDocumentLanguage} from '../../src/utils/documentLanguage';
 import {DEMO_PROCESSES} from '../../src/services/demoSeed';
@@ -184,5 +184,33 @@ test('declaration without coadvisor separates the final examiner from a date wit
   const styles=institutionalClosingStyleRequests(document(formatted),'DECLARACAO') as any[];
   assert.equal(styles.filter(r=>r.updateParagraphStyle.paragraphStyle.lineSpacing===150).length,3);
   assert.equal(apply(formatted,declarationDateLayoutRequests(document(formatted))),expected);
+ }
+});
+
+test('prévia da declaração mostra a coorientação por padrão, sem alterar as demais amostras',()=>{
+ const sample=previewProcess({}, {}, 'DECLARACAO');
+ assert.equal(sample.process.coorientador?.nome,'Paulo Henrique Souza');
+ assert.equal(previewProcess({},{TEM_COORIENTADOR:'Não'},'DECLARACAO').process.coorientador,null);
+ for(const type of ['ATA','TERMO','CONVITE'] as const)assert.equal(previewProcess({}, {}, type).process.coorientador,null);
+});
+
+test('a declaração conserva apenas o bloco à direita e a menção cadastrada após a banca',()=>{
+ const date='Vitória - ES, quinta-feira, 15 de outubro de 2026.';
+ const board=['DECLARAÇÃO','Orientadora e Presidente Prof.ª Dr.ª Maria Silva','Examinadora Prof.ª Ma. Beatriz Oliveira Santos','Examinador Prof. Dr. Rafael\u00a0Almeida Lima'];
+ const legacy=['Comissão  de Trabalho de Conclusão de Curso do\u000bDepartamento\u200b de Enfermagem',...DOCUMENT_ISSUER_LINES];
+ for(const registered of [true,false]){
+  const {process:p}=previewProcess({},{TEM_COORIENTADOR:registered?'Sim':'Não',COORIENTADOR_NOME:'Paula Souza',COORIENTADOR_TRATAMENTO:'Professora',COORIENTADOR_TITULACAO:'Doutora'},'DECLARACAO');
+  const mention='Participou também das atividades como coorientadora Prof.ª Dr.ª Paula Souza.';
+  const source=[...board,date,'','',...legacy].join('\n');
+  const merged=apply(source,coadvisorIdentificationRequests(document(source),p,'DECLARACAO'));
+  assert.throws(()=>assertDeclarationIdentification(document(merged),p),/comissão/);
+  const closed=apply(merged,institutionalClosingRequests(document(merged),'DECLARACAO'));
+  const result=apply(closed,declarationDateLayoutRequests(document(closed)));
+  const expected=[...board,...(registered?[mention]:[]),'',date,'','',...DOCUMENT_ISSUER_LINES].join('\n');
+  assert.equal(result,expected);
+  assert.doesNotThrow(()=>assertDeclarationIdentification(document(result),p));
+  assert.throws(()=>assertDeclarationIdentification(document(registered?result.replace(mention,''):result.replace(date,mention+'\n'+date)),p),/coorientação/);
+  assert.deepEqual(institutionalClosingRequests(document(result),'DECLARACAO'),[]);
+  assert.deepEqual(coadvisorIdentificationRequests(document(result),p,'DECLARACAO'),[]);
  }
 });

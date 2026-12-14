@@ -1,6 +1,6 @@
-import {declarationLayoutText} from './institutionalClosing';
+import {declarationAcknowledgment,declarationLayoutText} from './institutionalClosing';
 import {COMMISSION_NAME} from '../../src/utils/institutionalIdentity';
-import {academicName,orderedAuthors,facultyRole,recordedAcademicName} from '../../src/utils/personPresentation';
+import {academicName,orderedAuthors,facultyRole,plainPersonName} from '../../src/utils/personPresentation';
 import type {ProcessData} from '../../src/types';
 import {adaptDocumentLanguage} from '../../src/utils/documentLanguage';
 import {documentMainBody,bodyEditRequests} from './googleDocsBody';
@@ -309,20 +309,23 @@ export function coadvisorIdentificationRequests(document:any,process:ProcessData
  walk(document);
  const text=(node:any)=>node.paragraph.elements.map((element:any)=>element.textRun?.content||'').join('');
  if(type==='CONVITE'&&co&&paragraphs.some(({node})=>text(node).includes(co.nome.trim())))return [];
- const examiners=process.banca.filter(person=>person.email!==process.orientador.email&&person.email!==co?.email);
- const declarationDate=type==='DECLARACAO'?paragraphs.findIndex(({node})=>/^(?:Vitória\s*[-–—,]|Data:)/iu.test(text(node).trim())):-1;
+ const examiners=process.banca.filter(person=>(type==='DECLARACAO'&&!person.email)||(person.email!==process.orientador.email&&person.email!==co?.email));
+ const normalized=(node:any)=>declarationLayoutText(text(node).trim());
+ const declarationDate=type==='DECLARACAO'?paragraphs.findIndex(({node})=>/^(?:Vitória\s*[-–—,]|Data:)/iu.test(normalized(node))):-1;
  const board=declarationDate>=0?paragraphs.slice(0,declarationDate):paragraphs;
- const last=board.filter(({node})=>examiners.some(person=>person.nome.trim()&&[person.nome.trim(),academicName(person,'abbreviated')].some(name=>name&&text(node).includes(name)))).at(-1);
+ const last=board.filter(({node})=>examiners.some(person=>{
+  if(type==='CONVITE')return person.nome.trim()&&[person.nome.trim(),academicName(person,'abbreviated')].some(name=>name&&text(node).includes(name));
+  const name=plainPersonName(person);
+  return name&&normalized(node).includes(declarationLayoutText(name));
+ })).at(-1);
  if(!last)return [];
  const index=last.node.endIndex-1,scope=last.tabId?{tabId:last.tabId}:{};
  const role=facultyRole(co,'coorientador').toLocaleLowerCase('pt-BR');
- const mention=co?.nome.trim()
-  ?`Participou também das atividades como ${facultyRole(recordedAcademicName(co),'coorientador').toLocaleLowerCase('pt-BR')} ${academicName(co,'abbreviated')}.`
-  :'';
+ const mention=type==='DECLARACAO'?declarationAcknowledgment(process):'';
  if(type==='DECLARACAO'){
   const existing=board.filter(({node,tabId})=>{
    if(tabId!==last.tabId||node.startIndex<=index)return false;
-   const line=text(node).trim();
+   const line=normalized(node);
    return /^Coorientador(?:a)?(?:[ :]|$)/iu.test(line)||declarationMention.test(line);
   });
   // Some templates include a role line as well as a separate acknowledgment.

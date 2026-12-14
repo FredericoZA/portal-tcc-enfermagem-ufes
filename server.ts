@@ -4255,7 +4255,8 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
       const published=currentSettings.documentModels?.[type];
       if(!published?.driveFileId)throw new DocumentModelError('DOCUMENT_MODEL_REQUIRED');
       const source=await readDriveModelFingerprint(await getGoogleWorkspaceAccessToken(),published.driveFileId);
-      const sample=previewProcess(studio,req.body?.answers||{});const pdf=await renderOfficialTemplatePdf(sample.process,type,undefined,sample.variables,studio,undefined,source);
+      const sample=previewProcess(studio,req.body?.answers||{},type);
+      const pdf=await renderOfficialTemplatePdf(sample.process,type,undefined,sample.variables,studio,undefined,source);
       const analysis=await inspectPdfLayout(pdf,{...workflowPolicy(studio).documentLayout,needsSignature:type!=='CONVITE'});
       const marked=await markPreview(pdf),fileName=`AMOSTRA_SEM_VALIDADE_${type}.pdf`;
       const download=getSupabaseRuntimeStatus().durablePersistenceReady&&marked.length>2*1024*1024

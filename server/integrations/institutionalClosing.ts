@@ -1,3 +1,4 @@
+import {academicName,facultyRole,recordedAcademicName} from '../../src/utils/personPresentation';
 import {DOCUMENT_ISSUER_LINES} from '../../src/utils/institutionalIdentity';
 import {formatDateWithWeekday} from '../../src/utils/formatters';
 import {officialParticipantLines} from '../../src/utils/officialParticipants';
@@ -8,7 +9,7 @@ type Edit = {start:number;end:number;text:string;tabId?:string};
 
 /** Match converted declaration text without modifying the original runs or Docs indices. */
 export function declarationLayoutText(text:string):string{
-  return text.replace(/[\u00a0\u202f]/g,' ').replace(/[\u00ad\u2010\u2011]/g,'-');
+  return text.normalize('NFC').replace(/[\u200b\ufeff]/g,'').replace(/[ \t\u00a0\u202f]+/g,' ').replace(/[\u00ad\u2010\u2011]/g,'-');
 }
 
 /** Main-body paragraphs only: never rewrite source models, headers or signatures. */
@@ -29,7 +30,8 @@ function paragraphsOf(document:any,type?:string):Paragraph[]{
 
 const isIssuer=(text:string)=>/^(?:Comissão (?:de |dos? )?Trabalhos? de Conclusão de Curso(?: do)?|Departamento de Enfermagem|Curso (?:de Graduação em|de) Enfermagem e Obstetrícia(?:\s*[·—–-]?\s*CCS\s*[/—–-]\s*UFES)?|Curso de Enfermagem e Obstetrícia(?:\s*[·—–-]?\s*CCS\s*[/—–-]\s*UFES)?)$/iu.test(text);
 const isCombinedIssuer=(text:string)=>/^Comissão (?:de |dos? )?Trabalhos? de Conclusão de Curso do\s+Departamento de Enfermagem$/iu.test(text);
-const isIssuerRow=(text:string)=>Boolean(text)&&text.split(/[\r\n\u000b]+/).every(line=>isIssuer(line.trim())||isCombinedIssuer(line.trim()));
+const isIssuerRow=(text:string)=>Boolean(text)&&(isCombinedIssuer(text.replace(/\s+/gu,' '))||
+  text.split(/[\r\n\u000b\u2028]+/).every(line=>isIssuer(line.trim())||isCombinedIssuer(line.trim())));
 const isCommission=(text:string)=>/^Comissão (?:de |dos? )?Trabalhos? de Conclusão de Curso(?: do)?$/iu.test(text);
 const isDate=(text:string)=>/^Vitória\s*(?:[-–—,]\s*)?(?:ES|Espírito Santo)\s*,\s*.+\d/iu.test(text);
 
@@ -112,6 +114,28 @@ export function institutionalClosingStyleRequests(document:unknown,type?:string)
     paragraphStyle:{alignment:'END',...(spacers.has(row)?{lineSpacing:150}:{}),indentStart:{magnitude:0,unit:'PT'},indentEnd:{magnitude:0,unit:'PT'},spaceAbove:{magnitude:0,unit:'PT'},spaceBelow:{magnitude:0,unit:'PT'}},
     fields:'alignment,indentStart,indentEnd,spaceAbove,spaceBelow'+(spacers.has(row)?',lineSpacing':''),
   }}));
+}
+
+export function declarationAcknowledgment(process:ProcessData):string {
+  const co=process.coorientador;
+  if(!co?.nome?.trim())return '';
+  const role=facultyRole(recordedAcademicName(co),'coorientador').toLocaleLowerCase('pt-BR');
+  return `Participou também das atividades como ${role} ${academicName(co,'abbreviated')}.`;
+}
+
+/** Check the merged copy before exporting either the preview or the official PDF. */
+export function assertDeclarationIdentification(document:unknown,process:ProcessData):void {
+  const rows=paragraphsOf(document,'DECLARACAO').map(row=>row.text).filter(Boolean);
+  const date=rows.findIndex(isDate);
+  const closing=rows.slice(date+1).filter(isIssuerRow);
+  if(date<0||closing.join('\n')!==DOCUMENT_ISSUER_LINES.join('\n')){
+    throw new Error('Confira a data e a identificação da comissão na declaração. O documento deve ter um único bloco institucional após a data.');
+  }
+  const expected=declarationLayoutText(declarationAcknowledgment(process));
+  const mentions=rows.slice(0,date).filter(row=>/^(?:Participou também das atividades como )?coorientador(?:a)?\b/iu.test(row));
+  if(expected ? mentions.length!==1||rows[date-1]!==expected : mentions.length>0){
+    throw new Error('Confira a menção à coorientação após os examinadores na declaração de participação.');
+  }
 }
 
 /** Fail closed if a changed model drops a person or joins the board again.

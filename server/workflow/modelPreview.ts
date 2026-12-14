@@ -2,8 +2,8 @@ import {authorReferenceOptions} from '../../src/utils/registrationIdentity';
 import { registrationPayload, registrationQuestions } from '../../src/utils/operationalConfig';
 import { buildProcessVariables } from './runtime';
 import type { IntegrationStudioSettings } from '../../src/types/integrationStudio';
-import type { ProcessData } from '../../src/types';
-export function previewProcess(studio:Partial<IntegrationStudioSettings>, supplied:Record<string,unknown>={}) {
+import type { DocumentType, ProcessData } from '../../src/types';
+export function previewProcess(studio:Partial<IntegrationStudioSettings>, supplied:Record<string,unknown>={},type?:DocumentType) {
   const answers:Record<string,string|number|boolean>={};
   for(const question of registrationQuestions(studio)){
     const key=question.fieldKey;const suppliedValue=supplied[key];
@@ -21,7 +21,10 @@ export function previewProcess(studio:Partial<IntegrationStudioSettings>, suppli
   if(supplied.TITULO===undefined)answers.TITULO='Educação em saúde na atenção primária: práticas de enfermagem para promoção do autocuidado';
   // Canonical date fields may be customized as text in the studio; samples still need a valid instant.
   if(supplied.DEFESA_DATA_HORA===undefined)answers.DEFESA_DATA_HORA='2026-10-20T14:30';
-  answers.TEM_ALUNO_2=supplied.TEM_ALUNO_2==='Sim'?'Sim':'Não';answers.TEM_COORIENTADOR=supplied.TEM_COORIENTADOR==='Sim'?'Sim':'Não';
+  answers.TEM_ALUNO_2=supplied.TEM_ALUNO_2==='Sim'?'Sim':'Não';
+  // Show the optional acknowledgment in the sample only. Real issues use the registered participants.
+  const hasCoadvisor=supplied.TEM_COORIENTADOR ?? (type==='DECLARACAO'?'Sim':'Não');
+  answers.TEM_COORIENTADOR=hasCoadvisor==='Sim'||hasCoadvisor===true?'Sim':'Não';
   for(const[key,value]of Object.entries({ALUNO_1_TRATAMENTO:'Aluna',ALUNO_2_TRATAMENTO:'Aluno',ORIENTADOR_TRATAMENTO:'Professora',ORIENTADOR_TITULACAO:'Doutora',COORIENTADOR_TRATAMENTO:'Professor',COORIENTADOR_TITULACAO:'Mestre',EXAMINADOR_2_TRATAMENTO:'Professora',EXAMINADOR_2_TITULACAO:'Mestra',EXAMINADOR_3_TRATAMENTO:'Professor',EXAMINADOR_3_TITULACAO:'Doutor'}))if(supplied[key]===undefined)answers[key]=value;
   if(supplied.AUTORIA_REFERENCIA===undefined)answers.AUTORIA_REFERENCIA=answers.TEM_ALUNO_2==='Sim'?(answers.ALUNO_1_TRATAMENTO==='Aluna'&&answers.ALUNO_2_TRATAMENTO==='Aluna'?'as alunas':'os alunos'):(answers.ALUNO_1_TRATAMENTO==='Aluna'?'a aluna':'o aluno');
   if(!authorReferenceOptions(answers.TEM_ALUNO_2==='Sim').includes(String(answers.AUTORIA_REFERENCIA)))throw new Error('A referência da autoria deve corresponder à quantidade de autores da amostra.');

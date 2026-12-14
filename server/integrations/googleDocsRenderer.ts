@@ -1,4 +1,4 @@
-import {institutionalClosingRequests,institutionalClosingStyleRequests,assertInvitationIdentification} from './institutionalClosing';
+import {institutionalClosingRequests,institutionalClosingStyleRequests,assertInvitationIdentification,assertDeclarationIdentification} from './institutionalClosing';
 import {institutionalLogoRequests,institutionalHeadingRequests} from './institutionalLogo';
 import {ataPageLayoutRequests,numberAtaLines} from '../documents/ataLayout';
 import {ataSignatureColumnRequests,assertAtaSignatureColumnReadback,assertAtaSignatureTabs,ataSignatureTextBlock} from './ataSignatureColumns';
@@ -480,6 +480,7 @@ export async function renderGoogleDriveTemplateToPdf(input: GoogleTemplateRender
       documentText=documentMainBody(mergedDocument)?.text;
     }
     const unresolvedMarkers = input.documentText!==undefined?findUnresolvedTemplateMarkers({textRun:{content:documentText||input.documentText}}):findUnresolvedTemplateMarkers(mergedDocument);
+    if(input.presentation?.documentType==='DECLARACAO')assertDeclarationIdentification(mergedDocument,input.presentation.process);
     if(input.invitationLayout&&input.presentation)assertInvitationIdentification(mergedDocument,input.presentation.process);
     if(input.invitationLayout){
       const layoutRequests=buildOfficialInvitationParagraphStyles(mergedDocument);
