@@ -6,8 +6,13 @@ import type {ProcessData} from '../../src/types';
 type Paragraph = {startIndex:number;endIndex:number;text:string;tabId?:string};
 type Edit = {start:number;end:number;text:string;tabId?:string};
 
+/** Match converted declaration text without modifying the original runs or Docs indices. */
+export function declarationLayoutText(text:string):string{
+  return text.replace(/[\u00a0\u202f]/g,' ').replace(/[\u00ad\u2010\u2011]/g,'-');
+}
+
 /** Main-body paragraphs only: never rewrite source models, headers or signatures. */
-function paragraphsOf(document:any):Paragraph[]{
+function paragraphsOf(document:any,type?:string):Paragraph[]{
   const bodies:Array<{body:any;tabId?:string}>=[];
   const tabs=(items:any[])=>{for(const tab of items||[]){
     if(tab.documentTab?.body||tab.body)bodies.push({body:tab.documentTab?.body||tab.body,tabId:tab.tabProperties?.tabId});
@@ -15,9 +20,10 @@ function paragraphsOf(document:any):Paragraph[]{
   }};
   tabs(document.tabs);
   const target=bodies[0]||(document.body?{body:document.body,tabId:undefined}:undefined);
+  const compareText=type==='DECLARACAO'?declarationLayoutText:(text:string)=>text;
   return (target?.body.content||[]).filter((item:any)=>item.paragraph&&Number.isInteger(item.startIndex)&&Number.isInteger(item.endIndex)).map((item:any)=>({
     startIndex:item.startIndex,endIndex:item.endIndex,tabId:target?.tabId,
-    text:item.paragraph.elements.map((run:any)=>run.textRun?.content||'').join('').trim(),
+    text:compareText(item.paragraph.elements.map((run:any)=>run.textRun?.content||'').join('').trim()),
   }));
 }
 
@@ -30,7 +36,7 @@ const isDate=(text:string)=>/^Vitória\s*(?:[-–—,]\s*)?(?:ES|Espírito Santo
 /** One closing block, at the end of the letter. Editing actual indices preserves
  * unrelated runs, images, participant signature blocks and the final Docs newline. */
 export function institutionalClosingRequests(document:unknown,type:string,issuedAt=new Date()):Array<Record<string,unknown>>{
-  const paragraphs=paragraphsOf(document);
+  const paragraphs=paragraphsOf(document,type);
   if(!paragraphs.length)return [];
   const last=paragraphs.at(-1)!;
   const issuerStart=paragraphs.findIndex(row=>isCommission(row.text));
@@ -90,7 +96,7 @@ export function institutionalClosingRequests(document:unknown,type:string,issued
 
 /** True right alignment, without the old fixed 260pt indent. */
 export function institutionalClosingStyleRequests(document:unknown,type?:string):Array<Record<string,unknown>>{
-  const paragraphs=paragraphsOf(document);
+  const paragraphs=paragraphsOf(document,type);
   const issuerStart=paragraphs.findIndex(row=>isCommission(row.text));
   const spacers=new Set<Paragraph>();
   if(type==='DECLARACAO'){

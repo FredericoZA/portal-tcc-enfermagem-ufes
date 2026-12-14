@@ -170,3 +170,19 @@ test('declaration leaves a signature between the date and the issuer intact',()=
  const source=['Examinador','','Vitória - ES, 9 de dezembro de 2026.','','Assinatura da presidência',...DOCUMENT_ISSUER_LINES].join('\n');
  assert.equal(apply(source,declarationDateLayoutRequests(document(source))),source);
 });
+
+test('declaration without coadvisor separates the final examiner from a date with typographic spaces',()=>{
+ const board=['Orientadora e Presidente Prof.ª Dr.ª Maria Silva','Examinador Prof. Me. João Silva','Examinadora Prof.ª Ma. Ana Silva'];
+ const issuer=DOCUMENT_ISSUER_LINES.map(line=>line.replaceAll(' ','\u00a0'));
+ for(const hyphen of ['-','\u00ad','\u2011']){
+  const date='Vitória - ES, segunda-feira, 7 de dezembro de 2026.'.replaceAll(' ','\u00a0').replaceAll('-',hyphen);
+  const source=[...board,date,'','',...issuer].join('\n');
+  const expected=[...board,'',date,'','',...issuer].join('\n');
+  const formatted=apply(source,declarationDateLayoutRequests(document(source)));
+  assert.equal(formatted,expected);
+  assert.deepEqual(institutionalClosingRequests(document(formatted),'DECLARACAO'),[]);
+  const styles=institutionalClosingStyleRequests(document(formatted),'DECLARACAO') as any[];
+  assert.equal(styles.filter(r=>r.updateParagraphStyle.paragraphStyle.lineSpacing===150).length,3);
+  assert.equal(apply(formatted,declarationDateLayoutRequests(document(formatted))),expected);
+ }
+});

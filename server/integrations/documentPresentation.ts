@@ -1,3 +1,4 @@
+import {declarationLayoutText} from './institutionalClosing';
 import {COMMISSION_NAME} from '../../src/utils/institutionalIdentity';
 import {academicName,orderedAuthors,facultyRole,recordedAcademicName} from '../../src/utils/personPresentation';
 import type {ProcessData} from '../../src/types';
@@ -117,12 +118,13 @@ const declarationMention = /^Participou também das atividades como coorientador
 /** Separate the optional acknowledgment from the board, then right-align the date. */
 export function declarationDateLayoutRequests(document:any):any[]{
  const groups:Array<{index:number;request:any}>=[];
+ const rowText=(row:any)=>declarationLayoutText(row?.paragraph?.elements?.map((e:any)=>e.textRun?.content||'').join('').trim()||'');
  const walk=(node:any,tabId?:string)=>{
   if(!node||typeof node!=='object')return;
   if(Array.isArray(node)){node.forEach(value=>walk(value,tabId));return;}
   const scope=node.tabProperties?.tabId||tabId,content=node.body?.content;
   if(Array.isArray(content))for(let i=0;i<content.length;i++){
-   const entry=content[i],text=entry.paragraph?.elements?.map((e:any)=>e.textRun?.content||'').join('').trim()||'';
+   const entry=content[i],text=rowText(entry);
    const isMention=declarationMention.test(text);
    if(!isMention&&!/^[\p{L} .’'-]+(?:[-–]\s*[A-Z]{2})?[, -]+(?:(?:(?:segunda|terça|quarta|quinta|sexta)-feira|sábado|domingo),\s*)?\d{1,2} de [\p{L}]+ de \d{4}\.?$/u.test(text))continue;
    const range=(value:any)=>({startIndex:value.startIndex,endIndex:value.endIndex,...(scope?{tabId:scope}:{})});
@@ -148,8 +150,7 @@ export function declarationDateLayoutRequests(document:any):any[]{
    if(!isMention){
     let next=i+1;
     while(blank(content[next]))next++;
-    const following=content[next]?.paragraph?.elements?.map((e:any)=>e.textRun?.content||'').join('').trim();
-    if(following===COMMISSION_NAME)spacing(i+1,next,2);
+    if(rowText(content[next])===COMMISSION_NAME)spacing(i+1,next,2);
    }
   }
   for(const[key,value]of Object.entries(node))if(!['body','table','headers','footers'].includes(key))walk(value,scope);
