@@ -6,7 +6,7 @@ import {reservationRequestEmail} from '../src/utils/reservationRequestEmail';
 import {DEMO_PROCESSES} from '../src/services/demoSeed';
 test('saudação indica o papel e preserva os nomes nos dados do trabalho',()=>{
  for(const [id,event,department,greeting] of [
-  ['email-reserva','TCC_CREATED',true,'Prezado Departamento,'],['email-reserva','TCC_CREATED',false,'Prezados autores e orientador,'],['email-convite','INVITATION_SENT',false,'Prezados,'],['email-assinatura-declaracao','PUBLICATION_CLEARED',false,'Prezada Presidência,'],['email-entrega-repositorio','SIGNATURE_COMPLETED',false,'Prezados participantes da defesa,'],['email-assinatura-ata','EVALUATION_SUBMITTED',false,'Prezado orientador,'],['email-conclusao','PROCESS_COMPLETED',false,'Prezados membros da banca,']
+  ['email-reserva','TCC_CREATED',true,'Prezado Departamento,'],['email-reserva','TCC_CREATED',false,'Prezados autores e orientador,'],['email-convite','INVITATION_SENT',false,'Prezados,'],['email-assinatura-declaracao','PUBLICATION_CLEARED',false,'Prezada Presidência,'],['email-entrega-repositorio','SIGNATURE_COMPLETED',false,'Prezados participantes da defesa,'],['email-assinatura-ata','EVALUATION_SUBMITTED',false,'Prezado orientador,'],['email-conclusao','PROCESS_COMPLETED',false,'Prezados participantes do TCC,']
  ] as const){
   const text=applyProcessEmailGreeting('Prezado(a) Maria Silva,\n\nOrientador: Maria Silva',id,event,department);assert.equal(text.split('\n')[0],greeting);assert.ok(text.endsWith('Orientador: Maria Silva'));assert.equal(applyProcessEmailGreeting(text,id,event,department),text);
  }

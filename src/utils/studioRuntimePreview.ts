@@ -2,6 +2,7 @@ import {configuredEmailAudience} from './emailRecipientRoles';
 import {invitationParticipantLines} from './invitationEmail';
 import type {ProcessData} from '../types';
 import type {IntegrationStudioSettings} from '../types/integrationStudio';
+import {PROCESS_CLOSURE_TEMPLATE} from './finalDocumentsEmail';
 import {processEmailMessage} from './processEmailMessage';
 import {operationalEmailRouting} from './studioOperationalCatalog';
 import {academicName} from './personPresentation';
@@ -30,6 +31,17 @@ export function studioEmailPreview(studio:Partial<IntegrationStudioSettings>,id:
   if(id==='email-resposta-departamento')departmentUrl='https://portal.example.invalid/api/reservation-confirmation/amostra-sem-validade';
  }
  process.avaliacao={...process.avaliacao,coadvisorPresent:true};
+ if(id==='email-conclusao'){
+  process.status='CONCLUIDO';
+  process.etapaAtual='CONCLUIDO';
+  process.createdByEmail=process.aluno1.email;
+  process.defesa.localStatus='CONFIRMADO';
+  process.defesa.localConfirmedAt='2026-11-05T13:00:00Z';
+  process.defesa.invitationSentAt='2026-11-05T13:05:00Z';
+  process.avaliacao={...process.avaliacao,status:'CONCLUIDO',resultadoLabel:'Aprovado'};
+  process.acervo={submittedAt:'2026-11-24T14:00:00Z',publishFullWork:false,publishExpandedAbstract:false};
+  process.completedAt='2026-11-25T15:00:00Z';
+ }
  let audience:ReturnType<typeof configuredEmailAudience>,recipientError:string|undefined;
  try{audience=configuredEmailAudience(selected||{id},process,'departamento@example.invalid','presidencia@example.invalid');}
  catch(error){
@@ -44,6 +56,8 @@ export function studioEmailPreview(studio:Partial<IntegrationStudioSettings>,id:
 export function studioEditableEmail(studio:Partial<IntegrationStudioSettings>,id:string){
  const template=studio.emailTemplates?.find(item=>item.id===id);
  if(!template||template.operationalCatalogEditable===true)return template;
+ // Only the introduction is editable. Never persist synthetic history or publication consent.
+ if(id===PROCESS_CLOSURE_TEMPLATE[0])return {...template,subject:PROCESS_CLOSURE_TEMPLATE[3],body:PROCESS_CLOSURE_TEMPLATE[4]};
  const message=studioEmailPreview(studio,id),p=studioSampleProcess();
  const invitation=id==='email-convite'?invitationParticipantLines(p):undefined;
  const replacements:Array<[string,string]>=[

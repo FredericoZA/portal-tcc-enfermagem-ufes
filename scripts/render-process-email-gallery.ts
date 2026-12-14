@@ -31,7 +31,7 @@ const cases:Array<{slug:string;title:string;id:string;event:string;recipient?:st
  {slug:'06-convite-banca',title:'Convite para participar da banca',id:'email-convite',event:'INVITATION_SENT',recipient:'banca@example.invalid'},
  {slug:'07-entrega-repositorio',title:'Entrega final no Repositório',id:'email-entrega-repositorio',event:'SIGNATURE_COMPLETED',stage:'REPOSITORIO'},
  {slug:'08-assinatura-termo',title:'Assinatura do termo — autores e orientador',id:'email-assinatura-termo',event:'REPOSITORY_SUBMITTED',subject:'[Portal TCC] Termo de Autorização disponível · TCC-2026-0001',body:'Olá, Mariana Alves da Silva.\n\nA entrega final foi registrada. O Termo de Autorização está disponível para conferência e assinatura dos responsáveis.',note:'Amostra da orientação automática desta etapa; o texto inicial pode ser personalizado no Estúdio.'},
- {slug:'09-encerramento-processo',title:'Assinaturas concluídas e documentos disponíveis — todos os participantes',id:'email-conclusao',event:'PROCESS_COMPLETED',stage:'CONCLUIDO',note:'Aviso único de encerramento para autores, orientação, convidados e presidência. Substitui as antigas prévias 12, 13 e 14.'}
+ {slug:'09-encerramento-processo',title:'Encerramento do processo e acesso à declaração',id:'email-conclusao',event:'PROCESS_COMPLETED',stage:'CONCLUIDO',note:'Aviso único aos autores, com cópia para orientação, examinadores e coorientação.'}
 ];
 const browser=await chromium.launch({headless:true,...(process.env.PORTAL_VISUAL_BROWSER_EXECUTABLE?{executablePath:process.env.PORTAL_VISUAL_BROWSER_EXECUTABLE}:{})});
 const manifest:any[]=[];

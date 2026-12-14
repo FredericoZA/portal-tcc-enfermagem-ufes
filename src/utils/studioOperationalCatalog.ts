@@ -1,3 +1,4 @@
+import {PROCESS_CLOSURE_TEMPLATE} from './finalDocumentsEmail';
 import type {IntegrationStudioSettings} from '../types/integrationStudio';
 export const OPERATIONAL_EMAIL_CATALOG=[
  ['email-reserva','Solicitação de reserva — departamento','{{DEPARTAMENTO_EMAIL}}','Solicitação de reserva · <<PROTOCOLO>>','Prezado Departamento,\n\nSolicitamos a reserva de <<DEFESA_LOCAL>> para a realização da defesa do Trabalho de Conclusão de Curso de autoria de <<CAMPO_01>>.\n\nTítulo: <<TITULO>>\nData e horário: <<DEFESA_DATA_HORA>>\nLocal: <<DEFESA_LOCAL>>\nOrientador: <<ORIENTADOR_NOME_COMPLETO>>\n\nAceite ou recuse o agendamento pelos botões abaixo.'],
@@ -9,7 +10,7 @@ export const OPERATIONAL_EMAIL_CATALOG=[
  ['email-entrega-repositorio','Ata assinada — entrega final','{{ALUNO_1_EMAIL}}, {{ALUNO_2_EMAIL}}, {{ALUNO_3_EMAIL}}, {{ORIENTADOR_EMAIL}}, {{BANCA_EMAILS}}','Ata assinada — entrega final · <<PROTOCOLO>>','Prezados participantes da defesa,\n\nA ata da defesa foi assinada e arquivada. O documento está disponível no Portal. Os autores podem enviar a versão final pela aba Repositório acadêmico.'],
  ['email-assinatura-termo','Termo de Autorização — assinaturas','{{ALUNO_1_EMAIL}}, {{ALUNO_2_EMAIL}}, {{ALUNO_3_EMAIL}}, {{ORIENTADOR_EMAIL}}','Termo de Autorização disponível · <<PROTOCOLO>>','Prezados autores e orientador,\n\nA entrega final foi registrada. O Termo de Autorização está disponível para conferência e assinatura dos responsáveis.'],
  ['email-termo-assinado','Termo de Autorização assinado','{{ALUNO_1_EMAIL}}, {{ALUNO_2_EMAIL}}, {{ALUNO_3_EMAIL}}, {{ORIENTADOR_EMAIL}}','Termo de Autorização assinado · <<PROTOCOLO>>','Prezados autores e orientador,\n\nO Termo de Autorização foi assinado e arquivado. Consulte o PDF em Documentos administrativos.'],
- ['email-conclusao','Declaração de participação na banca assinada','{{BANCA_EMAILS}}, {{ORIENTADOR_EMAIL}}','Declaração de participação na banca assinada · <<PROTOCOLO>>','Prezados membros da banca,\n\nA declaração de participação na banca foi assinada e arquivada. Consulte e baixe o PDF em Documentos administrativos.']
+ PROCESS_CLOSURE_TEMPLATE,
 ] as const;
 /** Built-in templates with a real operational path. OTP and provider notices are separate. */
 export const OPERATIONAL_EMAIL_ROUTING = {
@@ -21,7 +22,7 @@ export const OPERATIONAL_EMAIL_ROUTING = {
  'email-entrega-repositorio': {audience:'participants', event:'ATA_SIGNED', trigger:'Arquivamento da ata com as assinaturas exigidas', recipients:'Autores, orientador, examinadores e coorientador presente'},
  'email-assinatura-termo': {audience:'participants', event:'REPOSITORY_SUBMITTED', trigger:'Entrega com publicação autorizada, quando o aviso está vinculado à etapa', recipients:'Autores e orientador'},
  'email-termo-assinado': {audience:'participants', event:'TERM_SIGNED', trigger:'Arquivamento do Termo de Autorização assinado', recipients:'Autores e orientador'},
- 'email-conclusao': {audience:'defense-board', event:'PROCESS_COMPLETED', trigger:'Arquivamento da declaração assinada pela presidência', recipients:'Orientador, examinadores e coorientador presente'},
+ 'email-conclusao': {audience:'participants',event:'PROCESS_COMPLETED',trigger:'Conclusão do processo após o arquivamento dos documentos exigidos',recipients:'Autores, com cópia para orientador, examinadores e coorientador cadastrado'},
 } as const;
 export function operationalEmailRouting(id: string | undefined) {
  return id && Object.hasOwn(OPERATIONAL_EMAIL_ROUTING, id) ? OPERATIONAL_EMAIL_ROUTING[id as keyof typeof OPERATIONAL_EMAIL_ROUTING] : undefined;
@@ -36,7 +37,7 @@ export function withOperationalCatalog<T extends Partial<IntegrationStudioSettin
   const standard=OPERATIONAL_EMAIL_CATALOG.find(item=>item[0]===template.id);
   const legacy=String(template.body||'');
   if(!standard||template.operationalCatalogEditable===true)return template;
-  const outdated=template.id==='email-reserva'&&/respondam a este e-mail|confirmem ao aluno|confirmem o agendamento|solicitamos reserva para/i.test(legacy)||template.id==='email-convite'&&/Vossas Senhorias|V\.\s*Sa\.|Comissão Examinadora/i.test(legacy)||template.id==='email-conclusao'&&/A ata e as declarações concluídas|anexad/i.test(legacy);
+  const outdated=template.id==='email-reserva'&&/respondam a este e-mail|confirmem ao aluno|confirmem o agendamento|solicitamos reserva para/i.test(legacy)||template.id==='email-convite'&&/Vossas Senhorias|V\.\s*Sa\.|Comissão Examinadora/i.test(legacy)||template.id==='email-conclusao'&&/A ata e as declarações concluídas|anexad|declaração de participação na banca foi assinada/i.test(legacy);
   return outdated?{...template,name:standard[1],subject:standard[3],body:standard[4],htmlBody:'',attachments:[],attachmentModes:{}}:template;
  });
  if(value.workflowStages)value.workflowStages=value.workflowStages.map(stage=>({

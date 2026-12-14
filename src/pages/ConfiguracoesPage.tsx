@@ -1,3 +1,4 @@
+import {PROCESS_CLOSURE_TEMPLATE} from '../utils/finalDocumentsEmail';
 import {withNativeWorkflowActivities} from '../utils/nativeWorkflowActivities';
 import type {EmailRecipientRole,SignatureRecipientRole} from '../types/integrationStudio';
 import { reservationRecipientField } from '../utils/reservationRecipientField';
@@ -674,13 +675,13 @@ export const ConfiguracoesPage: React.FC<{ openEmailLinks?: boolean }> = ({ open
         attachments: []
       },
       {
-        id: 'email-conclusao',
-        name: 'E-mail de Envio de Ata e Certificados Assinados',
-        triggerStage: 'Etapa 5 - Conclusão e Assinatura do Presidente',
-        recipient: '<<PARTICIPANTES_EMAILS>>',
-        subject: '[Portal TCC] Documentos da defesa disponíveis — <<CAMPO_01>>',
-        body: 'Prezado(a) <<CAMPO_01>>,\n\nA ata e as declarações concluídas estão disponíveis no seu painel: <<LINK_PORTAL>>\n\nAtenciosamente,\nComissão de Trabalho de Conclusão de Curso do Departamento de Enfermagem',
-        attachments: ['tmpl-ata', 'tmpl-declaracao', 'tmpl-termo']
+        id: PROCESS_CLOSURE_TEMPLATE[0],
+        name: PROCESS_CLOSURE_TEMPLATE[1],
+        triggerStage: 'Conclusão do processo',
+        recipient: PROCESS_CLOSURE_TEMPLATE[2],
+        subject: PROCESS_CLOSURE_TEMPLATE[3],
+        body: PROCESS_CLOSURE_TEMPLATE[4],
+        attachments: []
       }
     ].map(upgradeOperationalEmailTemplate);
   });
@@ -820,7 +821,7 @@ export const ConfiguracoesPage: React.FC<{ openEmailLinks?: boolean }> = ({ open
       triggerEvent: 'PROCESS_COMPLETED',
       description: 'Somente depois que todos os documentos aplicáveis estiverem assinados e arquivados no Drive.',
       actions: [
-        { id: 'act-601', type: 'email', refId: 'email-conclusao', title: 'Envia documentos assinados aos participantes', recipientOrDetail: 'Destinatários: todos os participantes do processo' }
+        { id: 'act-601', type: 'email', refId: 'email-conclusao', title: 'Comunicar o encerramento aos autores e à banca', recipientOrDetail: 'Destinatários: todos os participantes do processo' }
       ]
     }
   ];

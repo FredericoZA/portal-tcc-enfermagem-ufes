@@ -50,6 +50,13 @@ export function operationalEmailLayout(input:{text:string;subject:string;href:st
   if((heading||closing)&&!placed){chunks.push(button);placed=true;}
   if(closing)flushGuidance();
   if(heading){flushGuidance();guidance=[`<h2 style="font-size:15px;margin:0 0 12px">${escape(p)}</h2>`];continue;}
+  if(input.templateId==='email-conclusao'&&!guidance&&!closing){
+   const formatted=escape(p).replace(/^(Trabalho:|Autoria:|Orientação:|Coorientação:|Banca examinadora:|Resultado registrado pela banca:|\d{2}\/\d{2}\/\d{4} —)/gm,'<strong>$1</strong>').replaceAll('\n','<br>');
+   const instruction=formatted.startsWith('Para orientadores, examinadores e coorientadores');
+   const paragraph='<p style="margin:0 0 14px">'+(instruction?formatted.replace(/^(.+?)<br>/,'<strong>$1</strong><br>'):formatted)+'</p>';
+   chunks.push(instruction?emailInstructionBox(paragraph):paragraph);
+   continue;
+  }
   const html=/^• Asten(?: \(preferencial\))?:/i.test(p)
    ? `<ul style="margin:0 0 12px;padding-left:22px;font-size:13px;line-height:1.6">${p.split('\n').map(item=>`<li style="margin-bottom:8px">${escape(item.replace(/^• /,'')).replace(/^(Asten(?: \(preferencial\))?|Gov\.br):/i,'<strong>$1:</strong>')}</li>`).join('')}</ul>`
    : `<p style="margin:0 0 12px;${closing?'text-align:right':''}">${escape(p).replace(/^(Autores(?: e orientador)?|Orientador(?:a)?|Examinadores(?: da banca)?|Asten|Gov\.br|Participantes|Convidados|Interessad[oa]s?|Departamento|Presidência|Responsável(?: pelo local| pela assinatura)?|Assinatura da ata):/,'<strong>$1:</strong>').replaceAll('\n','<br>')}</p>`;

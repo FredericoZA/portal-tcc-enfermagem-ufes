@@ -5,7 +5,7 @@ export const EMAIL_AUDIT_TYPES = [
   {id:'access-code', label:'Envio de código de acesso'},
   {id:'signed-minutes', label:'Ata assinada'},
   {id:'committee-invitation', label:'Convite para a banca'},
-  {id:'declaration', label:'Declaração e documentos finais'},
+  {id:'declaration', label:'Encerramento e documentos finais'},
   {id:'reservation', label:'Avisos de reserva'},
   {id:'authorization-term', label:'Termo de autorização'},
   {id:'other', label:'Outros avisos administrativos'},

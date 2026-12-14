@@ -25,9 +25,10 @@ test('actual server selection keeps personal-link approver bound and delivers ac
  assert.deepEqual(resolve(process,'email-convite').to,examiners);
  assert.deepEqual(resolve(process,'email-convite').cc,reservationCopies(process,''));
  assert.deepEqual(resolve(process,'email-termo-assinado').to,reservationCopies(process,''));
- assert.deepEqual(resolve(process,'email-conclusao').to,[process.orientador.email,...examiners]);
+ assert.deepEqual(resolve(process,'email-conclusao').to,[process.aluno1.email,process.aluno2!.email]);
+ assert.deepEqual(resolve(process,'email-conclusao').cc,[process.orientador.email,...examiners,process.coorientador!.email]);
  process.avaliacao={...process.avaliacao,coadvisorPresent:true};
- assert.deepEqual(resolve(process,'email-conclusao').to,[process.orientador.email,...examiners,process.coorientador!.email]);
+ assert.deepEqual(resolve(process,'email-conclusao').cc,[process.orientador.email,...examiners,process.coorientador!.email]);
  assert.deepEqual(resolve(process,REPOSITORY_DELIVERY_EMAIL_ID).to,[...reservationCopies(process,''),...examiners,process.coorientador!.email]);
  context.isManagedDefenseLocation=()=>false;
  assert.deepEqual(resolve(process,'email-comprovante-reserva').to,reservationCopies(process,''));

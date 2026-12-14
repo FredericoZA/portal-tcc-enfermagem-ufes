@@ -17,7 +17,8 @@ for(const id of ['email-reserva','email-reserva-autores','email-comprovante-rese
  const template={id,recipientRoles:roles,ccRoles:id==='email-reserva'?[]:['AUTHORS']};
  const participantTemplate={id:'email-reserva-autores',recipientRoles:['AUTHORS'],ccRoles:[]};
  const settings={masterEmail:'master@example.invalid',commissionPresidentEmail:president,integrationStudio:{emailTemplates:[template,...(id==='email-reserva'?[participantTemplate]:[])]}};
- const finalTo=[process.orientador.email,...process.banca.map((person:any)=>person.email)];
+ const finalTo=[process.aluno1.email,process.aluno2.email];
+ const finalCc=[process.orientador.email,...process.banca.map((person:any)=>person.email),process.coorientador.email];
  const sent:any[]=[];
  const context:any={Buffer,currentSettings:settings,processEmailApplicable:()=>true,isConsolidatedEmailNotice:()=>false,normalizeEmail:(value:string)=>value.trim().toLowerCase(),reservationApproverEmail:()=>responsible,reservationCopies:()=>[process.aluno1.email,process.orientador.email],selectedEmailAudience:(p:any,tid:string)=>configuredEmailAudience(settings.integrationStudio.emailTemplates.find((item:any)=>item.id===tid),p,responsible,president),operationalEmailRecipients:()=>process.banca.map((person:any)=>person.email),invitationEmailCopies:()=>[process.aluno1.email],isReservationDecisionEmail:(tid:string)=>['email-comprovante-reserva','email-local-indisponivel'].includes(tid),currentReservationReceiptRecipients:()=>[responsible,process.aluno1.email,process.orientador.email],emailAuditTypeForTemplate:()=>'other',configuredAuditRecipient:async()=>undefined,processEmailMessage:(input:any)=>({subject:input.subject,text:'fixture',html:input.departmentUrl?'personal-action-link':'informative'}),publicPortalBaseUrl:()=>'',resolveInstallationProfile:()=>({courseName:'Fixture'}),emailStudioWithPublicImages:()=>settings.integrationStudio,buildProcessVariables:()=>({}),historicalStudioAnswers:()=>({}),configuredRoomReservationDepartmentEmail:()=>responsible,isManagedDefenseLocation:()=>true,operationalConfig:()=>({reservation:{locations:[]}}),departmentReservationUrl:()=>'/api/reservation-confirmation/personal',hasPersonalEmailAccess:(_text:string,html:string)=>html==='personal-action-link',emailDeliveriesStore:[{processId:process.id,templateId:'email-reserva',recipient:responsible,status:'ACCEPTED_BY_GMAIL',workflowEventVariables:{RESERVATION_REVISION:0},attempts:[{status:'ACCEPTED_BY_GMAIL',gmailThreadId:'thread'}],rfcMessageId:'message',subject:'Request'}],createReservationReceiptPdf:async()=>Buffer.from('fixture'),dispatchTrackedEmail:async(input:any)=>{sent.push(input);return{id:'fixture',status:'ACCEPTED_BY_GMAIL'};},sendGmailMessage:()=>{},emailDeliveryJournal:{},finalProcessEmailKey:()=>id,REPOSITORY_DELIVERY_EMAIL_ID:'email-entrega-repositorio',repositoryDeliveryEmailKey:()=>id};
  const send=runInNewContext(compile(`${source.slice(start,end)};sendTrackedPortalEmail`),{...context,processWithDefenseLocationNames});
@@ -26,7 +27,8 @@ for(const id of ['email-reserva','email-reserva-autores','email-comprovante-rese
  if(id==='email-conclusao'){
   assert.equal(sent.length,1);
   assert.deepEqual([...new Set([first.recipient,...first.additionalRecipients])],finalTo);
-  assert.deepEqual([...first.cc],[]);
+  assert.deepEqual([...first.cc],finalCc);
+  assert.deepEqual([...first.attachments],[]);
   assert.equal(first.idempotencyKey,id);
   const prior={processId:process.id,templateId:id,recipient:process.aluno1.email,
    idempotencyKey:`process-completed:${process.id}:${process.dataRevision}`,status:'ACCEPTED_BY_GMAIL',
@@ -45,6 +47,10 @@ for(const id of ['email-reserva','email-reserva-autores','email-comprovante-rese
   assert.deepEqual([...new Set([sent[1].recipient,...sent[1].additionalRecipients])],finalTo);
   assert.equal(prior.recipient,process.aluno1.email);
   prior.subject='Declaração de participação';
+  await resume();
+  assert.equal(sent.length,2);
+  prior.idempotencyKey='signed-declaration:'+process.id+':'+process.dataRevision;
+  prior.status='ACCEPTED_BY_GMAIL';
   await resume();
   assert.equal(sent.length,2);
   return;

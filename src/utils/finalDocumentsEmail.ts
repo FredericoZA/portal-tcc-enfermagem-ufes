@@ -1,21 +1,63 @@
-import {joinAuthorNames} from './personPresentation';
+import type {ProcessData} from '../types';
+import {formatDateNumeric,formatTime24h} from './formatters';
+import {invitedExaminers} from './invitationEmail';
+import {authorNames,orderedAuthors} from './personPresentation';
 import {processLink} from './processLink';
+import {operationalEmailLayout} from './operationalEmailLayout';
+import type {IntegrationStudioSettings} from '../types/integrationStudio';
 
-export const isFinalDocumentsEmail=(eventCode='',templateId='')=>templateId==='email-conclusao'||(!templateId&&eventCode==='PROCESS_COMPLETED');
-const escape=(value:string)=>value.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
+export const FINAL_PROCESS_EMAIL_ID='email-conclusao';
+export const isFinalDocumentsEmail=(eventCode='',templateId='')=>templateId===FINAL_PROCESS_EMAIL_ID||(!templateId&&eventCode==='PROCESS_COMPLETED');
+export const PROCESS_CLOSURE_TEMPLATE=[
+ FINAL_PROCESS_EMAIL_ID,'Encerramento do processo de TCC','{{ALUNO_1_EMAIL}}, {{ALUNO_2_EMAIL}}, {{ALUNO_3_EMAIL}}',
+ '[Portal TCC] Processo concluído · <<PROTOCOLO>>',
+ 'Prezados participantes do TCC,\n\nA Comissão de Trabalho de Conclusão de Curso comunica o encerramento do processo <<PROTOCOLO>>.'
+] as const;
 
-/** One shared notification. Shared by delivery and the Studio preview. */
-export function finalDocumentsEmail(input:{process:{id:string;protocolo:string;titulo:string;aluno1:{nome:string;email:string};aluno2?:{nome:string;email:string};aluno3?:{nome:string;email:string};orientador:{nome:string;email:string};banca:Array<{nome:string;email:string}>};recipient:string;baseUrl:string;courseName:string;color?:string}){
- const {process:p}=input;
- const names=joinAuthorNames([p.aluno1.nome,p.aluno2?.nome,p.aluno3?.nome].filter(Boolean));
- const href=processLink(input.baseUrl,p.id,'docs');
- const greeting='Prezados membros da banca,';
- const intro='A declaração de participação na banca foi assinada pela presidência da Comissão de TCC. Consulte e baixe o PDF em Documentos administrativos.';
- const access='Para entrar, use seu e-mail cadastrado no TCC e informe o código enviado a esse endereço.';
- const subject=`[Portal TCC] Declaração de participação na banca assinada | ${p.protocolo}`;
- const text=[greeting,intro,`Trabalho: ${p.titulo}\nAutoria: ${names}`,`${p.protocolo}: ${href}`,access,`Atenciosamente,\nComissão de Trabalho de Conclusão de Curso\n${input.courseName}`].join('\n\n');
- const color=/^#[a-f0-9]{6}$/i.test(input.color||'')?input.color:'#005b3b';
- const para=(s:string)=>`<p style="margin:0 0 20px">${escape(s)}</p>`;
- const html=`<!doctype html><html lang="pt-BR"><head><meta name="viewport" content="width=device-width,initial-scale=1"><meta charset="utf-8"></head><body style="margin:0;background:#f2f5f4;color:#243c34;font-family:Arial,sans-serif"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:28px 16px"><table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px;background:#fdfefd;border:1px solid #dbe4df;border-radius:12px"><tr><td style="padding:24px 28px 20px;border-bottom:1px solid #dbe4df;font-size:13px;color:#486256"><strong>PORTAL TCC</strong><br><span style="display:inline-block;padding-top:6px">${escape(input.courseName)}</span></td></tr><tr><td style="padding:28px;font-size:15px;line-height:1.65"><h1 style="margin:0 0 24px;font-size:24px;line-height:1.25;color:#153e2e">Declaração de participação na banca assinada</h1>${para(greeting)}${para(intro)}<p style="margin:24px 0;padding:16px;background:#edf2ef;border-radius:8px;font-size:14px"><strong>${escape(p.titulo)}</strong><br><span style="color:#53675d">${escape(names)}</span></p><p style="margin:28px 0;text-align:center"><a href="${escape(href)}" style="display:inline-block;background:${color};color:#fdfefd;text-decoration:none;font-weight:bold;padding:12px 24px;border-radius:7px">${escape(p.protocolo)}</a></p><p style="margin:0 0 24px;color:#53675d;font-size:13px">${escape(access)}</p><p style="margin:28px 0 0">Atenciosamente,<br><strong>Comissão de Trabalho de Conclusão de Curso</strong></p></td></tr></table></td></tr></table></body></html>`;
- return {subject,text,html};
+function publicationDecision(a:ProcessData['acervo']){
+ if(a?.publicationState==='WITHDRAWN')return 'A autorização de publicação foi retirada.';
+ if(a?.publishFullWork&&a.publishExpandedAbstract)return 'Foi autorizada a publicação do trabalho completo e do resumo expandido.';
+ if(a?.publishFullWork)return 'Foi autorizada a publicação apenas do trabalho completo.';
+ if(a?.publishExpandedAbstract)return 'Foi autorizada a publicação apenas do resumo expandido.';
+ return 'A publicação do trabalho completo e do resumo expandido não foi autorizada.';
+}
+
+/** Only include facts recorded in the process. Never expose the opinion, addresses or private file links. */
+function processClosureSummary(p:ProcessData){
+ const {defesa:d,avaliacao:review,acervo}=p;
+ const creator=orderedAuthors(p).find(a=>a.email.trim().toLowerCase()===p.createdByEmail?.trim().toLowerCase());
+ const response=d.departmentResponse;
+ const confirmedAt=d.localConfirmedAt||(response?.decision==='CONFIRMED'&&response.revision===(d.reservationRevision||0)?response.respondedAt:undefined);
+ const examiners=invitedExaminers(p).map(person=>person.nome);
+ const time=formatTime24h(d.startAt);
+ const participants=[
+  'Autoria: '+authorNames(p),
+  'Orientação: '+p.orientador.nome,
+  p.coorientador?.nome&&'Coorientação: '+p.coorientador.nome,
+  examiners.length>0&&'Banca examinadora: '+examiners.join(' e '),
+ ].filter(Boolean).join('\n');
+ const history=[
+  p.createdAt&&formatDateNumeric(p.createdAt)+' — '+(creator?creator.nome+' cadastrou o trabalho.':'Cadastro do trabalho.'),
+  confirmedAt&&formatDateNumeric(confirmedAt)+' — Reserva do local confirmada.',
+  d.invitationSentAt&&formatDateNumeric(d.invitationSentAt)+' — Convite encaminhado à banca.',
+  d.startAt&&formatDateNumeric(d.startAt)+' — Defesa do trabalho'+(time?' às '+time:'')+(d.local?' · '+d.local:'')+'.',
+  review?.resultadoLabel&&'Resultado registrado pela banca: '+review.resultadoLabel+'.',
+  acervo?.submittedAt&&formatDateNumeric(acervo.submittedAt)+' — Entrega da versão final do trabalho.',
+  (p.completedAt?formatDateNumeric(p.completedAt)+' — ':'')+'Documentação conferida e processo encerrado.',
+ ].filter(Boolean).join('\n');
+ return ['Trabalho: '+p.titulo,participants,history,publicationDecision(acervo),
+  'Todos os documentos do processo estão disponíveis na aba Documentos administrativos do Portal, conforme as permissões de cada participante.',
+  'Para orientadores, examinadores e coorientadores presentes na defesa\nA presidência da Comissão já assinou a declaração. No cartão “Declaração de participação na banca”, selecione “Baixar PDF”.',
+  'Atenciosamente,\nComissão de Trabalho de Conclusão de Curso'].join('\n\n');
+}
+
+/** Shared by the Studio preview and the single group delivery. */
+export function finalDocumentsEmail(input:{process:ProcessData;recipient:string;baseUrl:string;courseName:string;color?:string;studio?:Partial<IntegrationStudioSettings>;intro?:string;subject?:string}){
+ const p=input.process;
+ const subject=input.subject||PROCESS_CLOSURE_TEMPLATE[3].replace('<<PROTOCOLO>>',()=>p.protocolo);
+ const intro=input.intro||PROCESS_CLOSURE_TEMPLATE[4].replace('<<PROTOCOLO>>',()=>p.protocolo);
+ const bodyText=intro+'\n\n'+processClosureSummary(p);
+ const studio=input.studio??{brandKit:{courseName:input.courseName,primaryColor:input.color} as IntegrationStudioSettings['brandKit']};
+ const message=operationalEmailLayout({text:bodyText,subject,href:processLink(input.baseUrl,p.id,'docs'),label:'Consultar documentos administrativos',studio,templateId:FINAL_PROCESS_EMAIL_ID});
+ return {subject,...message,bodyText};
 }

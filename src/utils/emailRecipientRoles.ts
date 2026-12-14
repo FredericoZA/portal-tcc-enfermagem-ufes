@@ -36,7 +36,7 @@ export function resolveEmailRecipientRoles(roles:readonly EmailRecipientRole[],p
 export function documentEmailAudience(id:string,process:DocumentEmailParticipants):{to:string[];cc:string[]}|undefined{
  const selection=documentEmailRoleSelection(id);
  if(!selection)return;
- const present={...process,coorientador:process.avaliacao?.coadvisorPresent===true?process.coorientador:null};
+ const present=id==='email-conclusao'?process:{...process,coorientador:process.avaliacao?.coadvisorPresent===true?process.coorientador:null};
  if((id==='email-convite'||id==='CARTA_CONVITE')&&invitedExaminers(process).length!==2)throw new Error('Confira os e-mails dos dois convidados da banca antes de enviar o convite.');
  const to=resolveEmailRecipientRoles(selection.recipientRoles,present,'');
  if(!to.length)throw new Error('Confira os destinatários deste documento.');
@@ -67,7 +67,7 @@ const DEFAULT_ROLE_SELECTIONS:Record<string,{recipientRoles:EmailRecipientRole[]
  'email-entrega-repositorio':{recipientRoles:['AUTHORS','ADVISOR','EXAMINERS','COADVISOR'],ccRoles:[]},
  'email-assinatura-termo':{recipientRoles:['AUTHORS','ADVISOR'],ccRoles:[]},
  'email-termo-assinado':{recipientRoles:['AUTHORS','ADVISOR'],ccRoles:[]},
- 'email-conclusao':{recipientRoles:['ADVISOR','EXAMINERS','COADVISOR'],ccRoles:[]},
+ 'email-conclusao':{recipientRoles:['AUTHORS'],ccRoles:['ADVISOR','EXAMINERS','COADVISOR']},
 };
 export function documentEmailRoleSelection(id:string|undefined){
  if(id==='CARTA_CONVITE')id='email-convite';
