@@ -25,7 +25,8 @@ import {defenseEndAt} from '../utils/defenseSchedule';
 import {STUDENT_TREATMENTS,FACULTY_TREATMENTS,COMMITTEE_TREATMENTS,ACADEMIC_DEGREES,plainPersonName} from '../utils/personPresentation';
 import {downloadPortalDocument} from '../utils/documentDownload';
 import {auditChanges} from '../utils/processAudit';
-import {administrativeDocumentAvailability,administrativeDocumentLabels,finalDeliveryMessage} from '../utils/finalDeliveryPresentation';
+import {selectedDocumentArchive} from '../utils/selectedDocumentArchive';
+import {administrativeDocumentAvailability,administrativeDocumentLabels,administrativeDownloadOptions,documentCountLabel,publicationDeclined,finalDeliveryMessage} from '../utils/finalDeliveryPresentation';
 import { ASTEN_SIGNATURE_GUIDANCE, automaticAstenDocumentStatus, GOV_BR_FALLBACK_LABEL } from '../utils/signatureGuidance';
 import {InlineProcessField} from '../components/InlineProcessField';
 import {localDateTimeToIso,isRegistrationIdentifierField} from '../utils/operationalConfig';
@@ -139,7 +140,7 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
   const [reopeningEvaluation,setReopeningEvaluation]=useState(false);
   const [signatureNotice,setSignatureNotice]=useState<{ok:boolean;text:string;documentType?:string}|null>(null);
   const [verifications,setVerifications]=useState<Array<{documentType:string;version:number;code:string;url:string;sha256?:string;signedAt?:string}>>([]);
-  const [isDownloadingDossier,setIsDownloadingDossier]=useState(false);
+  const [isDownloadingDocuments,setIsDownloadingDocuments]=useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
   const [canRetryLoad, setCanRetryLoad] = useState(false);
@@ -434,6 +435,8 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
   useEffect(() => {
     lastProcessRevision.current=null;
     setRemoteUpdatePending(false);
+    setDownloadPicker(false);
+    setDownloadSelection([]);
     setSignatureNotice(null);
     setRepositoryReopenNotice('');
     loadData();
@@ -581,6 +584,10 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
 
   const isEvaluationSubmitted = Boolean(process.avaliacao?.submittedAt) || process.avaliacao?.status === 'CONCLUIDO' || process.avaliacao?.notaFinal !== undefined;
   const isAcervoSubmitted = Boolean(process.acervo?.submittedAt);
+  const showDownloadPicker = isModal && isMasterAdmin && !readOnly && !process.legacyRecord && localFormat.showSectionDocs !== false && !repositoryReopenNotice;
+  const downloadOptions = administrativeDownloadOptions(process,documents,receiptItems,readOnly);
+  const selectedDownloads = downloadOptions.filter(option => downloadSelection.includes(option.type));
+  const downloadLabel = documentCountLabel(downloadOptions.length);
   const hasReservationReceipt = Boolean(process.defesa.departmentResponse || process.defesa.reservationHistory?.some(item=>item.departmentResponse||item.localConfirmedAt) || (process.defesa as { hasReservationReceipt?: boolean }).hasReservationReceipt);
   const canSubmitAcervo = isAuthenticated && isStudent;
   const canChangePublication=isAuthenticated&&(isMasterAdmin||(!process.legacyRecord&&isStudent))&&(process.legacyRecord||process.status==='CONCLUIDO');
@@ -671,10 +678,19 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
     finally{setSignatureWorking('');}
   };
 
-  const handleDownloadDossier = async () => {
-    setIsDownloadingDossier(true);
+  const handleDownloadDocuments = async () => {
+    const scope = legacyAccessScope.current;
+    if (!showDownloadPicker || !selectedDownloads.length) return;
+    setIsDownloadingDocuments(true);
     try {
-      const { blob, fileName } = await apiClient.downloadInstitutionalDossier(process.id,downloadSelection);
+      const blob = await selectedDocumentArchive(selectedDownloads, option => {
+        if (scope !== legacyAccessScope.current) throw new Error('O processo mudou.');
+        return 'receiptId' in option
+          ? apiClient.downloadReservationReceipt(process.protocolo, option.receiptId, process.id)
+          : apiClient.downloadProcessDocument(process.id, option.documentId);
+      });
+      if (scope !== legacyAccessScope.current) return;
+      const fileName = `${process.protocolo} - Documentos administrativos.zip`;
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
@@ -685,9 +701,9 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
       window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
       setDownloadPicker(false);
     } catch (error) {
-      setSignatureNotice({ok:false,text:error instanceof Error?error.message:'Não foi possível gerar o dossiê institucional.'});
+      if (scope === legacyAccessScope.current) portalNotice(error instanceof Error?error.message:'Não foi possível baixar os documentos.');
     } finally {
-      setIsDownloadingDossier(false);
+      setIsDownloadingDocuments(false);
     }
   };
 
@@ -1156,14 +1172,15 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
 
           <div className="flex min-w-0 items-center gap-2"><FileText className="h-4 w-4 shrink-0 text-white" aria-hidden="true"/><div className="min-w-0"><h1 className="truncate text-[12px] font-black normal-case tracking-wide">Detalhes do TCC</h1></div></div>
           <div className="flex shrink-0 items-center gap-1.5">
-            {isMasterAdmin && !readOnly && !process.legacyRecord && localFormat.showSectionDocs !== false && !repositoryReopenNotice && (
-              <button type="button" className="portal-toolbar-icon-button rounded-full bg-white text-slate-950 disabled:opacity-60"
-                aria-label="Escolher documentos para baixar" title="Baixar documentos" disabled={isDownloadingDossier}
+            {showDownloadPicker && (
+              <button type="button" className="inline-flex h-8 items-center justify-center gap-1.5 rounded-full bg-white px-2 sm:px-3 text-xs font-semibold text-slate-950 disabled:opacity-60"
+                aria-label="Escolher documentos para baixar" title={`Baixar ${downloadLabel}`} aria-describedby="available-download-count" disabled={isDownloadingDocuments || !downloadOptions.length}
                 onClick={() => {
-                  setDownloadSelection(documents.filter(doc => doc.status === 'DISPONIVEL' || doc.status === 'ASSINADO').map(doc => doc.type));
+                  setDownloadSelection(downloadOptions.map(option => option.type));
                   setDownloadPicker(true);
                 }}>
                 <Download className="h-4 w-4" aria-hidden="true"/>
+                <span id="available-download-count"><span className="sm:hidden">{downloadOptions.length}</span><span className="hidden sm:inline">{downloadLabel}</span></span>
               </button>
             )}
             {!readOnly&&<button type="button" onClick={()=>{setAuditHistory(null);setShowAuditLogModal(true);}} className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-white bg-white text-slate-950" title="Histórico de Auditoria" aria-label="Abrir histórico de auditoria"><History className="h-4 w-4"/></button>}
@@ -1295,11 +1312,11 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
       {/* SECTION 5: PAINEL DE DOCUMENTOS E ASSINATURAS GERENCIADAS                */}
       {/* ========================================================================= */}
       {process.legacyRecord && localFormat.showSectionDocs !== false && isTabVisible('docs') && <LegacyAdministrativeDocuments key={legacyAccessKey} processId={process.id} canAccessOriginals={isAuthenticated&&isMasterAdmin} canAccessEvaluation={isAuthenticated&&process.canAccessLegacyEvaluation===true} publicDocuments={documents}/>}
-      {!process.legacyRecord && localFormat.showSectionDocs !== false && isTabVisible('docs') && (repositoryReopenNotice?<aside role="status" className="portal-instruction p-3 text-sm"><p>{repositoryReopenNotice}</p><button type="button" disabled={isSubmittingAcervo} className="portal-action mt-2" onClick={()=>void retryRepositoryDocuments()}>Atualizar documentos</button></aside>:<ProcessDocumentsPanel count={Object.keys(administrativeDocumentLabels).length+1} notices={<>
+      {!process.legacyRecord && localFormat.showSectionDocs !== false && isTabVisible('docs') && (repositoryReopenNotice?<aside role="status" className="portal-instruction p-3 text-sm"><p>{repositoryReopenNotice}</p><button type="button" disabled={isSubmittingAcervo} className="portal-action mt-2" onClick={()=>void retryRepositoryDocuments()}>Atualizar documentos</button></aside>:<ProcessDocumentsPanel count={showDownloadPicker ? undefined : downloadOptions.length} notices={<>
             {readOnly && documents.some(doc => (doc.type === 'ATA' || doc.type === 'TERMO') && doc.signatureProgress?.generated && doc.status !== 'ASSINADO') &&
               <p className="portal-instruction p-3 text-xs">Para consultar quem já assinou, entre com uma conta vinculada e abra o trabalho em Meus TCCs.</p>}
             {signatureRequiresInstitutionalLogin && <p className="portal-instruction p-3 text-sm">Entre com o e-mail institucional para acessar as ações de assinatura.</p>}
-            {!signatureRequiresInstitutionalLogin&&!readOnly&&documents.some(doc=>doc.requiresSignature&&doc.status!=='ASSINADO'&&doc.status!=='NAO_DISPONIVEL')&&<aside className="portal-instruction p-3 text-xs"><p className="font-semibold">Orientações</p><ul className="mt-1 list-disc space-y-1 pl-5"><li>O termo de autorização e publicação deve ser assinado pelos autores e pelo orientador.</li><li>{ASTEN_SIGNATURE_GUIDANCE}</li><li>A geração do documento e o envio do e-mail com o link de assinatura pela ASTEN podem levar alguns minutos.</li><li>Se a Asten falhar, selecione Gov.br no cartão do documento. Baixe o PDF e, se for responsável pela devolução, envie o mesmo arquivo com todas as assinaturas exigidas.</li></ul></aside>}
+            {!signatureRequiresInstitutionalLogin&&!readOnly&&documents.some(doc=>doc.requiresSignature&&doc.status!=='ASSINADO'&&doc.status!=='NAO_DISPONIVEL')&&<aside className="portal-instruction p-3 text-xs"><p className="font-semibold">Orientações</p><ul className="mt-1 list-disc space-y-1 pl-5">{!publicationDeclined(process)&&<li>O termo de autorização e publicação deve ser assinado pelos autores e pelo orientador.</li>}<li>{ASTEN_SIGNATURE_GUIDANCE}</li><li>A geração do documento e o envio do e-mail com o link de assinatura pela ASTEN podem levar alguns minutos.</li><li>Se a Asten falhar, selecione Gov.br no cartão do documento. Baixe o PDF e, se for responsável pela devolução, envie o mesmo arquivo com todas as assinaturas exigidas.</li></ul></aside>}
             {documentSignatureNotice}
 
             {verifications.length > 0 && (
@@ -1510,8 +1527,14 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
 
       {/* Audit Log Modal (Full dialog view via gear) */}
       {govbrDocument&&signatureAccessConfirmed&&!signatureRequiresInstitutionalLogin&&<GovbrSignatureModal process={process} participantEmail={normEmail} documentType={govbrDocument.type as 'ATA'|'TERMO'|'DECLARACAO'} canApprove={isMasterAdmin&&!govbrDownloadOnly} downloadOnly={govbrDownloadOnly} initialJob={frozenGovbrDownloadJob(process.id,govbrDocument.type,signatureDocumentRevision(process,govbrDocument.type),govbrDocument.currentVersion,signatureJobs,normEmail)||signatureJobs.find(job=>job.documentType===govbrDocument.type&&job.provider==='GOV_BR'&&job.sourceDataRevision===signatureDocumentRevision(process,govbrDocument.type)&&job.status!=='CANCELED')} onChange={()=>void loadData({quiet:true})} onClose={()=>setGovbrDocument(null)}/>}
-      <PortalModalShell zIndexClass="z-[1000002]" open={downloadPicker} onClose={()=>setDownloadPicker(false)} title="Baixar documentos" icon={Download} maxWidthClass="max-w-lg" bodyClassName="p-4" footer={<div className="flex justify-end gap-2"><button type="button" className="portal-action" onClick={()=>setDownloadPicker(false)}>Fechar</button><button type="button" disabled={isDownloadingDossier||!downloadSelection.length} className="portal-action" onClick={()=>void handleDownloadDossier()}>{isDownloadingDossier?'Preparando…':'Baixar selecionados'}</button></div>}>
-        <div className="space-y-2">{documents.map(doc=><label key={doc.id} className="flex items-center gap-2 rounded-lg border p-3"><input type="checkbox" disabled={!['DISPONIVEL','ASSINADO'].includes(doc.status)} checked={downloadSelection.includes(doc.type)} onChange={event=>setDownloadSelection(current=>event.target.checked?[...current,doc.type]:current.filter(type=>type!==doc.type))}/><span>{doc.title}<small className="block">{doc.status==='DISPONIVEL'?'Disponível':doc.status==='ASSINADO'?'Assinado':'Não disponível'}</small></span></label>)}</div>
+      <PortalModalShell zIndexClass="z-[1000002]" open={downloadPicker} onClose={()=>setDownloadPicker(false)} title="Baixar documentos" icon={Download} maxWidthClass="max-w-lg" bodyClassName="p-4" footer={<div className="flex justify-end gap-2"><button type="button" className="portal-action" onClick={()=>setDownloadPicker(false)}>Fechar</button><button type="button" disabled={isDownloadingDocuments||!selectedDownloads.length} className="portal-action" onClick={()=>void handleDownloadDocuments()}>{isDownloadingDocuments?'Preparando…':'Baixar selecionados'}</button></div>}>
+        <div className="space-y-2">
+          {downloadOptions.map(option => <label key={option.type} className="flex items-center gap-2 rounded-lg border p-3">
+            <input type="checkbox" checked={downloadSelection.includes(option.type)}
+              onChange={event => setDownloadSelection(current => event.target.checked ? [...current,option.type] : current.filter(type => type !== option.type))}/>
+            <span>{option.title}<small className="block">{option.detail}</small></span>
+          </label>)}
+        </div>
       </PortalModalShell>
       {showAuditLogModal && !readOnly && (
         <div

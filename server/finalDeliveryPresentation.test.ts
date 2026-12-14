@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {administrativeDocumentAvailability,publicationDeclined,finalDeliveryMessage} from '../src/utils/finalDeliveryPresentation';
+import {administrativeDownloadOptions,documentCountLabel,administrativeDocumentAvailability,publicationDeclined,finalDeliveryMessage} from '../src/utils/finalDeliveryPresentation';
 import {publicProcessDetail} from '../src/utils/publicProcessDetail';
 import {withDeclarationAfterTerm} from '../src/utils/declarationWorkflow';
 import {ataClosingTime} from '../src/utils/ataClosingTime';
@@ -60,4 +60,35 @@ test('todos os e-mails do processo recebem botão autenticado e preservam CTA ex
  assert.match(withProcessEmailButton({...input,templateId:'email-entrega-repositorio'}),/secao=acervo/);
  assert.match(withProcessEmailButton({...input,html:'<html><body>Texto</body></html>'}),/data-portal-process-button[\s\S]*<\/body>/);
  assert.throws(()=>withProcessEmailButton({...input,baseUrl:'javascript:alert(1)'}));
+});
+
+test('seletor e contador acompanham os PDFs disponíveis, inclusive a declaração sem termo',()=>{
+ const delivery={acervo:{submittedAt:'2026-12-11',publishFullWork:false,publishExpandedAbstract:false} as any};
+ const receipt={id:'current',current:true,startAt:'2026-12-09T12:00:00Z',local:'Sala',decision:'CONFIRMED' as const,url:'/receipt'};
+ const docs=['CONVITE','ATA','TERMO','DECLARACAO'].map(type=>({type,status:type==='ATA'?'ASSINADO':'DISPONIVEL',driveDownloadUrl:'/download/'+type})) as import('../src/types').ProcessDocument[];
+ docs[3].status='AGUARDANDO_ASSINATURA';
+ const keys=()=>administrativeDownloadOptions(delivery,docs,[receipt]).map(item=>item.type);
+ assert.deepEqual(keys(),['RECEIPT:current','CONVITE','ATA']);
+ assert.equal(documentCountLabel(keys().length),'3 documentos');
+ docs[3].status='ASSINADO';
+ assert.deepEqual(keys(),['RECEIPT:current','CONVITE','ATA','DECLARACAO']);
+ docs[2].status='ASSINADO';
+ assert.equal(keys().length,5);
+ docs[1].driveDownloadUrl=undefined;
+ assert.equal(keys().includes('ATA'),false);
+ assert.equal(administrativeDownloadOptions(delivery,[]).length,0);
+ assert.equal(documentCountLabel(1),'1 documento');
+ assert.equal(administrativeDownloadOptions(delivery,[],[receipt,{...receipt,current:false,id:'history-0'}]).length,2);
+});
+
+test('o ZIP inclui somente os PDFs selecionados e não entrega uma seleção incompleta',async()=>{
+ const {selectedDocumentArchive}=await import('../src/utils/selectedDocumentArchive');
+ const {default:JSZip}=await import('jszip');
+ const selection=[{type:'RECEIPT:current',receiptId:'current',title:'Comprovante de reserva',detail:''},{type:'ATA',documentId:'doc-ata',title:'Ata',detail:''}];
+ const result=await selectedDocumentArchive(selection,async option=>({blob:new Blob(['%PDF-'+('receiptId' in option?option.receiptId:option.documentId)])}));
+ const zip=await JSZip.loadAsync(await result.arrayBuffer());
+ assert.deepEqual(Object.keys(zip.files),['01 - Comprovante de reserva.pdf','02 - Ata.pdf']);
+ assert.equal(await zip.file('01 - Comprovante de reserva.pdf')!.async('string'),'%PDF-current');
+ assert.equal(await zip.file('02 - Ata.pdf')!.async('string'),'%PDF-doc-ata');
+ await assert.rejects(selectedDocumentArchive(selection,async item=>({blob:new Blob([item.type==='ATA'?'erro':'%PDF-ok'])})),/Ata/);
 });
