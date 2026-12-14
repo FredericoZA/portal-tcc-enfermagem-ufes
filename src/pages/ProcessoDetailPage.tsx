@@ -41,7 +41,7 @@ import { TccDetailPopupFormat, DEFAULT_TCC_DETAIL_POPUP_FORMAT, loadTccDetailPop
 import { useAuth } from '../context/AuthContext';
 import { apiClient, ApiRequestError } from '../services/apiClient';
 import { useSignatureUpdates } from '../hooks/useSignatureUpdates';
-import { PORTAL_LIVE_UPDATE_EVENT } from '../utils/portalLiveEvents';
+import { reservationRefreshDue, PORTAL_LIVE_UPDATE_EVENT } from '../utils/portalLiveEvents';
 import { formatDatePt, formatDateExtensoTotal, formatTime24h, formatStudentsString, normalizeEmail, formatNameTitleCase } from '../utils/formatters';
 import { ProcessFlowPanel } from '../components/ProcessFlowPanel';
 import { reservationStatusAlert } from '../utils/reservationStatusAlert';
@@ -510,6 +510,7 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
           await loadData(true);
         }
       }catch(err){
+        lastRead=0;
         if(active&&!deletionDialogRef.current&&err instanceof ApiRequestError&&err.status===404){
           portalNotice('Este TCC não está mais disponível. Ele pode ter sido excluído ou seu acesso foi alterado.');
           onBackRef.current();
@@ -518,10 +519,16 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
         liveRefreshInFlight.current=false;
       }
     };
-    const onUpdate=()=>{void verify();};
+    let lastRead=0;
+    const onUpdate=()=>{
+      // If a notification arrives while busy, retry on the next safety tick.
+      lastRead=liveRefreshInFlight.current||repositorySubmitInFlight.current||deletionDialogRef.current?0:Date.now();
+      void verify();
+    };
     window.addEventListener(PORTAL_LIVE_UPDATE_EVENT,onUpdate);
-    // A revisão global pode já ter sido anunciada enquanto esta leitura estava ocupada.
-    const timer=waitingForReservation?window.setInterval(onUpdate,60_000):undefined;
+    const timer=waitingForReservation?window.setInterval(()=>{
+      if(document.visibilityState!=='hidden'&&navigator.onLine&&reservationRefreshDue(lastRead))onUpdate();
+    },60_000):undefined;
     return()=>{
       active=false;
       window.removeEventListener(PORTAL_LIVE_UPDATE_EVENT,onUpdate);

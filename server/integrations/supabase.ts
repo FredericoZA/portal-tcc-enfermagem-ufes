@@ -673,11 +673,21 @@ export async function loadPortalRuntimeLeanState<T extends object>():Promise<T|n
 }
 export async function refreshPortalRuntimeLeanState<T extends object>():Promise<T|null>{
   if(!getSupabaseRuntimeStatus().durablePersistenceReady)return null;
+  const endpoint=stateEndpoint();
   const cached=cachedLeanSnapshot;
-  if(cached?.endpoint===stateEndpoint()){
+  if(cached?.endpoint===endpoint){
     const revision=await readPortalRuntimeRevision();
     if(revision===null)throw new Error('O estado persistido não foi encontrado.');
     if(revision===cached.revision)return confirmedRuntimeRead(structuredClone(cached.payload) as T,revision);
+    // LITE is the same row minus auditLogs. Reuse it only after verifying
+    // the exact revision. Do not replace the previous LEAN fingerprint.
+    const lite=cachedLiteSnapshot;
+    if(lite?.endpoint===endpoint && lite.revision===revision){
+      const {legacyAcademicRecords:_history,auditLogs:_audit,...lean}=lite.payload as {
+        legacyAcademicRecords?:unknown; auditLogs?:unknown;
+      };
+      return confirmedRuntimeRead(structuredClone(lean) as T,revision);
+    }
   }
   return loadPortalRuntimeLeanState<T>();
 }
