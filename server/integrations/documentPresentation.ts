@@ -111,7 +111,9 @@ export function authorizationSignatureLayoutRequests(document:any,process:Proces
  walk(document);return groups.sort((a,b)=>b.index-a.index).map(group=>group.request);
 }
 
-/** Keep one line of space before the declaration’s standalone date. */
+const declarationMention = /^Participou também das atividades como coorientador(?:a)?\b/iu;
+
+/** Separate the optional acknowledgment from the board, then right-align the date. */
 export function declarationDateLayoutRequests(document:any):any[]{
  const groups:Array<{index:number;request:any}>=[];
  const walk=(node:any,tabId?:string)=>{
@@ -120,9 +122,10 @@ export function declarationDateLayoutRequests(document:any):any[]{
   const scope=node.tabProperties?.tabId||tabId,content=node.body?.content;
   if(Array.isArray(content))for(let i=0;i<content.length;i++){
    const entry=content[i],text=entry.paragraph?.elements?.map((e:any)=>e.textRun?.content||'').join('').trim()||'';
-   if(!/^[\p{L} .’'-]+(?:[-–]\s*[A-Z]{2})?[, -]+(?:(?:(?:segunda|terça|quarta|quinta|sexta)-feira|sábado|domingo),\s*)?\d{1,2} de [\p{L}]+ de \d{4}\.?$/u.test(text))continue;
+   const isMention=declarationMention.test(text);
+   if(!isMention&&!/^[\p{L} .’'-]+(?:[-–]\s*[A-Z]{2})?[, -]+(?:(?:(?:segunda|terça|quarta|quinta|sexta)-feira|sábado|domingo),\s*)?\d{1,2} de [\p{L}]+ de \d{4}\.?$/u.test(text))continue;
    const range=(value:any)=>({startIndex:value.startIndex,endIndex:value.endIndex,...(scope?{tabId:scope}:{})});
-   groups.push({index:entry.startIndex,request:{updateParagraphStyle:{range:range(entry),paragraphStyle:{alignment:'END',spaceAbove:{magnitude:12,unit:'PT'},spaceBelow:{magnitude:6,unit:'PT'},lineSpacing:100},fields:'alignment,spaceAbove,spaceBelow,lineSpacing'}}});
+   groups.push({index:entry.startIndex,request:{updateParagraphStyle:{range:range(entry),paragraphStyle:{alignment:isMention?'START':'END',spaceAbove:{magnitude:12,unit:'PT'},spaceBelow:{magnitude:isMention?0:6,unit:'PT'},lineSpacing:100},fields:'alignment,spaceAbove,spaceBelow,lineSpacing'}}});
    for(let j=i-1;j>=0;j--){
     const previous=content[j],before=previous.paragraph?.elements;
     if(!before?.length||!before.every((element:any)=>element.textRun&&!element.textRun.content.trim()))break;
@@ -288,7 +291,7 @@ export function coadvisorIdentificationRequests(document:any,process:ProcessData
  const examiners=process.banca.filter(person=>person.email!==process.orientador.email&&person.email!==co?.email);
  const declarationDate=type==='DECLARACAO'?paragraphs.findIndex(({node})=>/^(?:Vitória\s*[-–—,]|Data:)/iu.test(text(node).trim())):-1;
  const board=declarationDate>=0?paragraphs.slice(0,declarationDate):paragraphs;
- const last=board.filter(({node})=>examiners.some(person=>person.nome.trim()&&text(node).includes(person.nome.trim()))).at(-1);
+ const last=board.filter(({node})=>examiners.some(person=>person.nome.trim()&&[person.nome.trim(),academicName(person,'abbreviated')].some(name=>name&&text(node).includes(name)))).at(-1);
  if(!last)return [];
  const index=last.node.endIndex-1,scope=last.tabId?{tabId:last.tabId}:{};
  const role=facultyRole(co,'coorientador').toLocaleLowerCase('pt-BR');
@@ -296,13 +299,23 @@ export function coadvisorIdentificationRequests(document:any,process:ProcessData
   ?`Participou também das atividades como ${facultyRole(recordedAcademicName(co),'coorientador').toLocaleLowerCase('pt-BR')} ${academicName(co,'abbreviated')}.`
   :'';
  if(type==='DECLARACAO'){
-  const legacy=board.find(({node,tabId})=>tabId===last.tabId&&node.startIndex>index&&/^(?:Coorientador(?:a)?(?:[ :]|$)|Participou também das atividades como coorientador(?:a)?\b)/iu.test(text(node).trim()));
-  if(legacy){
-   if(text(legacy.node).trim()===mention)return [];
-   const start=legacy.node.startIndex,end=legacy.node.endIndex-1;
-   return [
-    {deleteContentRange:{range:{startIndex:mention?start:start-1,endIndex:end,...scope}}},
-    ...(mention?[{insertText:{location:{index:start,...scope},text:mention}}]:[]),
+  const existing=board.filter(({node,tabId})=>{
+   if(tabId!==last.tabId||node.startIndex<=index)return false;
+   const line=text(node).trim();
+   return /^Coorientador(?:a)?(?:[ :]|$)/iu.test(line)||declarationMention.test(line);
+  });
+  // Some templates include a role line as well as a separate acknowledgment.
+  // Delete from the end so the first paragraph retains its original indices.
+  const [first,...duplicates]=existing;
+  if(first){
+   const remove=(node:any)=>({deleteContentRange:{range:{startIndex:node.startIndex-1,endIndex:node.endIndex-1,...scope}}});
+   const edits=duplicates.reverse().map(({node})=>remove(node));
+   if(!mention)return [...edits,remove(first.node)];
+   if(text(first.node).trim()===mention)return edits;
+   const startIndex=first.node.startIndex;
+   return [...edits,
+    {deleteContentRange:{range:{startIndex,endIndex:first.node.endIndex-1,...scope}}},
+    {insertText:{location:{index:startIndex,...scope},text:mention}},
    ];
   }
   if(!mention)return [];
