@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 import ts from 'typescript';
-import {signatureSignerNote,currentDocumentSignatureJob,frozenGovbrDownloadJob} from '../src/utils/signatureRecipientPresentation';
+import {hasPendingSigners,signatureSignerNote,currentDocumentSignatureJob,frozenGovbrDownloadJob} from '../src/utils/signatureRecipientPresentation';
 import {signatureDocumentRevision} from '../src/utils/documentSignatureState';
 const signers:any[]=[{role:'ADVISOR',name:'Private Advisor',email:'advisor@example.invalid',signingOrder:1},{role:'EXAMINER',name:'Private Examiner',email:'examiner@example.invalid',signingOrder:1},{role:'EXAMINER',name:'Other Examiner',email:'second@example.invalid',signingOrder:1},{role:'PRESIDENT',name:'Private President',email:'president@example.invalid',signingOrder:1}];
 const job=()=>({id:'frozen-job',processId:'p',documentType:'TERMO',sourceDataRevision:4,documentVersion:2,provider:'GOV_BR',status:'READY_FOR_REVIEW',driveUnsignedFileId:'private-file',signers,signerPolicySnapshot:{version:1,documentType:'TERMO',signers}} as any);
@@ -45,4 +45,19 @@ test('process page passes exact frozen job, role-only note and explicit download
  assert.ok(source.includes('downloadOnly={govbrDownloadOnly} initialJob={frozenGovbrDownloadJob('));
  const downloadCalls = source.match(/frozenGovbrDownloadJob\([^\n]+?signatureJobs,normEmail\)/g) ?? [];
  assert.equal(downloadCalls.length,2,'both Gov.br download lookups use the registered process address for linked sessions');
+});
+
+test('a lista acompanha apenas a coleta ativa de assinaturas da versão atual',()=>{
+ for(const documentType of ['ATA','TERMO','DECLARACAO']){
+  const active={...job(),documentType,provider:'ASTEN',status:'SENT',signers:[{status:'WAITING'}]};
+  assert.equal(hasPendingSigners(active),true);
+  assert.equal(hasPendingSigners({...active,status:'PARTIALLY_SIGNED',signers:[{status:'SIGNED'},{status:'VIEWED'}]}),true);
+  assert.equal(hasPendingSigners({...active,signers:[{status:'SIGNED'}]}),false);
+  for(const status of ['PROVIDER_ERROR','CANCELED','DECLINED','EXPIRED','SIGNED','DRIVE_SYNC_PENDING','ARCHIVED','SENDING','QUEUED']){
+   assert.equal(hasPendingSigners({...active,status}),false,status);
+  }
+  const gov={...active,provider:'GOV_BR',status:'READY_FOR_REVIEW'};
+  assert.equal(hasPendingSigners(gov),true);
+  assert.equal(hasPendingSigners({...gov,govbrReview:{fileId:'pdf'}}),false);
+ }
 });

@@ -5,7 +5,7 @@ import {PublicRepositoryFileActions} from '../components/PublicRepositoryFileAct
 import {openDriveDocument} from '../utils/driveDocumentAccess';
 import {normalizeAcademicKeyword} from '../utils/academicTextCase';
 import { displayParticipantInstitution } from '../utils/institutionName';
-import {signatureSignerNote,currentDocumentSignatureJob,frozenGovbrDownloadJob} from '../utils/signatureRecipientPresentation';
+import {hasPendingSigners,signatureSignerNote,currentDocumentSignatureJob,frozenGovbrDownloadJob} from '../utils/signatureRecipientPresentation';
 import {repositorySubmissionConfirmed} from '../utils/repositorySubmissionConfirmation';
 import {hasPendingAutomaticSignature} from '../utils/pendingAutomaticSignature';
 import {documentSignatureProgress,signatureProgressDescription} from '../utils/documentSignatureProgress';
@@ -1069,10 +1069,8 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
     if (doc.status === 'COM_ERRO') statusDescription = 'A comissão deve conferir a pendência de assinatura.';
 
     const progress=doc.signatureProgress||documentSignatureProgress(process,doc,signatureJobs);
-    const tracksMultipleSigners = doc.type === 'ATA' || doc.type === 'TERMO';
-    const showSignerChecklist = !readOnly && signatureAccessConfirmed && !termDeclined && signingJob &&
-      ((signingJob.provider === 'ASTEN' && Boolean(signingJob.providerEnvelopeId)) ||
-        (tracksMultipleSigners && progress?.generated));
+    const showSignerChecklist = signatureOpen && signatureAccessConfirmed && !isDownloadable && signingJob &&
+      hasPendingSigners(signingJob) && (!progress || progress.signed < progress.total);
     const pendingSignature=Boolean(progress?.generated&&!isDownloadable&&!termDeclined);
     if(pendingSignature&&progress){
       status=type==='ATA'?'Ata gerada — pendente de assinatura':`${docInfo.generated} — pendente de assinatura`;
@@ -1329,7 +1327,7 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
 
         </>}>
 
-              <ReservationReceiptCard canSendLink={isMasterAdmin&&!readOnly} initialItems={receiptItems} protocol={process.protocolo} privateProcessId={readOnly?undefined:process.id} revision={process.defesa.reservationRevision} currentStatus={effectiveDefenseReservationStatus(process)} downloadUrl={hasReservationReceipt ? `/api/public/processes/${encodeURIComponent(process.protocolo)}/reservation-receipt` : undefined}/>
+              <ReservationReceiptCard initialItems={receiptItems} protocol={process.protocolo} privateProcessId={readOnly?undefined:process.id} revision={process.defesa.reservationRevision} currentStatus={effectiveDefenseReservationStatus(process)} downloadUrl={hasReservationReceipt ? `/api/public/processes/${encodeURIComponent(process.protocolo)}/reservation-receipt` : undefined}/>
               {(Object.keys(administrativeDocumentLabels) as ProcessDocument['type'][]).map(renderAdministrativeDocument)}
         </ProcessDocumentsPanel>
       )}

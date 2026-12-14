@@ -1,4 +1,4 @@
-import {academicName,orderedAuthors,facultyRole} from '../../src/utils/personPresentation';
+import {academicName,orderedAuthors,facultyRole,recordedAcademicName} from '../../src/utils/personPresentation';
 import type {ProcessData} from '../../src/types';
 import {adaptDocumentLanguage} from '../../src/utils/documentLanguage';
 import {documentMainBody,bodyEditRequests} from './googleDocsBody';
@@ -111,7 +111,9 @@ export function authorizationSignatureLayoutRequests(document:any,process:Proces
  walk(document);return groups.sort((a,b)=>b.index-a.index).map(group=>group.request);
 }
 
-/** Keep one line of space before the declaration’s standalone date. */
+const declarationMention = /^Participou também das atividades como coorientador(?:a)?\b/iu;
+
+/** Separate the optional acknowledgment from the board, then right-align the date. */
 export function declarationDateLayoutRequests(document:any):any[]{
  const groups:Array<{index:number;request:any}>=[];
  const walk=(node:any,tabId?:string)=>{
@@ -120,9 +122,10 @@ export function declarationDateLayoutRequests(document:any):any[]{
   const scope=node.tabProperties?.tabId||tabId,content=node.body?.content;
   if(Array.isArray(content))for(let i=0;i<content.length;i++){
    const entry=content[i],text=entry.paragraph?.elements?.map((e:any)=>e.textRun?.content||'').join('').trim()||'';
-   if(!/^[\p{L} .’'-]+(?:[-–]\s*[A-Z]{2})?[, -]+(?:(?:(?:segunda|terça|quarta|quinta|sexta)-feira|sábado|domingo),\s*)?\d{1,2} de [\p{L}]+ de \d{4}\.?$/u.test(text))continue;
+   const isMention=declarationMention.test(text);
+   if(!isMention&&!/^[\p{L} .’'-]+(?:[-–]\s*[A-Z]{2})?[, -]+(?:(?:(?:segunda|terça|quarta|quinta|sexta)-feira|sábado|domingo),\s*)?\d{1,2} de [\p{L}]+ de \d{4}\.?$/u.test(text))continue;
    const range=(value:any)=>({startIndex:value.startIndex,endIndex:value.endIndex,...(scope?{tabId:scope}:{})});
-   groups.push({index:entry.startIndex,request:{updateParagraphStyle:{range:range(entry),paragraphStyle:{alignment:'END',spaceAbove:{magnitude:12,unit:'PT'},spaceBelow:{magnitude:6,unit:'PT'},lineSpacing:100},fields:'alignment,spaceAbove,spaceBelow,lineSpacing'}}});
+   groups.push({index:entry.startIndex,request:{updateParagraphStyle:{range:range(entry),paragraphStyle:{alignment:isMention?'START':'END',spaceAbove:{magnitude:12,unit:'PT'},spaceBelow:{magnitude:isMention?0:6,unit:'PT'},lineSpacing:100},fields:'alignment,spaceAbove,spaceBelow,lineSpacing'}}});
    for(let j=i-1;j>=0;j--){
     const previous=content[j],before=previous.paragraph?.elements;
     if(!before?.length||!before.every((element:any)=>element.textRun&&!element.textRun.content.trim()))break;
@@ -272,7 +275,8 @@ export function individualAuthorSignatureStyleRequests(document:any,process:Proc
 /** Missing optional identification in older invitation/declaration models is added after the board. */
 export function coadvisorIdentificationRequests(document:any,process:ProcessData,type:string):any[]{
  const co=process.coorientador;
- if(!['CONVITE','DECLARACAO'].includes(type)||!co?.nome?.trim())return [];
+ if(!['CONVITE','DECLARACAO'].includes(type))return [];
+ if(type==='CONVITE'&&!co?.nome?.trim())return [];
  const paragraphs:Array<{node:any;tabId?:string}>=[];
  const walk=(node:any,tabId?:string)=>{
   if(!node||typeof node!=='object')return;
@@ -283,12 +287,40 @@ export function coadvisorIdentificationRequests(document:any,process:ProcessData
  };
  walk(document);
  const text=(node:any)=>node.paragraph.elements.map((element:any)=>element.textRun?.content||'').join('');
- if(paragraphs.some(({node})=>text(node).includes(co.nome.trim())))return [];
- const examiners=process.banca.filter(person=>person.email!==process.orientador.email&&person.email!==co.email);
- const last=paragraphs.filter(({node})=>examiners.some(person=>text(node).includes(person.nome.trim()))).at(-1);
+ if(type==='CONVITE'&&co&&paragraphs.some(({node})=>text(node).includes(co.nome.trim())))return [];
+ const examiners=process.banca.filter(person=>person.email!==process.orientador.email&&person.email!==co?.email);
+ const declarationDate=type==='DECLARACAO'?paragraphs.findIndex(({node})=>/^(?:Vitória\s*[-–—,]|Data:)/iu.test(text(node).trim())):-1;
+ const board=declarationDate>=0?paragraphs.slice(0,declarationDate):paragraphs;
+ const last=board.filter(({node})=>examiners.some(person=>person.nome.trim()&&[person.nome.trim(),academicName(person,'abbreviated')].some(name=>name&&text(node).includes(name)))).at(-1);
  if(!last)return [];
  const index=last.node.endIndex-1,scope=last.tabId?{tabId:last.tabId}:{};
- const line=`\n${facultyRole(co,'coorientador').replace(/^\p{L}/u,letter=>letter.toLocaleUpperCase('pt-BR'))}: ${academicName(co,'abbreviated')}`;
+ const role=facultyRole(co,'coorientador').toLocaleLowerCase('pt-BR');
+ const mention=co?.nome.trim()
+  ?`Participou também das atividades como ${facultyRole(recordedAcademicName(co),'coorientador').toLocaleLowerCase('pt-BR')} ${academicName(co,'abbreviated')}.`
+  :'';
+ if(type==='DECLARACAO'){
+  const existing=board.filter(({node,tabId})=>{
+   if(tabId!==last.tabId||node.startIndex<=index)return false;
+   const line=text(node).trim();
+   return /^Coorientador(?:a)?(?:[ :]|$)/iu.test(line)||declarationMention.test(line);
+  });
+  // Some templates include a role line as well as a separate acknowledgment.
+  // Delete from the end so the first paragraph retains its original indices.
+  const [first,...duplicates]=existing;
+  if(first){
+   const remove=(node:any)=>({deleteContentRange:{range:{startIndex:node.startIndex-1,endIndex:node.endIndex-1,...scope}}});
+   const edits=duplicates.reverse().map(({node})=>remove(node));
+   if(!mention)return [...edits,remove(first.node)];
+   if(text(first.node).trim()===mention)return edits;
+   const startIndex=first.node.startIndex;
+   return [...edits,
+    {deleteContentRange:{range:{startIndex,endIndex:first.node.endIndex-1,...scope}}},
+    {insertText:{location:{index:startIndex,...scope},text:mention}},
+   ];
+  }
+  if(!mention)return [];
+ }
+ const line=type==='DECLARACAO'?`\n${mention}`:`\n${role.replace(/^\p{L}/u,letter=>letter.toLocaleUpperCase('pt-BR'))}: ${academicName(co,'abbreviated')}`;
  return [{insertText:{location:{index,...scope},text:line}},{updateTextStyle:{range:{startIndex:index+1,endIndex:index+line.length,...scope},textStyle:{bold:false},fields:'bold'}}];
 }
 

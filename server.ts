@@ -2253,7 +2253,7 @@ async function runWorkflowMaintenance(processId?:string){
           const run=await executeConfiguredWorkflowEvent(process,event,actor,recorded?.eventVariables,recorded);
           if(!processesStore.includes(process)||process.astenSignatureIntent!==intent||process.dataRevision!==intent.revision)continue;
           if(!run||run.status!=='COMPLETED'){
-            Object.assign(intent,safeRepositorySignatureError(undefined,true));
+            Object.assign(intent,safeRepositorySignatureError(undefined,true,run));
             await persistPortalStateDurably();
             result.configurationErrors.push(`${process.protocolo}: uma ação do fluxo publicado permanece pendente antes da assinatura.`);
             continue;
@@ -3639,7 +3639,7 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
           const run=await executeConfiguredWorkflowEvent(current,event,eventActor,recorded?.eventVariables,recorded);
           if(!stillCurrent())return;
           if(!run||run.status!=='COMPLETED'){
-            Object.assign(intent,safeRepositorySignatureError(undefined,true));await persistPortalStateDurably();return;
+            Object.assign(intent,safeRepositorySignatureError(undefined,true,run));await persistPortalStateDurably();return;
           }
           await executeAutomaticAsten(current,intent.documentType,eventActor);
         }catch(error){
@@ -6959,7 +6959,7 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
             await executeAutomaticAsten(updated,intent.documentType,operator.email);
             if(!stillCurrent())return;
           }else if(intent===submittedIntent&&signatureRun&&signatureRun.status!=='COMPLETED'){
-            Object.assign(submittedIntent,safeRepositorySignatureError(undefined,true));
+            Object.assign(submittedIntent,safeRepositorySignatureError(undefined,true,signatureRun));
           }
           updateProcessCompletion(updated.id);
           if(updated.status==='CONCLUIDO')await executeConfiguredWorkflowEvent(updated,'PROCESS_COMPLETED',operator.email);

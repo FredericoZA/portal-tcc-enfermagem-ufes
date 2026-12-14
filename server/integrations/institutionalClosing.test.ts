@@ -4,6 +4,8 @@ import {institutionalClosingRequests,institutionalClosingStyleRequests,assertInv
 import {DOCUMENT_ISSUER_LINES} from '../../src/utils/institutionalIdentity';
 import {adaptDocumentLanguage} from '../../src/utils/documentLanguage';
 import {DEMO_PROCESSES} from '../../src/services/demoSeed';
+import {previewProcess} from '../workflow/modelPreview';
+import {coadvisorIdentificationRequests,declarationDateLayoutRequests} from './documentPresentation';
 import {officialParticipantLines} from '../../src/utils/officialParticipants';
 
 function document(text:string){
@@ -84,4 +86,56 @@ test('declaration removes the old issuer block and keeps the date and signature'
  assert.equal(styles.length,4);
  assert.ok(styles.every(style=>style.updateParagraphStyle.paragraphStyle.alignment==='END'));
  assert.equal(styles[0].updateParagraphStyle.paragraphStyle.spaceAbove.magnitude,12);
+});
+
+
+test('declaration drops the centered issuer when the template stores it in one paragraph',()=>{
+ const source=['DECLARAÇÃO','Vitória - ES, quinta-feira, 15 de outubro de 2026.',
+  'Comissão de Trabalho de Conclusão de Curso do Departamento de Enfermagem',...DOCUMENT_ISSUER_LINES].join('\n');
+ const output=apply(source,institutionalClosingRequests(document(source),'DECLARACAO',issued));
+ assert.equal(output,['DECLARAÇÃO','Vitória - ES, quinta-feira, 15 de outubro de 2026.',...DOCUMENT_ISSUER_LINES].join('\n'));
+});
+
+test('declaration includes one separate coadvisor mention after the examiners when registered',()=>{
+ const p=structuredClone(DEMO_PROCESSES[0]);
+ p.coorientador={...p.orientador,nome:'Paula Souza',email:'paula@example.invalid',tratamento:'Professora',titulacao:'Doutora'};
+ const board=p.banca.filter(person=>person.email!==p.orientador.email);
+ assert.ok(board.length>0);
+ const source=['DECLARAÇÃO',...board.map(person=>`Examinador ${person.nome}`),'Vitória - ES, quinta-feira, 15 de outubro de 2026.'].join('\n');
+ const withMention=apply(source,coadvisorIdentificationRequests(document(source),p,'DECLARACAO'));
+ assert.match(withMention,/\nParticipou também das atividades como coorientadora Prof\.ª Dr\.ª Paula Souza\.\nVitória/u);
+ assert.deepEqual(coadvisorIdentificationRequests(document(withMention),p,'DECLARACAO'),[]);
+ p.coorientador=null;
+ assert.equal(apply(withMention,coadvisorIdentificationRequests(document(withMention),p,'DECLARACAO')),source);
+});
+
+for(const count of [1,2])test(`declaração de participação com ${count} autor(es) e menção opcional`,()=>{
+ const {process:p}=previewProcess({},{
+  TEM_ALUNO_2:count>1?'Sim':'Não',TEM_COORIENTADOR:'Sim',
+  ALUNO_2_TRATAMENTO:'Aluna',
+ });
+ const authors=[p.aluno1,p.aluno2].flatMap(person=>person?[person.nome]:[]);
+ const names=count===1?authors[0]:authors.slice(0,-1).join(', ')+' e '+authors.at(-1);
+ const opening='Declaro, para os devidos fins, que a Banca de Trabalho de Conclusão de Curso ';
+ const sentence=adaptDocumentLanguage(opening+'do(a)(s) graduando(a)(s) '+names+', intitulada: “Segurança do paciente” foi composta pelos seguintes membros:',p,'DECLARACAO');
+ assert.equal(sentence,opening+(count===1?'da graduanda ':'das graduandas ')+names+', intitulada “Segurança do paciente”, foi composta pelos seguintes membros:');
+ const board=p.banca.filter(person=>person.email!==p.orientador.email&&person.email!==p.coorientador?.email);
+ const lines=['DECLARAÇÃO',sentence,...board.map(person=>'Examinador '+person.nome)];
+ const closing=['Vitória - ES, quinta-feira, 15 de outubro de 2026.',...DOCUMENT_ISSUER_LINES];
+ const mention='Participou também das atividades como coorientador Prof. Me. Paulo Henrique Souza.';
+ const merge=(source:string)=>apply(source,coadvisorIdentificationRequests(document(source),p,'DECLARACAO'));
+ const format=(source:string)=>apply(source,declarationDateLayoutRequests(document(source)));
+ const legacy=[...lines,'','Coorientador: Antigo',mention,'',...closing].join('\n');
+ const expected=[...lines,mention,...closing].join('\n');
+ const noMention=[...lines,...closing].join('\n');
+ assert.equal(format(merge(legacy)),expected);
+ assert.equal(merge(noMention),expected);
+ assert.equal(merge(expected),expected);
+ const styles=declarationDateLayoutRequests(document(expected)).map(item=>item.updateParagraphStyle);
+ assert.deepEqual(styles.map(item=>item.paragraphStyle.alignment),['END','START']);
+ assert.equal(styles[1].paragraphStyle.spaceAbove.magnitude,12);
+ p.coorientador=null;
+ assert.equal(format(merge(legacy)),noMention);
+ assert.equal(merge(expected),noMention);
+ assert.equal(merge(noMention),noMention);
 });

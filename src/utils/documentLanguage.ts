@@ -54,6 +54,11 @@ export function adaptDocumentLanguage(text:string,p:ProcessData,type:string):str
   .replace(/matriculad[oa](?:\(a\))?\(s\)/gi,match=>matchCase(match,variables.AUTORIA_MATRICULADOS))
   .replace(/graduando\(a\)\(s\)/gi,g.noun)
   .replace(/autor\(a\)\(es\)/gi,g.plural?'pessoas autoras':'pessoa autora');
+ if(type==='DECLARACAO' && /^\s*Declaro,\s*para os devidos fins,\s*que a Banca de Trabalho de Conclusão de Curso\b/iu.test(out)){
+  // Match the approved opening without touching punctuation inside the thesis title.
+  out=out.replace(/,\s*intitulada\s*:\s*(?=[“"])/iu,', intitulada ')
+   .replace(/([”"])\s+(?=foi composta pelos seguintes membros\b)/iu,'$1, ');
+ }
  if(type==='TERMO'){
   // Compatibility correction requested for the UFES 2020 curriculum. Match only
   // this legacy discipline; other installations and discipline names stay intact.

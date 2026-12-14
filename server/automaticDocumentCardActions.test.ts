@@ -22,3 +22,10 @@ test('ata, termo e declaração nunca oferecem disparo manual ASTEN, inclusive a
  assert.match(source,/\{automaticStatus && !pendingSignature && <p role="status"/);
  assert.match(source,/\{canUseGovbr && <button[^>]+onClick=\{\(\)=>\{setGovbrDownloadOnly\(!canRequestSignature\);setGovbrDocument\(doc\);\}\}/);
 });
+
+test('o comprovante permite consulta e download sem oferecer reenvio de link',()=>{
+ const source=readFileSync('src/components/ProcessDocumentCard.tsx','utf8');
+ assert.doesNotMatch(source,/canSendLink|sendReservationReceiptLink|Reenviar comprovante por link/);
+ assert.match(source,/onView=\{\(\) => choose\('view'\)\}/);
+ assert.match(source,/onDownload=\{\(\) => choose\('download'\)\}/);
+});

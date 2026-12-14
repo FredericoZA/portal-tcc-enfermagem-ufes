@@ -13,3 +13,11 @@ export function frozenGovbrDownloadJob(processId:string,type:string,revision:num
  const normalized=email.trim().toLowerCase();if(!normalized)return;
  return jobs.filter(job=>job.processId===processId&&job.documentType===type&&job.sourceDataRevision===revision&&job.provider==='GOV_BR'&&job.status==='READY_FOR_REVIEW'&&!job.removedFromLogsAt&&Boolean(job.driveUnsignedFileId)&&(version===undefined||job.documentVersion===version)&&job.signerPolicySnapshot?.version===1&&job.signerPolicySnapshot.documentType===type&&job.signerPolicySnapshot.signers.some(signer=>signer.email.trim().toLowerCase()===normalized)&&job.signers.some(signer=>signer.email.trim().toLowerCase()===normalized)).slice().sort((a,b)=>b.documentVersion-a.documentVersion)[0];
 }
+
+/** A prepared PDF or a completed envelope is not an active collection of signatures. */
+export function hasPendingSigners(job:SignatureJob):boolean{
+ const collecting=job.provider==='ASTEN'
+  ? job.status==='SENT'||job.status==='PARTIALLY_SIGNED'
+  : job.provider==='GOV_BR'&&job.status==='READY_FOR_REVIEW'&&Boolean(job.driveUnsignedFileId)&&!job.govbrReview;
+ return collecting && job.signers.some(signer=>signer.status==='WAITING'||signer.status==='VIEWED');
+}

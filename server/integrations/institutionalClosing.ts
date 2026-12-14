@@ -22,7 +22,8 @@ function paragraphsOf(document:any):Paragraph[]{
 }
 
 const isIssuer=(text:string)=>/^(?:Comissão (?:de |dos? )?Trabalhos? de Conclusão de Curso(?: do)?|Departamento de Enfermagem|Curso (?:de Graduação em|de) Enfermagem e Obstetrícia(?:\s*[·—–-]?\s*CCS\s*[/—–-]\s*UFES)?|Curso de Enfermagem e Obstetrícia(?:\s*[·—–-]?\s*CCS\s*[/—–-]\s*UFES)?)$/iu.test(text);
-const isIssuerRow=(text:string)=>Boolean(text)&&text.split(/\r?\n/).every(line=>isIssuer(line.trim()));
+const isCombinedIssuer=(text:string)=>/^Comissão (?:de |dos? )?Trabalhos? de Conclusão de Curso do\s+Departamento de Enfermagem$/iu.test(text);
+const isIssuerRow=(text:string)=>Boolean(text)&&text.split(/[\r\n\u000b]+/).every(line=>isIssuer(line.trim())||isCombinedIssuer(line.trim()));
 const isCommission=(text:string)=>/^Comissão (?:de |dos? )?Trabalhos? de Conclusão de Curso(?: do)?$/iu.test(text);
 const isDate=(text:string)=>/^Vitória\s*(?:[-–—,]\s*)?(?:ES|Espírito Santo)\s*,\s*.+\d/iu.test(text);
 
@@ -67,7 +68,8 @@ export function institutionalClosingRequests(document:unknown,type:string,issued
     }
   }else if(type==='DECLARACAO'){
     const dateIndex=paragraphs.findIndex(row=>isDate(row.text));
-    const issuerRows=paragraphs.slice(dateIndex>=0?dateIndex+1:Math.max(0,issuerStart)).filter(row=>isIssuerRow(row.text));
+    const declarationIssuerStart=paragraphs.findIndex(row=>isCommission(row.text)||isCombinedIssuer(row.text)||isCommission(row.text.split(/[\r\n\u000b]/)[0]));
+    const issuerRows=paragraphs.slice(dateIndex>=0?dateIndex+1:Math.max(declarationIssuerStart,0)).filter(row=>isIssuerRow(row.text));
     if(!issuerRows.length){
       edits.push({start:last.endIndex-1,end:last.endIndex-1,text:`\n\n${issuer}`,tabId:last.tabId});
     }else if(issuerRows.map(row=>row.text).join('\n')!==issuer){

@@ -55,7 +55,7 @@ test('convite e declaração incluem coorientador depois do último examinador, 
  const source=members.map(member=>`Examinador: ${member.nome}`).join('\n')+'\nData: 20/11/2026\n';
  for(const type of ['CONVITE','DECLARACAO']){
   const requests=coadvisorIdentificationRequests(document(source),p,type),rendered=apply(source,requests);
-  assert.match(rendered,/Coorientadora: Prof\.ª Dr\.ª Paula Souza/);
+  assert.match(rendered,type==='CONVITE'?/Coorientadora: Prof\.ª Dr\.ª Paula Souza/:/Participou também das atividades como coorientadora Prof\.ª Dr\.ª Paula Souza\./);
   assert.ok(rendered.indexOf('Paula Souza')>rendered.lastIndexOf(members.at(-1)!.nome));
   assert.equal(coadvisorIdentificationRequests(document(rendered),p,type).length,0);
   assert.equal(requests.at(-1).updateTextStyle.textStyle.bold,false);

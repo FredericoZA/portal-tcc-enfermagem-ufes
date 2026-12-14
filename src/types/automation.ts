@@ -68,6 +68,7 @@ export interface WorkflowPlan {
 export type WorkflowActionStatus = 'COMPLETED' | 'SKIPPED' | 'FAILED';
 
 export interface WorkflowActionExecution {
+  documentModelErrorCode?: import('../utils/documentModelErrors').DocumentModelError['code'];
   /** Participant roles captured when a form task is released; never an authorization grant. */
   formRecipientRoles?: EmailRecipientRole[];
   startedAt?: string;
