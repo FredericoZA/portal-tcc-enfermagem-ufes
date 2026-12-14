@@ -476,7 +476,7 @@ export async function renderGoogleDriveTemplateToPdf(input: GoogleTemplateRender
         const text=draft&&rows.length
           ? [...draft.lines.slice(0,draft.start),...rows,...draft.lines.slice(draft.end)].join('\n')
           : input.documentText;
-        mergedDocument=await editNativeAta(fetchImpl,input.accessToken,temporaryFileId,mergedDocument,applyAtaSchedule(text,input.presentation.process.defesa.startAt));
+        mergedDocument=await editNativeAta(fetchImpl,input.accessToken,temporaryFileId,mergedDocument,applyAtaSchedule(text,input.presentation.process));
       }
       documentText=documentMainBody(mergedDocument)?.text;
     }

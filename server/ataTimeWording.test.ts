@@ -1,3 +1,4 @@
+import {ataClosingTime,ataClosingForProcess} from '../src/utils/ataClosingTime';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DEMO_PROCESSES} from '../src/services/demoSeed';
@@ -57,4 +58,39 @@ test('a prévia anterior acompanha o reagendamento e preserva o parecer e a reda
  const updated=adaptDocumentLanguage(draft,p,'ATA');
  assert.equal(updated,'Às quatorze horas e trinta e um minutos do dia da defesa. Coleta às 09:15 do dia anterior. Nada mais havendo a tratar, às dezesseis horas e um minuto foi encerrada a sessão e redigida esta ata.');
  assert.equal(adaptDocumentLanguage(updated,p,'ATA'),updated);
+});
+
+test('a hora de geração da ata é limitada ao fim da reserva, mantendo o início agendado',()=>{
+ const p=fixture('2026-12-09T09:00:00-03:00');
+ p.avaliacao.submittedAt='2026-12-10T18:00:00Z';
+ const limit='às dez horas e trinta minutos';
+ for (const [generatedAt,expected] of [
+  ['2026-12-09T08:59:59-03:00',limit],
+  ['2026-12-09T09:00:00-03:00','às nove horas'],
+  ['2026-12-09T12:40:53Z','às nove horas e quarenta minutos'],
+  ['2026-12-09T09:50:00','às nove horas e cinquenta minutos'],
+  ['2026-12-09T10:29:59-03:00','às dez horas e vinte e nove minutos'],
+  ['2026-12-09T10:30:00-03:00',limit],
+  ['2026-12-09T14:00:00-03:00',limit],
+  ['2026-12-10T09:40:00-03:00',limit],
+ ]){
+  p.avaliacao.ataGeneratedAt=generatedAt;
+  const text=generateOfficialDocumentText('ATA',p,'Às <<Hora de Início da Defesa>> do dia da defesa. '+closing);
+  assert.ok(text.startsWith('Às nove horas do dia da defesa.'));
+  assert.ok(text.includes('Nada mais havendo a tratar, '+expected+' foi encerrada a sessão'),text);
+  const stamp=generateOfficialDocumentText('ATA',p,'{{ATA_ENCERRAMENTO_DATA_HORA}}');
+  assert.equal(stamp,'quarta-feira, 9 de dezembro de 2026 '+expected);
+  assert.equal(adaptDocumentLanguage(text,p,'ATA'),text);
+ }
+ delete p.avaliacao.ataGeneratedAt;
+ p.avaliacao.submittedAt='2026-12-09T12:45:00Z';
+ assert.equal(ataClosingForProcess(p).phrase,'às nove horas e quarenta e cinco minutos');
+});
+
+test('encerramento na madrugada compara datas completas e preserva a redação editada',()=>{
+ const p=fixture('2026-12-09T23:30:00');
+ p.avaliacao.ataGeneratedAt='2026-12-10T03:10:00Z';
+ const text='Às 23:30 do dia da defesa. Nada mais havendo a tratar, à uma hora foi encerrada a sessão e redigida esta ata.';
+ assert.equal(adaptDocumentLanguage(text,p,'ATA'),'Às vinte e três horas e trinta minutos do dia da defesa. Nada mais havendo a tratar, às zero horas e dez minutos foi encerrada a sessão e redigida esta ata.');
+ assert.equal(ataClosingTime(p.defesa.startAt,'2026-12-10T12:00:00Z').iso,'2026-12-10T04:00:00.000Z');
 });

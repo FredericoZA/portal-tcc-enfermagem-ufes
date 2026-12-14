@@ -1,4 +1,4 @@
-import {ataClosingTime} from './ataClosingTime';
+import {ataClosingForProcess} from './ataClosingTime';
 import {documentVariables,documentDefenseDateTime} from './documentVariables';
 import {authorNames,academicName} from './personPresentation';
 import {adaptDocumentLanguage} from './documentLanguage';
@@ -166,7 +166,7 @@ export function generateOfficialDocumentText(
     COORIENTADOR_NOME: coorientadorName,
     DEFESA_DATA_HORA_EXTENSO: dataHoraStr,
     DEFESA_HORA: defenseTime,
-    ...(docType==='ATA' ? {ATA_ENCERRAMENTO_DATA_HORA:ataClosingTime(process.defesa.startAt).label} : {}),
+    ...(docType==='ATA' ? {ATA_ENCERRAMENTO_DATA_HORA:ataClosingForProcess(process).label} : {}),
     DEFESA_DATA: process.defesa?.startAt ? formatDateExtensoWithWeekday(process.defesa.startAt) : '',
     DATA_DEFESA: process.defesa?.startAt ? formatDateExtensoWithWeekday(process.defesa.startAt) : '',
     DEFESA_LOCAL: localFormatText,

@@ -115,8 +115,8 @@ export function adaptDocumentLanguage(text:string,p:ProcessData,type:string):str
    const coName=academicName(p.coorientador,'abbreviated');
    out=out.replace(new RegExp(`Participou também\\s+(?:a|o)\\s+coorientador(?:a)?\\s+${escape(coName)}\\.\\s*`,'giu'),'');
   }
-  out=applyAtaSchedule(removeAtaLocationTime(out),p.defesa.startAt);
-  out=out.replace(/Nada mais havendo a tratar,\s*(?:às? [^,]+?\s)?foi encerrada a sessão e lavrada a presente ata,?\s*que (?:será assinada(?: por quem de direito)?|segue para ser assinada)\.?/gi,()=>ataClosingSentence(p.defesa.startAt));
+  out=applyAtaSchedule(removeAtaLocationTime(out),p);
+  out=out.replace(/Nada mais havendo a tratar,\s*(?:às? [^,]+?\s)?foi encerrada a sessão e lavrada a presente ata,?\s*que (?:será assinada(?: por quem de direito)?|segue para ser assinada)\.?/gi,()=>ataClosingSentence(p));
   out=out.replace(/(?<=[.!?])\.?[ \t\r\n\u000b]+(?=Nada mais havendo a tratar,)/giu,' ');
  }
  return out;

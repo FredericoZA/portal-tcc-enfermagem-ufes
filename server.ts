@@ -107,7 +107,7 @@ import {googleModelReference,googleFolderReference} from './server/googleModelRe
 import replicationModelHandler from './server/vercel/replication-model';
 import runtimeAssetHandler from './server/vercel/runtime-asset';
 import {auditChanges,sanitizeProcessAudit} from './src/utils/processAudit';
-import {ataClosingTime,ataTimePhrase,ataClosingSentence} from './src/utils/ataClosingTime';
+import {ataClosingForProcess,ataTimePhrase,ataClosingSentence} from './src/utils/ataClosingTime';
 import {withDeclarationAfterTerm} from './src/utils/declarationWorkflow';
 import {withRepositoryDeliveryEmail,repositoryDeliveryReady,repositoryDeliveryEmailKey,REPOSITORY_DELIVERY_EMAIL_ID,REPOSITORY_DELIVERY_READY} from './src/utils/repositoryDeliveryEmail';
 import {localReviewData} from './server/localReviewData';
@@ -910,7 +910,7 @@ function generateDefaultDocuments(process: ProcessData, audience: 'public' | 'pa
           id: 'v1',
           version: 1,
           sourceDataRevision: signatureDocumentRevision(process, 'ATA'),
-          generatedAt: process.avaliacao.submittedAt || process.updatedAt,
+          generatedAt: process.avaliacao.ataGeneratedAt || process.avaliacao.submittedAt || process.updatedAt,
           generatedBy: process.avaliacao.submittedBy || process.orientador.email,
           isCurrent: true,
           contentPreviewText: documentPreviewSummary('ATA', process)
@@ -1199,7 +1199,7 @@ function buildOfficialTemplateReplacements(p:ProcessData,verificationCode?:strin
   };
   for(const[rawKey,value]of Object.entries(extraVariables||{})){const normalized=String(rawKey).normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-zA-Z0-9]+/g,'_').replace(/^_+|_+$/g,'').toUpperCase();if(normalized)replacements[normalized]=value===null||value===undefined?'':String(value);}
   if(documentType==='ATA'){
-    const closing=ataClosingTime(p.defesa.startAt);
+    const closing=ataClosingForProcess(p);
     replacements.ATA_ENCERRAMENTO_DATA_HORA=closing.label;
     replacements['data da defesa (por extenso)']=formatDateWithWeekday(closing.iso);
   }
@@ -1233,7 +1233,7 @@ async function renderOfficialTemplatePdf(p:ProcessData,type:'CONVITE'|'ATA'|'TER
   if(p.id!=='model-preview'&&localDocumentModelsEnabled()){
     const closing=p.avaliacao.ataNarrative?.closingPhrase||ataClosingReplacement(p.avaliacao.closingWording)?.replace||ATA_CLOSING_PHRASE;
     const summary=type==='ATA'
-      ?[documentPreviewSummary(type,p),`${ataTimePhrase(p.defesa.startAt).replace(/^à/,"À")} do dia ${formatDateExtensoWithWeekday(p.defesa.startAt)}, em ${p.defesa.local}, foi instalada a sessão.`,`Conceito: ${p.avaliacao.resultadoLabel||''}`,ataOpinionText(p.avaliacao.parecer||'',p.avaliacao.ataNarrative),ataClosingSentence(p.defesa.startAt,closing)].filter(Boolean).join('\n')
+      ?[documentPreviewSummary(type,p),`${ataTimePhrase(p.defesa.startAt).replace(/^à/,"À")} do dia ${formatDateExtensoWithWeekday(p.defesa.startAt)}, em ${p.defesa.local}, foi instalada a sessão.`,`Conceito: ${p.avaliacao.resultadoLabel||''}`,ataOpinionText(p.avaliacao.parecer||'',p.avaliacao.ataNarrative),ataClosingSentence(p,closing)].filter(Boolean).join('\n')
       :[documentPreviewSummary(type,p),p.defesa.local].filter(Boolean).join('\n');
     const body=adaptDocumentLanguage((type==='ATA'&&ataDocumentText)||summary,p,type);
     onDocumentText?.(body);
@@ -6599,7 +6599,9 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
       const evaluation=acceptEvaluation(p,{...req.body,dataConfirmed:true},currentSettings,operator.email);
       const binding=evaluationPreviewBinding(p,actor,evaluation,provider,operator.email);
       res.setHeader('Cache-Control','private, no-store');
-      const candidate={...p,avaliacao:{...p.avaliacao,...evaluation}};
+      // The signed preview token carries the generation instant through approval and retries.
+      const ataGeneratedAt=new Date().toISOString();
+      const candidate={...p,avaliacao:{...p.avaliacao,...evaluation,ataGeneratedAt}};
       const variables=buildProcessVariables({process:candidate,eventCode:'EVALUATION_PREVIEW',actorEmail:operator.email,actorRoles:getActiveProcessRoles(actor,p.id)});variables.DEFESA_DATA_HORA=p.defesa.startAt;
       let documentText='';
       let rendered:Awaited<ReturnType<typeof renderGoogleDriveTemplateToPdf>>|undefined;
@@ -6613,7 +6615,7 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
       if(live!==p||JSON.stringify(binding)!==JSON.stringify(evaluationPreviewBinding(p,actor,evaluation,provider,operator.email)))return res.status(409).json({error:'Os dados ou o modelo mudaram durante a prévia. Visualize a Ata novamente.'});
       if(rendered?.previewFileId&&!rendered.previewRevision)throw new Error('O Google Docs não confirmou a versão gerada. Tente visualizar a ata novamente.');
       const source=rendered?.previewFileId?{fileId:rendered.previewFileId,version,verificationCode,nativeRevision:rendered.previewRevision}:undefined;
-      const token=evaluationPreviewToken(evaluationPreviewSecret(),binding,Date.now()+30*60_000,source);
+      const token=evaluationPreviewToken(evaluationPreviewSecret(),binding,Date.now()+30*60_000,source,ataGeneratedAt);
       return res.json({previewToken:token,closingWordingAvailable:rendered?.closingWordingAvailable??localDocumentModelsEnabled(),documentText:documentText||undefined,downloadUrl:download?.url,contentBase64:download?undefined:pdf.toString('base64')});
     }catch(error){
       if(error instanceof EvaluationError)return res.status(error.status).json({error:error.message,code:error.code});
@@ -6683,6 +6685,7 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
         avaliacao: {
           status: 'CONCLUIDO',
           ...evaluation,
+          ataGeneratedAt:reviewed.ataGeneratedAt,
           submissionSha256,
           documentRevision: proc.dataRevision + 1,
           submittedBy: operator.email,
@@ -7174,7 +7177,7 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
       }
       const updated:ProcessData={
         ...proc,etapaAtual:'AVALIACAO',status:'EM_AVALIACAO',astenSignatureIntent:undefined,
-        avaliacao:{...proc.avaliacao,reviewedAta:undefined,submissionSha256:undefined,documentText:undefined,
+        avaliacao:{...proc.avaliacao,ataGeneratedAt:undefined,reviewedAta:undefined,submissionSha256:undefined,documentText:undefined,
           dataReview:undefined,submittedAt:undefined,submittedBy:undefined,
           status:'PENDENTE',documentRevision:proc.dataRevision+1,updatedAt:now},
         acervo:{...proc.acervo,publishFullWork:false,publishExpandedAbstract:false,isPublic:false,authorizationConfirmedAt:undefined,publicationRequestedAt:undefined,submittedAt:undefined,submittedBy:undefined},

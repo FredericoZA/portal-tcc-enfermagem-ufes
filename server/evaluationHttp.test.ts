@@ -1,3 +1,4 @@
+import {ataTimePhrase} from '../src/utils/ataClosingTime';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -20,6 +21,7 @@ test('HTTP: orientador confere e registra avaliação; aluno é recusado; aparê
   settings.integrationStudio = { ...settings.integrationStudio, formTemplates: [...(settings.integrationStudio?.formTemplates || []), custom] } as any;
   const local = structuredClone(p);
   local.id = 'fixture-confirmed-location';
+  local.defesa.startAt=new Date(Date.now()-40*60_000).toISOString();
   local.defesa.invitationSentAt = undefined;
   local.defesa.localConfirmedBy = p.aluno1.email;
   local.defesa.localConfirmedAt = new Date().toISOString();
@@ -158,6 +160,9 @@ test('HTTP: orientador confere e registra avaliação; aluno é recusado; aparê
     assert.equal((await request(route,p.orientador.email,{...body,parecer:'Parecer alterado após a prévia.',previewToken:preview.body.previewToken})).body.code,'ATA_PREVIEW_REQUIRED');
     const earlyPreview=await request(`/api/processes/${local.id}/evaluation/preview`,p.orientador.email,body);
     assert.equal(earlyPreview.status,200,JSON.stringify(earlyPreview.body));
+    const previewStamp=(token:string)=>JSON.parse(Buffer.from(token.split('.')[0],'base64url').toString()).ataGeneratedAt;
+    const generatedAt=previewStamp(earlyPreview.body.previewToken);
+    assert.ok(earlyPreview.body.documentText.includes(ataTimePhrase(generatedAt)+' foi encerrada a sessão'));
     const recordCorrections={orientador:'Ana Beatriz Santos',titulo:'Título corrigido na revisão do cadastro'};
     assert.equal((await request(route,p.orientador.email,{...body,recordCorrections,previewToken:preview.body.previewToken})).body.code,'ATA_PROTECTED_FIELDS');
     const beforeRecord=(await request(`/api/processes/${p.id}`)).body;
@@ -185,9 +190,11 @@ test('HTTP: orientador confere e registra avaliação; aluno é recusado; aparê
     assert.equal((await previewWithText({afterOpinion:'O resultado foi reprovado. Conceito: Reprovado.'})).body.code,'INVALID_ATA_WORDING');
     assert.equal((await previewWithText({beforeOpinion:'{{DEFESA_HORA}}'})).body.code,'INVALID_ATA_WORDING');
     assert.equal((await request(route,p.orientador.email,{...updatedBody,ataNarrative:{afterOpinion:'Trecho alterado depois da conferência.'},previewToken:corrected.body.previewToken})).body.code,'ATA_PREVIEW_REQUIRED');
-    const submission={...updatedBody,previewToken:corrected.body.previewToken};
+    const submission={...updatedBody,previewToken:corrected.body.previewToken,ataGeneratedAt:'2020-11-06T13:55:00-03:00'};
     const saved = await request(route,p.orientador.email,submission);
     assert.equal(saved.status,200);
+    assert.equal(saved.body.avaliacao.ataGeneratedAt,previewStamp(corrected.body.previewToken));
+    assert.notEqual(saved.body.avaliacao.ataGeneratedAt,submission.ataGeneratedAt);
     assert.equal(saved.body.avaliacao.parecer,updatedBody.parecer);
     assert.deepEqual(saved.body.avaliacao.ataNarrative,updatedBody.ataNarrative);
     assert.equal(saved.body.titulo,recordCorrections.titulo);
@@ -228,6 +235,7 @@ test('HTTP: orientador confere e registra avaliação; aluno é recusado; aparê
     assert.equal((await request(reopenRoute,'presidente@portal.local',reason)).status,404);
     const reopened=await request(reopenRoute,p.orientador.email,reason);
     assert.equal(reopened.status,200,JSON.stringify(reopened.body));assert.equal(reopened.body.avaliacao.status,'PENDENTE');
+    assert.equal(reopened.body.avaliacao.ataGeneratedAt,undefined);
     assert.equal((await request(reopenRoute,'master@portal.local',reason)).status,200);
     const archivedDetails=await Promise.all([p.orientador.email,p.aluno1.email,p.banca.find(member=>member.funcao==='EXAMINER_2')!.email]
       .map(email=>request(`/api/processes/${archived.id}/detail`,email)));

@@ -48,7 +48,7 @@ test('declaração migra para depois do termo e continua obrigatória sem divulg
  assert.equal((stage.actions as any[])[0].refId,'decl');assert.equal((stage.actions as any[])[0].condition,undefined);
  assert.deepEqual(withDeclarationAfterTerm(fixed),fixed);assert.equal((old.workflowStages[0].actions as any[]).length,1);
 });
-test('encerramento da ata é 90 minutos após o início, inclusive na virada de data',()=>{
+test('limite de encerramento da ata é 90 minutos após o início, inclusive na virada de data',()=>{
  assert.match(ataClosingTime('2026-10-15T13:00:00-03:00').label,/15 de outubro de 2026 às quatorze horas e trinta minutos/);
  assert.equal(ataClosingTime('2026-10-15T13:00:00').iso,'2026-10-15T17:30:00.000Z');
  assert.match(ataClosingTime('2026-10-15T23:30:00-03:00').label,/16 de outubro de 2026 à uma hora/);

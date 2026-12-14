@@ -177,6 +177,8 @@ export interface EvaluationInfo {
   submissionSha256?: string;
   closingWording?:import('../utils/ataEditorialWording').AtaClosingWording;
   ataNarrative?:import('../utils/ataEditorialWording').AtaNarrative;
+  /** Server timestamp of the preview accepted by the advisor. */
+  ataGeneratedAt?: string;
   reviewedAta?: {fileId:string;version:number;verificationCode:string;signaturePolicySnapshot?:import('./signatures').SignaturePolicySnapshot};
   documentText?: string;
   documentRevision?: number;
