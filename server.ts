@@ -145,6 +145,8 @@ import { buildPublicIndicatorsFromState } from './server/publicIndicators';
 import type { RegistrationDraft, ReminderRecord } from './src/types/workflowOperations';
 import { buildAdvancedAnalytics, analyticsCsv } from './server/advancedAnalytics';
 import { simulateWorkflow } from './server/workflow/simulator';
+import {assessBooking,recordBooking} from './server/workflow/defenseWeek';
+import {REASON_KEY} from './src/utils/defenseWeek';
 import { acceptRegistration } from './server/workflow/registration';
 import {mergeProcessReviewAnswers,processReviewAuditDelta} from './server/workflow/processDataReview';
 import { FeedbackError, submitPublicFeedback, listFeedbackForAdmins, listFeedbackPageForAdmin, feedbackImageForAdmin, markFeedbackReviewed } from './server/publicFeedback';
@@ -1511,7 +1513,7 @@ function departmentReservationUrl(process:ProcessData,recipient:string){
 }
 function emailStudioWithPublicImages(){
  const studio=structuredClone(currentSettings.integrationStudio);
- if(!studio)return studio;
+ if(!studio?.brandKit)return studio;
  const asset=(value:string)=>/^data:image\/(png|jpeg|webp);base64,/.test(value||'')?`${publicPortalBaseUrl()}/api/public/runtime-assets/${createHash('sha256').update(value).digest('hex')}`:value?.startsWith('/')&&!value.startsWith('//')?new URL(value,publicPortalBaseUrl()).href:value;
  const logo=asset(institutionalDocumentLogo(studio));
  studio.brandKit.courseLogoUrl=logo;studio.brandKit.universityLogoUrl=logo;
@@ -1520,6 +1522,7 @@ function emailStudioWithPublicImages(){
  return studio;
 }
 function selectedEmailAudience(process:ProcessData,templateId:string|undefined,studio=currentSettings.integrationStudio,recordedInvitation=false){
+ if(process.defesa?.defenseWeek&&isReservationDecisionEmail(templateId))return {to:reservationCopies(process,''),cc:[]};
  const template=studio?.emailTemplates?.find(item=>workflowEmailTemplateId(String(item.id||''))===templateId);
  const responsible=templateId==='email-reserva'?reservationApproverEmail(process,studio):(isManagedDefenseLocation(process.defesa.local,currentSettings.defenseLocationCatalog?.entries)?configuredRoomReservationDepartmentEmail(studio):normalizeEmail(process.orientador.email));
  return configuredEmailAudience(template?{...template,id:templateId}:{id:templateId},process,responsible,currentSettings.commissionPresidentEmail,recordedInvitation);
@@ -1631,12 +1634,12 @@ async function sendTrackedPortalEmail(input:{process?:ProcessData;requestedBy?:s
     &&normalizeEmail(record.recipient)===reservationApproverEmail(process)&&record.status==='ACCEPTED_BY_GMAIL'
     &&Number(record.workflowEventVariables?.RESERVATION_REVISION||0)===revision);
   const threadId=parent?.attempts.slice().reverse().find(attempt=>attempt.status==='ACCEPTED_BY_GMAIL'&&attempt.gmailThreadId)?.gmailThreadId;
-  if(!parent?.rfcMessageId||!threadId){
+  if(recorded.attribution!=='DEFENSE_WEEK'&&(!parent?.rfcMessageId||!threadId)){
     const pendingId=`reservation-parent-pending:${process.id}:${revision}`;
     if(!auditLogsStore.some(event=>event.id===pendingId))auditLogsStore.push({id:pendingId,processId:process.id,actorEmail:'system@portal.local',actorRoles:[],action:'COMPROVANTE_AGUARDA_CONVERSA_ORIGINAL',entityType:'processo',entityId:process.id,after:{reservationRevision:revision},timestamp:new Date().toISOString()});
     throw new Error('O comprovante aguarda a confirmação da mensagem enviada ao responsável pela reserva para responder na mesma conversa.');
   }
-  reply={subject:parent.subject,replyThreadId:threadId,replyMessageId:parent.rfcMessageId};
+  if(recorded.attribution!=='DEFENSE_WEEK'&&parent?.rfcMessageId&&threadId)reply={subject:parent.subject,replyThreadId:threadId,replyMessageId:parent.rfcMessageId};
   const fileName=`${process.protocolo}-${recorded.decision==='CONFIRMED'?'comprovante-de-reserva':'comprovante-de-indisponibilidade'}.pdf`;
   attachments=[{fileName,mimeType:'application/pdf',content:await createReservationReceiptPdf(process,currentSettings)}];
  }
@@ -1679,6 +1682,7 @@ async function notifyReservationResponse(p: ProcessData): Promise<EmailDeliveryR
     text: [
       'Prezados autores e orientador,',
       confirmed ? `O departamento confirmou a reserva de ${response.local || p.defesa.local}.`
+        : p.defesa.defenseWeek?'O orientador deve abrir o mesmo TCC e escolher outro local em Refazer reserva. Os autores não precisam repetir o cadastro.'
         : 'O responsável recusou o agendamento solicitado. Ajustem a proposta antes de solicitar nova data, para evitar retrabalho.',
       `${formatDateWithWeekday(response.startAt)}, ${formatTime24h(response.startAt)} às ${formatTime24h(response.endAt || defenseEndAt(response.startAt))}`,
       `Resposta registrada em ${formatDateTimeWithWeekday(response.respondedAt)}. O comprovante segue em PDF anexo.`
@@ -1999,6 +2003,7 @@ function currentReservationReceiptRecipients(process:ProcessData):string[]{
  return reservationReceiptRecipients(process,responsible);
 }
 function reservationApproverEmail(process:ProcessData,studio:any=currentSettings.integrationStudio):string{
+ if(process.defesa.departmentResponse?.attribution==='DEFENSE_WEEK')return configuredRoomReservationDepartmentEmail(studio);
  return normalizeEmail(process.defesa.reservationRequestRecipient||process.defesa.departmentResponse?.respondedBy||'')||(isManagedDefenseLocation(process.defesa.local,currentSettings.defenseLocationCatalog?.entries)?configuredRoomReservationDepartmentEmail(studio):normalizeEmail(process.orientador.email));
 }
 function nativeReservationWorkflowStudio(){
@@ -2076,9 +2081,17 @@ async function executeConfiguredWorkflowEvent(process:ProcessData,eventCode:Work
   const milestoneStudio=configuredStudio&&normalizedEvent==='SIGNATURE_COMPLETED'?withRepositoryDeliveryEmail(configuredStudio):configuredStudio;
   const studio=milestoneStudio?withApplicableProcessEmails(withConsolidatedEmailNotifications(milestoneStudio),process):undefined;
   if(!studio)return;
+  const approvedWeek=reservationEvent&&process.defesa.departmentResponse?.attribution==='DEFENSE_WEEK';
+  if(approvedWeek){
+    // Never issue a decision link or a pending-request notice for an approved slot.
+    for(const stage of studio.workflowStages){
+      if(Array.isArray(stage.actions))stage.actions=stage.actions.filter(action=>
+        !['email-reserva','email-instrucoes-cadastro','email-reserva-autores'].includes(String(action.refId||action.referenceId||'')));
+    }
+  }
   if(reservationEvent&&!isManagedDefenseLocation(process.defesa.local,currentSettings.defenseLocationCatalog?.entries))studio.emailTemplates=studio.emailTemplates.map(template=>template.id==='email-reserva'?{...template,recipient:normalizeEmail(process.orientador.email)}:template);
   const departmentEmail=reservationApproverEmail(process,studio);
-  if(reservationEvent&&!departmentEmail)throw new Error('Informe o e-mail do responsável pela reserva de salas em Configurações → E-mails antes de cadastrar TCCs.');
+  if(reservationEvent&&!approvedWeek&&!departmentEmail)throw new Error('Informe o e-mail do responsável pela reserva de salas em Configurações → E-mails antes de cadastrar TCCs.');
   const customFormEvent=String(eventCode).match(/^FORM_(.+)_SUBMITTED$/i);
   if(customFormEvent){
     const latest=studioFormSubmissionsStore.filter(item=>item.processId===process.id&&item.formId===customFormEvent[1]).sort((a,b)=>b.submittedAt.localeCompare(a.submittedAt))[0];
@@ -2139,6 +2152,13 @@ async function executeConfiguredWorkflowEvent(process:ProcessData,eventCode:Work
     executeSystemAction:async({action})=>{throw new Error(`A ação interna “${action.title}” não possui executor publicado. Use uma ação de formulário, documento ou e-mail.`);}
   });
   recordRun(run);
+  if(approvedWeek&&!process.defesa.invitationSentAt){
+    const revision=process.defesa.reservationRevision||0;
+    const existing=currentReservationArchive(process,formArchiveJobsStore);
+    const job=existing??queueReservationArchive(process,revision,new Date().toISOString());
+    if(!existing)await persistPortalStateDurably();
+    await completeReservationFollowup(process,actorEmail,revision,job.status==='ARCHIVED'?undefined:job);
+  }
   if(normalizedEvent==='LOCATION_CONFIRMED'&&!process.defesa.invitationSentAt)await finalizeConfirmedInvitation(process,run,actorEmail);
   if(run.status!=='COMPLETED')auditLogsStore.push({id:`log-${Date.now()}-workflow`,processId:process.id,actorEmail,actorRoles:getUserRolesForEmail(actorEmail).globalRoles,action:'FLUXO_CONFIGURADO_COM_PENDENCIA',entityType:'workflow_run',entityId:run.id,after:{eventCode,status:run.status,issues:run.issues,actions:run.actions},timestamp:new Date().toISOString()});
   if(normalizedEvent==='LOCATION_CONFIRMED')await persistPortalStateDurably();else persistPortalState();
@@ -4049,7 +4069,7 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
     const applicant=authorizedStudentsStore.find(entry=>entry.active&&normalizeEmail(entry.email)===normalizeEmail(email));
     const applicantName=applicant?.nome?.trim()||undefined;
     const studio=currentSettings.integrationStudio;const venues=currentSettings.defenseLocationCatalog?.entries;const config=operationalConfig(studio,venues);
-    return {applicantName,revision:studio?.revision||0,formTemplates:(studio?.formTemplates||[]).filter(form=>form.id==='form-reserva-aluno').map(form=>({...form,questions:registrationQuestions(studio,undefined,venues)})),formDesigns:studio?.formDesigns?.['form-reserva-aluno']?{'form-reserva-aluno':{templateId:'form-reserva-aluno',introText:studio.formDesigns['form-reserva-aluno'].introText,confirmationMessage:studio.formDesigns['form-reserva-aluno'].confirmationMessage,submitLabel:studio.formDesigns['form-reserva-aluno'].submitLabel,showProgress:studio.formDesigns['form-reserva-aluno'].showProgress}}:{},operationsPolicy:{timezone:studio?.operationsPolicy?.timezone||'America/Sao_Paulo'},operationalConfig:{reservation:{departmentEmail:'',locations:config.reservation.locations,venues},catalogs:config.catalogs,diagnostics:config.diagnostics,presentations:{},workflow:{...workflowPolicy(studio),deadlines:[],holidays:[]}}};
+    return {applicantName,revision:studio?.revision||0,formTemplates:(studio?.formTemplates||[]).filter(form=>form.id==='form-reserva-aluno').map(form=>({...form,questions:registrationQuestions(studio,undefined,venues)})),formDesigns:studio?.formDesigns?.['form-reserva-aluno']?{'form-reserva-aluno':{templateId:'form-reserva-aluno',introText:studio.formDesigns['form-reserva-aluno'].introText,confirmationMessage:studio.formDesigns['form-reserva-aluno'].confirmationMessage,submitLabel:studio.formDesigns['form-reserva-aluno'].submitLabel,showProgress:studio.formDesigns['form-reserva-aluno'].showProgress}}:{},operationsPolicy:{timezone:studio?.operationsPolicy?.timezone||'America/Sao_Paulo'},operationalConfig:{reservation:{departmentEmail:'',locations:config.reservation.locations,venues,defensePeriods:config.reservation.defensePeriods},catalogs:config.catalogs,diagnostics:config.diagnostics,presentations:{},workflow:{...workflowPolicy(studio),deadlines:[],holidays:[]}}};
   }
   app.get('/api/forms/registration-schema',requireAuthenticated,requireRegistrationApplicant,(req,res)=>{
     res.setHeader('Cache-Control','private, no-store');res.json(registrationSchemaFor(getPortalIdentity(req)!.email));
@@ -5592,7 +5612,12 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
       return res.status(400).json({error:DEFENSE_WEEKDAY_MESSAGE,code:'DEFENSE_WEEKEND',fieldKey:'DEFESA_DATA_HORA'});
     }
 
-    if(!reservationDepartmentEnabled(currentSettings.emailConfig)&&isManagedDefenseLocation(String(defesa?.local||''),currentSettings.defenseLocationCatalog?.entries))return res.status(409).json({error:'O contato responsável pelas reservas de auditório e sala de reuniões está desativado. Aguarde a ativação pela comissão ou selecione outro local, cuja confirmação será solicitada ao orientador.',code:'ROOM_RESERVATION_CONTACT_DISABLED'});
+    let booking;
+    try{
+      booking=assessBooking(currentSettings.integrationStudio?.operationalConfig?.reservation?.defensePeriods,
+        currentSettings.defenseLocationCatalog?.entries,defesa.startAt,defesa.local,req.body.registrationAnswers?.[REASON_KEY]);
+    }catch(error){return res.status(400).json({error:(error as Error).message,code:'DEFENSE_WEEK'});}
+    if(!booking?.preapproved&&!reservationDepartmentEnabled(currentSettings.emailConfig)&&isManagedDefenseLocation(String(defesa?.local||''),currentSettings.defenseLocationCatalog?.entries))return res.status(409).json({error:'O contato responsável pelas reservas de auditório e sala de reuniões está desativado. Aguarde a ativação pela comissão ou selecione outro local, cuja confirmação será solicitada ao orientador.',code:'ROOM_RESERVATION_CONTACT_DISABLED'});
     const newId = attemptId || `proc-${Date.now()}`;
     const nowISO = new Date().toISOString();
 
@@ -5628,7 +5653,7 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
     }
 
     const defenseConflicts=findDefenseConflicts(reservationConflictInput);
-    if(defenseConflicts.length&&!mayOverrideConflict)return rejectDefenseConflict(defenseConflicts);
+    if(defenseConflicts.length&&(!mayOverrideConflict||booking?.preapproved))return rejectDefenseConflict(defenseConflicts);
 
     const newProcess: ProcessData = {
       id: newId,
@@ -5694,6 +5719,7 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
       updatedAt: nowISO
     };
 
+    recordBooking(newProcess,booking,nowISO);
     newProcess.contactChecks=retainContactChecks(registrationDraftsStore[actorEmail]?.contactChecks,processContactAddresses(newProcess));
     const registrationIdentity=getPortalIdentity(req)!;
     if(actorEmail===aluno1Email&&['EMAIL_OTP','GOOGLE_SIGN_IN'].includes(registrationIdentity.method)&&!res.locals.viewingAccount){
@@ -6027,7 +6053,11 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
     try {
       proposed=validateReservationChange(req.body||{},process,operationalConfig(currentSettings.integrationStudio,currentSettings.defenseLocationCatalog?.entries).reservation.locations,currentSettings.slotDurationMinutes||90,currentSettings.defenseLocationCatalog?.entries);
     }catch(error){return res.status(400).json({error:error instanceof Error?error.message:'Confira os dados solicitados.'});}
-    if(!reservationDepartmentEnabled(currentSettings.emailConfig)&&isManagedDefenseLocation(proposed.local,currentSettings.defenseLocationCatalog?.entries))return res.status(409).json({error:'O contato responsável pelas reservas de auditório e sala de reuniões está desativado. Aguarde a ativação pela comissão ou selecione outro local, cuja confirmação será solicitada ao orientador.',code:'ROOM_RESERVATION_CONTACT_DISABLED'});
+    try{
+      proposed.booking=assessBooking(currentSettings.integrationStudio?.operationalConfig?.reservation?.defensePeriods,
+        currentSettings.defenseLocationCatalog?.entries,proposed.startAt,proposed.local,req.body.justification,process,isAdvisor);
+    }catch(error){return res.status(400).json({error:(error as Error).message,code:'DEFENSE_WEEK'});}
+    if(!proposed.booking?.preapproved&&!reservationDepartmentEnabled(currentSettings.emailConfig)&&isManagedDefenseLocation(proposed.local,currentSettings.defenseLocationCatalog?.entries))return res.status(409).json({error:'O contato responsável pelas reservas de auditório e sala de reuniões está desativado. Aguarde a ativação pela comissão ou selecione outro local, cuja confirmação será solicitada ao orientador.',code:'ROOM_RESERVATION_CONTACT_DISABLED'});
     req.body={expectedDataRevision:req.body.expectedDataRevision};
     return updateProcessHandler(req,res,proposed);
   });
@@ -6225,7 +6255,18 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
     const operator=processOperator(res,actorEmail,[...globalRoles,...activeRoles]);
     const reservationRestarted = !dataReview && (scheduleChanged || revalidateInvitation) &&
       canRestartReservation(existing) && !hasIssuedSignature;
-    if(reservationRestarted)updated=restartReservation(existing,updated,operator.email,updated.updatedAt);
+    if(reservationRestarted){
+      updated=restartReservation(existing,updated,operator.email,updated.updatedAt);
+      if(!scheduleOnly&&existing.defesa.defenseWeek&&isDefenseReservationDeclined(existing))
+        return res.status(409).json({error:'O orientador deve escolher outro local antes de reiniciar a reserva.'});
+      const nextWeek=scheduleOnly?proposedSchedule?.booking:existing.defesa.defenseWeek;
+      recordBooking(updated,nextWeek,updated.updatedAt);
+      if(scheduleOnly&&(nextWeek||existing.defesa.defenseWeek)){
+        updated.registrationAnswers={...updated.registrationAnswers};
+        delete updated.registrationAnswers[REASON_KEY];
+        if(nextWeek?.justification)updated.registrationAnswers[REASON_KEY]=nextWeek.justification;
+      }
+    }
     const renamedFolder=updated.protocolo!==existing.protocolo&&Boolean(existing.driveFolderId);
     if(renamedFolder)await renamePortalProcessFolder({accessToken:await getGoogleWorkspaceAccessToken(),fileId:existing.driveFolderId!,previousProtocol:existing.protocolo,protocol:updated.protocolo,rootFolderId:currentSettings.driveRootFolderId||'',processId:existing.id,studentNames:[updated.aluno1.nome,updated.aluno2?.nome,updated.aluno3?.nome].filter(Boolean) as string[]});
     const reviewRollback=dataReview?{memberships:structuredClone(membershipsStore),access:structuredClone(authorizedStudentsStore),jobs:structuredClone(signatureJobsStore),auditLength:auditLogsStore.length}:undefined;
@@ -7226,6 +7267,7 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
       documents:processDocumentsFor(process,identity.email),
       signatureRequiresInstitutionalLogin:signatureRequiresInstitutionalLogin(identity.email),
       signatures:processSignaturesFor(process.id,true),
+      defensePeriods:currentSettings.integrationStudio?.operationalConfig?.reservation?.defensePeriods,
       reservationReceipts:reservationReceipts(process).map(item=>item.summary),
       verifications:isPortalFeatureEnabled(currentSettings,'PUBLIC_AUTHENTICITY')?processVerificationsFor(process.id):[],
       auditLogs:req.query.includeAudit==='false'?[]:processAuditFor(process.id),

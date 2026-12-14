@@ -109,3 +109,15 @@ test('terceiro autor depende do segundo, exige nome e e-mail próprios e sai ao 
   assert.equal(pair.registrationAnswers.ALUNO_3_EMAIL,undefined);
   assert.equal(pair.registrationAnswers.ALUNO_3_NOME,undefined);
 });
+
+test('cadastro exige e guarda justificativa somente fora da semana em período configurado',async()=>{
+  const {DEFAULT_OPERATIONAL_CONFIG}=await import('../../src/utils/operationalConfig');
+  const {REASON_KEY}=await import('../../src/utils/defenseWeek');
+  const period={start:'2027-08-01',end:'2027-12-17',weekStart:'2027-12-13',weekEnd:'2027-12-17',approvedVenueIds:[]};
+  const studio={operationalConfig:{...DEFAULT_OPERATIONAL_CONFIG,reservation:{...DEFAULT_OPERATIONAL_CONFIG.reservation,defensePeriods:[period]}}};
+  const send=(date:string,reason='')=>acceptRegistration({registrationAnswers:{...validAnswers(),DEFESA_DATA_HORA:date+'T14:00',[REASON_KEY]:reason}},studio);
+  assert.throws(()=>send('2027-10-05','  '),/fora da Semana/);
+  assert.equal(send('2027-10-05','Banca externa').registrationAnswers[REASON_KEY],'Banca externa');
+  assert.equal(send('2027-12-13','Texto de outra data').registrationAnswers[REASON_KEY],undefined);
+  assert.equal(send('2026-12-07').registrationAnswers[REASON_KEY],undefined);
+});

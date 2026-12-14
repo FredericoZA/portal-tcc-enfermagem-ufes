@@ -9,6 +9,7 @@ export interface VariablePresentation {
 export interface OperationalConfig {
   workflow?: import('./workflowOperations').WorkflowOperationsPolicy;
   reservation: {
+    defensePeriods?: import('../utils/defenseWeek').DefensePeriod[];
     departmentEmail: string;
     recipientName?: string;
     emailSubject?: string;

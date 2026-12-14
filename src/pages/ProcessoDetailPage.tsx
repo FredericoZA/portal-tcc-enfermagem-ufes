@@ -126,6 +126,7 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
   onUpdateFormat,
   isModal = true
 }) => {
+  const [defensePeriods,setDefensePeriods]=useState<import('../utils/defenseWeek').DefensePeriod[]>();
   const { isAuthenticated, userEmail, isMasterAdmin, isCommissionPresident, memberships, settings, accountView } = useAuth();
   const installationProfile = resolveInstallationProfile(settings);
   const automaticAsten = settings?.automaticAstenEnabled === true;
@@ -357,7 +358,7 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
         return;
       }
       const {process:pData,documents:docsData,signatures:signatureData,verifications:verificationData,
-        reservationReceipts:receiptData,signatureRequiresInstitutionalLogin:institutionalSignatureLogin}
+        defensePeriods:periods,reservationReceipts:receiptData,signatureRequiresInstitutionalLogin:institutionalSignatureLogin}
         = await apiClient.getProcessDetail(processId, false);
       if (requestScope !== legacyAccessScope.current || deletionDialogRef.current) return;
       setSignatureAccess({ accessKey: requestScope, requiresInstitutionalLogin: institutionalSignatureLogin });
@@ -374,6 +375,7 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
       setRemoteUpdatePending(false);
       setErrorMsg('');
       setCanRetryLoad(false);
+      setDefensePeriods(periods);
       setProcess(pData);setReceiptItems(receiptData);
       setDocuments(docsData);
       setRepositoryReopenNotice('');
@@ -1234,7 +1236,7 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
 
           <div className="p-4 sm:p-5">
             <div className="space-y-3">
-              <ProcessSummaryCard process={process} advisorViewerEmail={isAuthenticated && isAdvisor ? normEmail : undefined} canEdit={!readOnly&&canEditData} confirmInvitationRevalidation={hasIssuedInvitation?confirmInvitationRevalidation:undefined} canEditReservation={canEditDefense}
+              <ProcessSummaryCard process={process} periods={defensePeriods} advisorViewerEmail={isAuthenticated && isAdvisor ? normEmail : undefined} canEdit={!readOnly&&canEditData} confirmInvitationRevalidation={hasIssuedInvitation?confirmInvitationRevalidation:undefined} canEditReservation={canEditDefense}
                 isAuthenticated={isAuthenticated} studio={settings?.integrationStudio} venues={settings?.defenseLocationCatalog?.entries} onEditingChange={setSummaryEditing} onReservationSaved={saved=>{if(legacyAccessScope.current!==legacyAccessKey||saved.id!==processId)return;const previous=lastProcessRevision.current;if(previous&&(saved.dataRevision<previous.revision||(saved.dataRevision===previous.revision&&Date.parse(saved.updatedAt)<Date.parse(previous.updatedAt))))return;lastProcessRevision.current={revision:saved.dataRevision,updatedAt:saved.updatedAt};setRemoteUpdatePending(false);setProcess(saved);}} onUpdated={()=>loadData({quiet:true,preserveAcervoDraft:true})}/>
               <section className="portal-tcc-members-box" aria-label="Dados dos membros">
                 <h2 className="mb-2 text-xs font-bold normal-case">Dados dos membros</h2>

@@ -2,6 +2,7 @@ import {normalizeReviewedTccTitle} from './reviewedTccTitle';
 import {ACTIVE_FACULTY_PREFIXES, activeFacultyField, isActiveFacultyField} from './registrationInstitutionalEmail';
 import {isEmailAddress} from './emailAddress';
 import {renderInstitutionName} from './institutionName';
+import {defenseWeek,REASON_KEY,reasonLabel} from './defenseWeek';
 import {CUSTOM_DEFENSE_LOCATION, DEFAULT_DEFENSE_LOCATIONS, publishedDefenseLocations, type DefenseVenue} from './reservationLocation';
 import {ACADEMIC_PERIOD_FIELD, ACADEMIC_PERIOD_LABEL, academicPeriodHelpText, academicPeriodOptions} from './academicPeriod';
 import {normalizePersonName} from './personNameCase';
@@ -243,7 +244,7 @@ export function registrationQuestions(studio?: Partial<IntegrationStudioSettings
 
   for (const custom of configured) {
     const fieldKey = aliases[canonicalKey(custom.fieldKey)] || canonicalKey(custom.fieldKey);
-    if (isRegistrationIdentifierField(fieldKey, custom.label)) continue;
+    if (fieldKey===REASON_KEY || isRegistrationIdentifierField(fieldKey, custom.label)) continue;
     if (['ALUNO_1_TRATAMENTO','ALUNO_2_TRATAMENTO','ALUNO_3_TRATAMENTO','AUTORIA_ORDEM','LOCAL_ALTERNATIVO'].includes(fieldKey))continue;
     if (!fieldKey || seen.has(fieldKey) || ['CAMPO_06', 'BANCA_EMAILS'].includes(fieldKey)) continue;
     seen.add(fieldKey);
@@ -291,6 +292,10 @@ export function registrationQuestions(studio?: Partial<IntegrationStudioSettings
   const fields = ordered.filter(field=>!authorKeys.includes(field.fieldKey));
   const start = ordered.findIndex(field=>authorKeys.includes(field.fieldKey));
   fields.splice(start,0,...authorFields);
+  const periods=config.reservation.defensePeriods;
+  if(periods?.length && (!answers || defenseWeek(periods,String(answers.DEFESA_DATA_HORA||'').slice(0,10))?.outside)){
+    fields.push({...q(REASON_KEY,reasonLabel,'Reserva do local','textarea'),validation:{maxLength:1000}});
+  }
   return fields.map(sourceField => {
     const field={...sourceField,section:sourceField.section==='Orientação'?'Orientador':sourceField.section==='Coorientação'?'Coorientador':sourceField.section};
     if(/_NOME$/.test(field.fieldKey)){

@@ -1,3 +1,4 @@
+import {calendarError} from './defenseWeek';
 import {nativeWorkflowActivity} from './nativeWorkflowActivities';
 import {isWorkflowExecutionEvent,workflowExecutionEvent} from './workflowExecutionTrigger';
 import {validateSignatureRecipientRoles} from './signatureRecipientRoles';
@@ -188,6 +189,8 @@ export function validateCourseStudio(studio: Partial<IntegrationStudioSettings>)
   const operations=operationalConfig(studio);
   const policy=workflowPolicy(studio);
   const policyErrors:string[]=[];
+  const periodError=calendarError(operations.reservation.defensePeriods);
+  if(periodError)policyErrors.push(periodError);
   if(!Number.isInteger(policy.draftExpiryDays)||policy.draftExpiryDays<1||policy.draftExpiryDays>180)policyErrors.push('Rascunhos: expiração entre 1 e 180 dias.');
   if(!Array.isArray(policy.weekdays)||!policy.weekdays.length||policy.weekdays.some(day=>!Number.isInteger(day)||day<0||day>6))policyErrors.push('Selecione dias úteis válidos.');
   if(!Array.isArray(policy.holidays)||policy.holidays.some(date=>!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date))policyErrors.push('Feriados devem ter datas válidas.');

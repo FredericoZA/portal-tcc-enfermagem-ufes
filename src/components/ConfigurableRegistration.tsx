@@ -31,6 +31,7 @@ import { portalNotice } from '../services/portalDialogs';
 import {withBlockingPortalOperation} from '../services/portalOperations';
 import {RegistrationDraftRecovery,RegistrationDraftRecoveryConflict} from '../services/registrationDraftRecovery';
 import { evaluateStudioCondition, validateStudioAnswer } from '../utils/courseStudioValidator';
+import {defenseWeek,checkBooking,REASON_KEY} from '../utils/defenseWeek';
 import { registrationQuestions, registrationPayload, registrationAnswersWithoutIdentifiers } from '../utils/operationalConfig';
 import { registrationFindings, workflowPolicy } from '../utils/workflowOperations';
 import type {StudentInfo} from '../types';
@@ -137,6 +138,9 @@ export function ConfigurableRegistration({ onSuccess, onCancel, previewStudio }:
   const [draftConflict,setDraftConflict]=useState(false);
   const draftRevision=useRef(0), draftQueue=useRef(Promise.resolve()), paused=useRef(false);
   const venues=studio?.operationalConfig?.reservation?.venues ?? settings?.defenseLocationCatalog?.entries;
+  const periods=studio?.operationalConfig?.reservation?.defensePeriods;
+  const chosenDay=String(answers.DEFESA_DATA_HORA||'').slice(0,10);
+  const week=defenseWeek(periods,chosenDay,String(answers.DEFESA_LOCAL||''),venues);
   const fields=registrationQuestions(studio,answers,venues).map(field=>{
     if(isActiveFacultyField(field.fieldKey))return {...field,label:field.label.replace('na instituição',`na ${institutionAcronym}`)};
     const facultyEmailHint=registrationFacultyEmailHint(field.fieldKey,answers,installationProfile);
@@ -260,6 +264,10 @@ export function ConfigurableRegistration({ onSuccess, onCancel, previewStudio }:
     }
   });
   const check=(all:boolean)=>{
+    if(all||isReservationStep){
+      const issue=checkBooking(week,chosenDay,answers[REASON_KEY]);
+      if(issue)return issue;
+    }
     for(const field of all?visible:selected){const value=normalizeRegistrationValue(field.fieldKey,field.fieldType,answers[field.fieldKey],venues);
       if (field.fieldKey === 'TITULO' && hasUppercaseTitlePassage(String(value ?? ''))) return UPPERCASE_TCC_TITLE_MESSAGE;
       if(allowsCapitalizationChoice(field.fieldKey)&&needsCapitalizationReview(value,field.fieldKey==='TITULO'?'title':'institution',confirmedCases[field.fieldKey]))return `Confira a capitalização de ${field.label}: use a sugestão ou escolha Manter como escrevi.`;
@@ -280,7 +288,7 @@ export function ConfigurableRegistration({ onSuccess, onCancel, previewStudio }:
   };
   const finishRegistration=(result:{id:string;workflowPending?:boolean;workflowProcessing?:boolean;workflowError?:string},accepted:RegistrationAnswers)=>{
     setPendingRegistration(null);
-    const message=result.workflowProcessing
+    const message=week?.preapproved?'Cadastro salvo. Consulte a confirmação da reserva nos detalhes do TCC.':result.workflowProcessing
       ? 'Cadastro salvo. Acompanhe o envio do pedido de reserva nos detalhes do TCC.'
       : result.workflowPending
         ? `Cadastro salvo. O pedido de reserva ainda está pendente: ${result.workflowError||'a secretaria deve acompanhar a etapa.'}`
@@ -336,6 +344,7 @@ export function ConfigurableRegistration({ onSuccess, onCancel, previewStudio }:
         const value=String(answers.DEFESA_DATA_HORA||'');
         const [date,time]=value.split('T');
         return <div key={field.fieldKey} role="group" aria-label="Data e horário da defesa" className="space-y-2 lg:pt-7">
+          {periods?.map(p=><p className="text-sm font-semibold" key={p.start}>Semana de Defesas de TCC de {p.weekStart.split('-').reverse().join('/')} a {p.weekEnd.split('-').reverse().join('/')}</p>)}
           <ReservationCalendarPicker value={value} location={location} timezone={studio?.operationsPolicy?.timezone||'America/Sao_Paulo'} venues={venues} onSelect={value=>changeAnswer(field.fieldKey,value)}/>
           {date&&time&&<p role="status" className="text-sm font-semibold">Horário selecionado: {formatDateNumericWithWeekday(date)} às {time.slice(0,5)}</p>}
         </div>;
@@ -355,7 +364,7 @@ export function ConfigurableRegistration({ onSuccess, onCancel, previewStudio }:
 
   };
   const sectionFields=isReservationStep
-    ? [...selected.filter(field=>field.fieldKey!=='DEFESA_DATA_HORA'),...selected.filter(field=>field.fieldKey==='DEFESA_DATA_HORA')]
+    ? [...selected.filter(field=>field.fieldKey!=='DEFESA_DATA_HORA'&&field.fieldKey!==REASON_KEY),...selected.filter(field=>field.fieldKey==='DEFESA_DATA_HORA'||field.fieldKey===REASON_KEY)]
     : selected;
   const renderRegistrationSection=()=>sectionFields.map(field=>{
     if(isReservationStep&&field.fieldKey==='DEFESA_LOCAL'){
@@ -366,7 +375,7 @@ export function ConfigurableRegistration({ onSuccess, onCancel, previewStudio }:
         {renderQuestion(field)}
         {customLocation&&renderQuestion(customLocation)}
         {location && <p className="text-sm text-slate-600" aria-live="polite">
-          {isManagedDefenseLocation(selectedVenue,venues) ? 'A secretaria recebe o pedido de reserva.' : 'O orientador recebe o pedido de confirmação do local.'}
+          {week?.preapproved?'Local pré-autorizado para a Semana de Defesas. O Portal verificará a disponibilidade.':isManagedDefenseLocation(selectedVenue,venues) ? 'A secretaria recebe o pedido de reserva.' : 'O orientador recebe o pedido de confirmação do local.'}
         </p>}
       </div>;
     }
@@ -380,8 +389,8 @@ export function ConfigurableRegistration({ onSuccess, onCancel, previewStudio }:
   });
   if(eligibility!=='ready')return <section className="portal-card p-6" aria-live="polite"><p>{eligibility==='loading'?'Verificando acesso e rascunho…':eligibility==='existing'?'Você já possui um TCC. Continue em Meus TCCs.':'Não foi possível carregar o cadastro.'}</p>{eligibility==='error'&&<><p role="alert" className="mt-2 text-sm">{loadError} Tente novamente sem atualizar a página.</p><button type="button" onClick={()=>setLoadAttempt(value=>value+1)} className="portal-action portal-action-primary mt-4">Tentar novamente</button></>}<button type="button" onClick={onCancel} className="portal-action mt-4">Voltar</button></section>;
   return <form onSubmit={submit} className={`portal-workspace mx-auto space-y-5 ${currentSection===sections.length-1?'max-w-7xl':'max-w-4xl'}`} aria-labelledby="registration-title" aria-busy={busy}>
-    <header className="portal-card p-5">{studio?.brandKit?.courseName&&<p className="mb-3 text-center text-base font-bold text-[var(--portal-brand-header)]">{studio.brandKit.courseName}</p>}<p className="text-sm">Etapa {currentSection+1} de {sections.length}</p><h1 id="registration-title" className="mt-1 flex items-center gap-2 text-xl font-bold"><ClipboardList className="h-5 w-5 shrink-0 text-[var(--portal-brand-header)]" aria-hidden="true"/><span>{String(studio?.formTemplates?.find(f=>f.id==='form-reserva-aluno')?.title||'Cadastrar meu TCC')}</span></h1><p className="mt-2 text-sm leading-5">{isReservationStep?'Escolha o local e selecione a data e o horário no calendário. O departamento confirma as reservas do auditório e da sala de reuniões; outros locais são confirmados pelo orientador. Os envolvidos recebem o resultado por e-mail.':(studio?.formDesigns?.['form-reserva-aluno']?.introText||String(studio?.formTemplates?.find(form=>form.id==='form-reserva-aluno')?.description||'Preencha os dados dos autores, do trabalho e da banca. O agendamento será solicitado na última etapa.'))}</p>{studio?.formDesigns?.['form-reserva-aluno']?.showProgress!==false&&<progress aria-label="Progresso do cadastro" className="mt-3 h-2 w-full" value={currentSection+1} max={sections.length}/>} {!isMasterAdmin&&!previewStudio&&<p role="status" className="mt-2 text-sm">{draftStatus} Expiração após {workflowPolicy(studio).draftExpiryDays} dias sem salvar.</p>}</header>
-    {isReservationStep&&<ReservationSchedulingNotice/>}
+    <header className="portal-card p-5">{studio?.brandKit?.courseName&&<p className="mb-3 text-center text-base font-bold text-[var(--portal-brand-header)]">{studio.brandKit.courseName}</p>}<p className="text-sm">Etapa {currentSection+1} de {sections.length}</p><h1 id="registration-title" className="mt-1 flex items-center gap-2 text-xl font-bold"><ClipboardList className="h-5 w-5 shrink-0 text-[var(--portal-brand-header)]" aria-hidden="true"/><span>{String(studio?.formTemplates?.find(f=>f.id==='form-reserva-aluno')?.title||'Cadastrar meu TCC')}</span></h1><p className="mt-2 text-sm leading-5">{isReservationStep&&periods?.length?'Dê preferência à Semana de Defesas de TCC. Se escolher outra data no período letivo, informe a justificativa.':isReservationStep?'Escolha o local e selecione a data e o horário no calendário. O departamento confirma as reservas do auditório e da sala de reuniões; outros locais são confirmados pelo orientador. Os envolvidos recebem o resultado por e-mail.':(studio?.formDesigns?.['form-reserva-aluno']?.introText||String(studio?.formTemplates?.find(form=>form.id==='form-reserva-aluno')?.description||'Preencha os dados dos autores, do trabalho e da banca. O agendamento será solicitado na última etapa.'))}</p>{studio?.formDesigns?.['form-reserva-aluno']?.showProgress!==false&&<progress aria-label="Progresso do cadastro" className="mt-3 h-2 w-full" value={currentSection+1} max={sections.length}/>} {!isMasterAdmin&&!previewStudio&&<p role="status" className="mt-2 text-sm">{draftStatus} Expiração após {workflowPolicy(studio).draftExpiryDays} dias sem salvar.</p>}</header>
+    {isReservationStep&&(week?.preapproved?<p className="portal-card p-4 text-sm">O departamento já autorizou o uso deste espaço na semana selecionada. A defesa ocupa 1h30 na agenda.</p>:<ReservationSchedulingNotice/>)}
     {localRecovery&&<aside role="alert" className="portal-card p-4"><p>Existe um preenchimento mais recente neste navegador que ainda não foi confirmado no servidor. Você pode recuperá-lo e conferir os campos antes de salvar.</p><div className="mt-3 flex flex-wrap gap-3"><button type="button" className="portal-action" disabled={busy} onClick={()=>{const allowed=new Set(fields.map(field=>field.fieldKey));const restored=Object.fromEntries(Object.entries(registrationAnswersWithoutIdentifiers(localRecovery.answers)).filter(([key])=>allowed.has(key)).map(([key,value])=>[key,typeof value==='string' ? normalizeRestoredRegistrationValue(key,value,venues) : value]));setAnswers(current=>({...current,...restored,ALUNO_1_EMAIL:userEmail}));setSection(localRecovery.section);setDraftStatus('Preenchimento recuperado neste navegador. Salve para confirmar no servidor.');setLocalRecovery(null);}}>Recuperar preenchimento</button><button type="button" className="portal-action" disabled={busy} onClick={()=>setLocalRecovery(null)}>Manter rascunho do servidor</button></div></aside>}
 
     {draftReview&&<aside role="alert" className="portal-card p-4"><p>O Master publicou uma nova versão do formulário. Confira os campos recuperados; perguntas removidas não entrarão no cadastro.</p><button type="button" className="portal-action mt-3" onClick={()=>{paused.current=false;setDraftReview(false);}}>Conferi e vou usar a versão atual</button></aside>}
@@ -390,6 +399,6 @@ export function ConfigurableRegistration({ onSuccess, onCancel, previewStudio }:
     {currentSection===sections.length-1&&<RegistrationReview fields={visible} valueFor={reviewValue} findings={findings} institutionName={installationProfile.institutionName}
       contactVerification={!previewStudio&&!isMasterAdmin?{checks:contactChecks,ownerEmail:userEmail,disabled:busy||Boolean(pendingRegistration),request:requestContactCheck,
         refresh:()=>void runBusy('Consultando confirmações…',refreshContactChecks)}:undefined}/>}
-    <footer className="flex flex-wrap justify-between gap-3"><button type="button" className="portal-action" disabled={busy} onClick={async()=>{if(pendingRegistration){onCancel();return;}if(previewStudio){if(currentSection)setSection(currentSection-1);else onCancel();return;}await runBusy('Salvando rascunho…',async()=>{const saved=await queueSave(Math.max(0,currentSection-1));if(!saved)setError('Não foi possível confirmar o salvamento. Seus campos continuam nesta tela. Aguarde alguns segundos e tente novamente.');else if(currentSection)setSection(currentSection-1);else onCancel();});}}>{pendingRegistration?'Fechar cadastro':currentSection?'Voltar':isMasterAdmin?'Voltar':'Salvar e sair'}</button><button type="submit" className="portal-action portal-action-primary" disabled={busy}>{pendingRegistration?(busy?'Verificando…':'Verificar cadastro'):busy?(currentSection<sections.length-1?'Salvando…':'Cadastrando…'):currentSection<sections.length-1?'Continuar':(studio?.formDesigns?.['form-reserva-aluno']?.submitLabel||'Cadastrar e solicitar reserva')}</button></footer>
+    <footer className="flex flex-wrap justify-between gap-3"><button type="button" className="portal-action" disabled={busy} onClick={async()=>{if(pendingRegistration){onCancel();return;}if(previewStudio){if(currentSection)setSection(currentSection-1);else onCancel();return;}await runBusy('Salvando rascunho…',async()=>{const saved=await queueSave(Math.max(0,currentSection-1));if(!saved)setError('Não foi possível confirmar o salvamento. Seus campos continuam nesta tela. Aguarde alguns segundos e tente novamente.');else if(currentSection)setSection(currentSection-1);else onCancel();});}}>{pendingRegistration?'Fechar cadastro':currentSection?'Voltar':isMasterAdmin?'Voltar':'Salvar e sair'}</button><button type="submit" className="portal-action portal-action-primary" disabled={busy}>{pendingRegistration?(busy?'Verificando…':'Verificar cadastro'):busy?(currentSection<sections.length-1?'Salvando…':'Cadastrando…'):currentSection<sections.length-1?'Continuar':week?.preapproved?'Cadastrar e reservar':(studio?.formDesigns?.['form-reserva-aluno']?.submitLabel||'Cadastrar e solicitar reserva')}</button></footer>
   </form>;
 }
