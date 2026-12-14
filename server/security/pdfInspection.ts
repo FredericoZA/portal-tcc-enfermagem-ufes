@@ -26,7 +26,7 @@ DecodeStream.prototype.ensureBuffer = function(requested) {
     if (pages < 1 || pages > 10000) throw Error('O PDF possui quantidade de páginas inválida.');
     const objects = document.context.enumerateIndirectObjects();
     if (objects.length > 100000) throw Error('O PDF excede o limite de componentes internos.');
-    const prohibited = new Set(['JavaScript', 'JS', 'Launch', 'EmbeddedFile', 'EmbeddedFiles', 'RichMedia', 'SubmitForm', 'ImportData', 'XFA']);
+    const prohibited = new Set(['javascript', 'js', 'launch', 'embeddedfile', 'embeddedfiles', 'richmedia', 'submitform', 'importdata', 'xfa']);
     const pending = objects.map(([, object]) => ({ object, depth: 0 }));
     const visited = new Set();
     let inspected = 0;
@@ -35,7 +35,10 @@ DecodeStream.prototype.ensureBuffer = function(requested) {
       if (visited.has(object)) continue;
       visited.add(object);
       if (++inspected > 500000 || depth > 64) throw Error('O PDF possui estrutura excessivamente complexa.');
-      if (object instanceof PDFName && prohibited.has(object.decodeText())) throw Error('O PDF contém recurso ativo ou incorporado não permitido pelo Portal.');
+      // Inspect parsed names so ordinary text, URL paths and binary streams are not mistaken for PDF actions.
+      if (object instanceof PDFName && prohibited.has(object.decodeText().toLowerCase())) {
+        throw Error('O PDF contém recurso ativo ou incorporado não permitido pelo Portal.');
+      }
       const add = child => pending.push({ object: child, depth: depth + 1 });
       if (object instanceof PDFDict) for (const [key, value] of object.entries()) { add(key); add(value); }
       else if (object instanceof PDFArray) for (const child of object.asArray()) add(child);
