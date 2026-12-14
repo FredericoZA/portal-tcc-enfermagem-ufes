@@ -28,11 +28,11 @@ const studioFixture = {
   brandKit: { institutionName: 'UFES', courseName: 'Enfermagem', universityLogoUrl: '', courseLogoUrl: '', emailBannerUrl: '', primaryColor: '#166534', secondaryColor: '#fff', accentColor: '#0f766e', textColor: '#111827', fontFamily: 'Arial', documentHeaderText: '', documentFooterText: '', emailFooterText: '' },
   documentDesigns: {}, emailDesigns: {}, formDesigns: {}, matrixColumns: [], matrixRows: [],
   docTemplates: [{ id: 'doc-convite', label: 'Convite' }],
-  emailTemplates: [{ id: 'email-convite', recipient: '{{ORIENTADOR_EMAIL}}', subject: '{{TCC_CODIGO}} — {{TITULO}}', body: 'Olá {{ORIENTADOR_NOME}}' }],
+  emailTemplates: [{ id: 'email-custom-advisor', recipient: '{{ORIENTADOR_EMAIL}}', subject: '{{TCC_CODIGO}} — {{TITULO}}', body: 'Olá {{ORIENTADOR_NOME}}' }],
   formTemplates: [{ id: 'form-local', targetRole: 'Aluno' }],
   workflowStages: [{ id: 'stage-created', stageNumber: 1, title: 'Cadastro', triggerEvent: 'TCC_CREATED', actions: [
     { id: 'make-doc', type: 'doc', refId: 'doc-convite', title: 'Criar convite' },
-    { id: 'send-mail', type: 'email', refId: 'email-convite', title: 'Enviar e-mail' },
+    { id: 'send-mail', type: 'email', refId: 'email-custom-advisor', title: 'Enviar e-mail' },
     { id: 'ask-local', type: 'form', refId: 'form-local', title: 'Confirmar local' }
   ] }], auditTrail: []
 } satisfies IntegrationStudioSettings;
@@ -171,7 +171,7 @@ test('ação interna sem porta explícita falha fechada', async () => {
 
 test('preserva o identificador de uma entrega parcial para permitir retentativa', async () => {
   const emailOnly = structuredClone(studioFixture) as IntegrationStudioSettings;
-  emailOnly.workflowStages[0].actions = [{ id: 'send-mail', type: 'email', refId: 'email-convite', title: 'Enviar e-mail' }];
+  emailOnly.workflowStages[0].actions = [{ id: 'send-mail', type: 'email', refId: 'email-custom-advisor', title: 'Enviar e-mail' }];
   const run = await executeWorkflowEvent(emailOnly, {
     process: processFixture,
     actorEmail: 'ana@aluno.ufes.br',

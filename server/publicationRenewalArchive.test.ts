@@ -91,6 +91,9 @@ function harness() {
       return { id: input.sourceFileId, webViewLink: 'https://drive.google.com/fixture-only' };
     },
     publishArchivedAdministrativeOriginal:async()=>{},
+    processEmailApplicable:()=>true,
+    reservationCopies:()=>['author@fixture.invalid'],
+    sendTrackedPortalEmail:async({templateId}:any)=>{events.push(templateId);return {status:'ACCEPTED_BY_GMAIL'};},
     publishAuthorizedAcademicOriginals:async()=>{},
     getUserRolesForEmail: () => ({ globalRoles: [] }),
     auditLogsStore: [],
@@ -134,7 +137,7 @@ test('renewed signed term publishes only the authorized original and completes t
   assert.equal(publicFileAuthorized(h.p, h.jobs, 'trabalho-completo'), true);
   assert.equal(publicFileAuthorized(h.p, h.jobs, 'resumo-expandido'), false);
   assert.equal(h.p.status, 'CONCLUIDO');
-  assert.deepEqual(h.events, ['SIGNATURE_COMPLETED']);
+  assert.deepEqual(h.events, ['email-termo-assinado']);
   assert.ok(h.persists() >= 2);
   await h.finish();
   assert.equal(h.published.length, 1, 'callback retry must not publish twice');

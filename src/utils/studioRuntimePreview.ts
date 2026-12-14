@@ -29,8 +29,9 @@ export function studioEmailPreview(studio:Partial<IntegrationStudioSettings>,id:
   process.defesa.departmentResponse={decision:id==='email-local-indisponivel'?'UNAVAILABLE':'CONFIRMED',revision:0,respondedBy:'departamento@example.invalid',departmentEmail:'departamento@example.invalid',respondedAt:'2026-11-04T15:41:00.000Z',startAt:process.defesa.startAt,endAt:process.defesa.endAt,local:process.defesa.local};
   if(id==='email-resposta-departamento')departmentUrl='https://portal.example.invalid/api/reservation-confirmation/amostra-sem-validade';
  }
+ process.avaliacao={...process.avaliacao,coadvisorPresent:true};
  let audience:ReturnType<typeof configuredEmailAudience>,recipientError:string|undefined;
- try{audience=configuredEmailAudience(selected,process,'departamento@example.invalid','presidencia@example.invalid');}
+ try{audience=configuredEmailAudience(selected||{id},process,'departamento@example.invalid','presidencia@example.invalid');}
  catch(error){
   // Draft editing may briefly have no To roles while the user replaces a group.
   // Keep the synthetic body visible; publication and dispatch still validate strictly.

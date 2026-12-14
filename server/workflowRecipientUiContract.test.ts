@@ -15,7 +15,7 @@ test('workflow reflects model audiences for forms, signature documents and the i
  const base={id:'tmpl-termo',type:'TERMO'};assert.doesNotMatch(render('doc',base),/Presidência/);
  assert.match(render('doc',{...base,signatureRecipientRoles:['AUTHORS','ADVISOR','COMMISSION_PRESIDENT']}),/Presidência/);
  const convite=render('doc',{id:'tmpl-convite',type:'CONVITE'},{id:'email-convite',recipientRoles:['EXAMINERS','COMMISSION_PRESIDENT'],ccRoles:['AUTHORS']});
- assert.match(convite,/Examinadores, Presidência da comissão/);assert.match(convite,/Cópia: Autores/);assert.match(convite,/Envio pelo e-mail de convite/);
+ assert.match(convite,/Examinadores/);assert.doesNotMatch(convite,/Presidência da comissão/);assert.match(convite,/Cópia: Autores, Orientador/);assert.match(convite,/Envio pelo e-mail de convite/);
  assert.match(render('doc',{id:'custom-file'}),/sem envio próprio/);
  assert.match(render('form',undefined),/Item não encontrado/);
 });

@@ -246,7 +246,7 @@ for(const [decision,opposite,outcome,templateId] of [
       if(notices[0]?.status==='ACCEPTED_BY_GMAIL'){
         assert.equal(notices.length,1);
         assert.equal(f.sent.length,1);
-        assert.deepEqual(recipientsTo(f.sent[0].raw).sort(),[student,advisor,'second-author@reservation-delivery.invalid',currentDepartment].sort());
+        assert.deepEqual(recipientsTo(f.sent[0].raw).sort(),[student,advisor,'second-author@reservation-delivery.invalid',...(outcome==='UNAVAILABLE'?[currentDepartment]:[])].sort());
         assert.deepEqual(copies(f.sent[0].raw),[master]);
         assert.equal(f.sent[0].threadId,'synthetic-reservation-request-owner-thread');
         assert.doesNotMatch(decodedMessage(f.sent[0].raw),/synthetic-personal-token/);
@@ -413,7 +413,7 @@ test('HTTP: Master reenvia o link do comprovante vigente para um único destinat
     const detail=await f.publicProcess();
     const current=detail.reservationReceipts.find((receipt:{current:boolean})=>receipt.current);
     assert.ok(current);
-    assert.ok(copies(f.sent.find(message=>message.threadId)!.raw).includes(student));
+    assert.ok(recipientsTo(f.sent.find(message=>message.threadId)!.raw).includes(student));
     const input={receiptId:current.id,recipient:student,operationId:'6a3700cf-4f74-41aa-945e-a439108a6292'};
 
     assert.equal((await f.sendReceiptLink(input,'')).status,401);

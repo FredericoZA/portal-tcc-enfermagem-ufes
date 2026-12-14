@@ -42,11 +42,12 @@ export function selectConfirmedInvitationRecovery<A extends ReservationRecoveryA
   if(run){
     if(run.studioRevision!==input.studioRevision||!run.actorEmail?.trim())return [];
     if(run.status==='COMPLETED'||run.status==='PARTIAL_FAILURE'){
-      let audience:ReturnType<typeof configuredEmailAudience>;
       const template=input.studio?.emailTemplates?.find(item=>['email-convite','CARTA_CONVITE'].includes(String(item.id)));
       try{
-        if(template)audience=configuredEmailAudience(template,process,isManagedDefenseLocation(process.defesa.local,input.defenseVenues)?input.departmentEmail||'':process.orientador.email,input.presidentEmail);
-        acknowledged=Boolean(confirmedInvitationDelivery(process,run,input.emails,audience));
+        const responsible=template?(isManagedDefenseLocation(process.defesa.local,input.defenseVenues)?input.departmentEmail||'':process.orientador.email):'';
+        const audience=configuredEmailAudience(template,process,responsible,input.presidentEmail);
+        const recordedAudience=configuredEmailAudience(template,process,responsible,input.presidentEmail,true);
+        acknowledged=Boolean(confirmedInvitationDelivery(process,run,input.emails,audience,recordedAudience));
       }catch{return [];}
     }
     if(!acknowledged){

@@ -35,7 +35,7 @@ test('rotina fica configurável sem duplicar estágio, ação ou modelo',()=>{
  assert.equal(planWorkflowEvent(studio,context(false)).actions.length,0);
  assert.equal(planWorkflowEvent(studio,context(true)).actions.length,1);
 });
-test('após ata arquivada, envia somente aos autores e orientador com passos, botão e link do acervo',async()=>{
+test('após ata arquivada, avisa todos os participantes com os passos da entrega',async()=>{
  const before=process.env.PORTAL_PUBLIC_URL;process.env.PORTAL_PUBLIC_URL='https://portal.example/';
  try{
   for(const paired of [false,true]){
@@ -43,7 +43,7 @@ test('após ata arquivada, envia somente aos autores e orientador com passos, bo
    const deliveries:any[]=[];
    const run=await executeWorkflowEvent(studio,{...context(true),process:p},{createDocument:async()=>{throw Error('Não deve gerar documento')},createFormTask:async()=>{throw Error('Não deve gerar formulário')},sendEmail:async input=>{deliveries.push(input);return {externalId:'fake-delivery'};}});
    assert.equal(run.status,'COMPLETED',JSON.stringify(run.issues));
-   assert.deepEqual(deliveries.flatMap(d=>d.to).sort(),[p.aluno1.email,p.orientador.email,...(p.aluno2?[p.aluno2.email]:[])].map(s=>s.toLowerCase()).sort());
+   assert.deepEqual(deliveries.flatMap(d=>d.to).sort(),[p.aluno1.email,p.orientador.email,...(p.aluno2?[p.aluno2.email]:[]),...p.banca.filter(person=>person.funcao!=='ORIENTADOR').map(person=>person.email)].map(s=>s.toLowerCase()).sort());
    for(const delivery of deliveries){
     assert.equal(delivery.template.id,REPOSITORY_DELIVERY_EMAIL_ID);
     assert.deepEqual(delivery.template.attachments,[]);

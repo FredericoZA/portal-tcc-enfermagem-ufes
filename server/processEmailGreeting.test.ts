@@ -6,7 +6,7 @@ import {reservationRequestEmail} from '../src/utils/reservationRequestEmail';
 import {DEMO_PROCESSES} from '../src/services/demoSeed';
 test('saudação indica o papel e preserva os nomes nos dados do trabalho',()=>{
  for(const [id,event,department,greeting] of [
-  ['email-reserva','TCC_CREATED',true,'Prezado Departamento,'],['email-reserva','TCC_CREATED',false,'Prezados autores e orientador,'],['email-convite','INVITATION_SENT',false,'Prezados,'],['email-assinatura-declaracao','PUBLICATION_CLEARED',false,'Prezada Presidência,'],['email-entrega-repositorio','SIGNATURE_COMPLETED',false,'Prezados autores,'],['email-assinatura-ata','EVALUATION_SUBMITTED',false,'Prezado orientador,'],['email-conclusao','PROCESS_COMPLETED',false,'Prezados participantes do TCC,']
+  ['email-reserva','TCC_CREATED',true,'Prezado Departamento,'],['email-reserva','TCC_CREATED',false,'Prezados autores e orientador,'],['email-convite','INVITATION_SENT',false,'Prezados,'],['email-assinatura-declaracao','PUBLICATION_CLEARED',false,'Prezada Presidência,'],['email-entrega-repositorio','SIGNATURE_COMPLETED',false,'Prezados participantes da defesa,'],['email-assinatura-ata','EVALUATION_SUBMITTED',false,'Prezado orientador,'],['email-conclusao','PROCESS_COMPLETED',false,'Prezados membros da banca,']
  ] as const){
   const text=applyProcessEmailGreeting('Prezado(a) Maria Silva,\n\nOrientador: Maria Silva',id,event,department);assert.equal(text.split('\n')[0],greeting);assert.ok(text.endsWith('Orientador: Maria Silva'));assert.equal(applyProcessEmailGreeting(text,id,event,department),text);
  }
@@ -57,7 +57,7 @@ test('ata tem métodos em lista menor e termo exige um PDF conjunto, com observa
  const ata=processEmailMessage({...common,templateId:'email-assinatura-ata',eventCode:'EVALUATION_SUBMITTED'});assert.match(ata.text,/^Prezado orientador,/);assert.match(ata.text,/Orientador, examinadores e autores: a ata exige a assinatura/);assert.match(ata.text,/A ASTEN envia automaticamente os links de assinatura por e-mail/);assert.match(ata.text,/Gov\.br: se preferirem/);assert.doesNotMatch(ata.text,/Somente o orientador.*assina a ata/);assert.doesNotMatch(ata.text,/assinaturas dos autores|Autores e orientador:/);assert.match(ata.html,/<ul style="[^"]*font-size:13px/);assert.equal((ata.html.match(/<li /g)||[]).length,2);
  const term=processEmailMessage({...common,templateId:'email-assinatura-termo',eventCode:'REPOSITORY_SUBMITTED'});assert.match(term.text,/a ASTEN envia automaticamente por e-mail o link de assinatura/);assert.match(term.text,/Gov\.br: se preferirem, em Documentos administrativos/);assert.match(term.text,/Cada autor e o orientador assinam no mesmo nível/);assert.match(term.text,/único arquivo completo/);assert.doesNotMatch(term.text,/botão Asten/i);assert.match(term.text,/link individual recebido por e-mail/);
  const delivery=processEmailMessage({...common,templateId:'email-entrega-repositorio',eventCode:'SIGNATURE_COMPLETED'});
- assert.match(delivery.text,/^Prezados autores,/);
+ assert.match(delivery.text,/^Prezados participantes da defesa,/);
  for (const content of [delivery.text, delivery.html]) {
   assert.match(content,/Havendo publicação autorizada, a ASTEN enviará por e-mail o link individual para assinatura do Termo de Autorização/);
   assert.match(content,/Se preferirem assinar pelo Gov\.br, acessem Documentos administrativos/);
