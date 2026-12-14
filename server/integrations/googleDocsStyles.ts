@@ -163,7 +163,7 @@ export function buildAuthorizationChoiceStyleRequests(document: any): any[] {
 
 /** Keep the declaration prose, board listing and date in regular weight. */
 export function buildDeclarationBodyNormalRequests(document:any):any[]{
- return buildCoadvisorNormalRequests(document,/^\s*(?:Declaro\b|Orienta(?:dor|dora|ção)\s*(?::|\s)|Examinador(?:a)?\s*(?::|\s)|Coorientador(?:a)?\s*(?::|\s)|Vitória\s*[-–—,])/iu);
+ return buildCoadvisorNormalRequests(document,/^\s*(?:Declaro\b|Orienta(?:dor|dora|ção)\s*(?::|\s)|Examinador(?:a)?\s*(?::|\s)|Coorientador(?:a)?\s*(?::|\s)|Participou também das atividades como coorientador(?:a)?\b|Vitória\s*[-–—,])/iu);
 }
 
 export function buildAtaCoadvisorRoleNormalRequests(document:any):any[]{

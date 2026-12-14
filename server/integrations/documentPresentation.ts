@@ -1,4 +1,4 @@
-import {academicName,orderedAuthors,facultyRole} from '../../src/utils/personPresentation';
+import {academicName,orderedAuthors,facultyRole,recordedAcademicName} from '../../src/utils/personPresentation';
 import type {ProcessData} from '../../src/types';
 import {adaptDocumentLanguage} from '../../src/utils/documentLanguage';
 import {documentMainBody,bodyEditRequests} from './googleDocsBody';
@@ -272,7 +272,8 @@ export function individualAuthorSignatureStyleRequests(document:any,process:Proc
 /** Missing optional identification in older invitation/declaration models is added after the board. */
 export function coadvisorIdentificationRequests(document:any,process:ProcessData,type:string):any[]{
  const co=process.coorientador;
- if(!['CONVITE','DECLARACAO'].includes(type)||!co?.nome?.trim())return [];
+ if(!['CONVITE','DECLARACAO'].includes(type))return [];
+ if(type==='CONVITE'&&!co?.nome?.trim())return [];
  const paragraphs:Array<{node:any;tabId?:string}>=[];
  const walk=(node:any,tabId?:string)=>{
   if(!node||typeof node!=='object')return;
@@ -283,12 +284,30 @@ export function coadvisorIdentificationRequests(document:any,process:ProcessData
  };
  walk(document);
  const text=(node:any)=>node.paragraph.elements.map((element:any)=>element.textRun?.content||'').join('');
- if(paragraphs.some(({node})=>text(node).includes(co.nome.trim())))return [];
- const examiners=process.banca.filter(person=>person.email!==process.orientador.email&&person.email!==co.email);
- const last=paragraphs.filter(({node})=>examiners.some(person=>text(node).includes(person.nome.trim()))).at(-1);
+ if(type==='CONVITE'&&co&&paragraphs.some(({node})=>text(node).includes(co.nome.trim())))return [];
+ const examiners=process.banca.filter(person=>person.email!==process.orientador.email&&person.email!==co?.email);
+ const declarationDate=type==='DECLARACAO'?paragraphs.findIndex(({node})=>/^(?:Vitória\s*[-–—,]|Data:)/iu.test(text(node).trim())):-1;
+ const board=declarationDate>=0?paragraphs.slice(0,declarationDate):paragraphs;
+ const last=board.filter(({node})=>examiners.some(person=>person.nome.trim()&&text(node).includes(person.nome.trim()))).at(-1);
  if(!last)return [];
  const index=last.node.endIndex-1,scope=last.tabId?{tabId:last.tabId}:{};
- const line=`\n${facultyRole(co,'coorientador').replace(/^\p{L}/u,letter=>letter.toLocaleUpperCase('pt-BR'))}: ${academicName(co,'abbreviated')}`;
+ const role=facultyRole(co,'coorientador').toLocaleLowerCase('pt-BR');
+ const mention=co?.nome.trim()
+  ?`Participou também das atividades como ${facultyRole(recordedAcademicName(co),'coorientador').toLocaleLowerCase('pt-BR')} ${academicName(co,'abbreviated')}.`
+  :'';
+ if(type==='DECLARACAO'){
+  const legacy=board.find(({node,tabId})=>tabId===last.tabId&&node.startIndex>index&&/^(?:Coorientador(?:a)?(?:[ :]|$)|Participou também das atividades como coorientador(?:a)?\b)/iu.test(text(node).trim()));
+  if(legacy){
+   if(text(legacy.node).trim()===mention)return [];
+   const start=legacy.node.startIndex,end=legacy.node.endIndex-1;
+   return [
+    {deleteContentRange:{range:{startIndex:mention?start:start-1,endIndex:end,...scope}}},
+    ...(mention?[{insertText:{location:{index:start,...scope},text:mention}}]:[]),
+   ];
+  }
+  if(!mention)return [];
+ }
+ const line=type==='DECLARACAO'?`\n${mention}`:`\n${role.replace(/^\p{L}/u,letter=>letter.toLocaleUpperCase('pt-BR'))}: ${academicName(co,'abbreviated')}`;
  return [{insertText:{location:{index,...scope},text:line}},{updateTextStyle:{range:{startIndex:index+1,endIndex:index+line.length,...scope},textStyle:{bold:false},fields:'bold'}}];
 }
 

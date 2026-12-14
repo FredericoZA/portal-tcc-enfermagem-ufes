@@ -4,6 +4,7 @@ import {institutionalClosingRequests,institutionalClosingStyleRequests,assertInv
 import {DOCUMENT_ISSUER_LINES} from '../../src/utils/institutionalIdentity';
 import {adaptDocumentLanguage} from '../../src/utils/documentLanguage';
 import {DEMO_PROCESSES} from '../../src/services/demoSeed';
+import {coadvisorIdentificationRequests} from './documentPresentation';
 import {officialParticipantLines} from '../../src/utils/officialParticipants';
 
 function document(text:string){
@@ -84,4 +85,25 @@ test('declaration removes the old issuer block and keeps the date and signature'
  assert.equal(styles.length,4);
  assert.ok(styles.every(style=>style.updateParagraphStyle.paragraphStyle.alignment==='END'));
  assert.equal(styles[0].updateParagraphStyle.paragraphStyle.spaceAbove.magnitude,12);
+});
+
+
+test('declaration drops the centered issuer when the template stores it in one paragraph',()=>{
+ const source=['DECLARAÇÃO','Vitória - ES, quinta-feira, 15 de outubro de 2026.',
+  'Comissão de Trabalho de Conclusão de Curso do Departamento de Enfermagem',...DOCUMENT_ISSUER_LINES].join('\n');
+ const output=apply(source,institutionalClosingRequests(document(source),'DECLARACAO',issued));
+ assert.equal(output,['DECLARAÇÃO','Vitória - ES, quinta-feira, 15 de outubro de 2026.',...DOCUMENT_ISSUER_LINES].join('\n'));
+});
+
+test('declaration includes one separate coadvisor mention after the examiners when registered',()=>{
+ const p=structuredClone(DEMO_PROCESSES[0]);
+ p.coorientador={...p.orientador,nome:'Paula Souza',email:'paula@example.invalid',tratamento:'Professora',titulacao:'Doutora'};
+ const board=p.banca.filter(person=>person.email!==p.orientador.email);
+ assert.ok(board.length>0);
+ const source=['DECLARAÇÃO',...board.map(person=>`Examinador ${person.nome}`),'Vitória - ES, quinta-feira, 15 de outubro de 2026.'].join('\n');
+ const withMention=apply(source,coadvisorIdentificationRequests(document(source),p,'DECLARACAO'));
+ assert.match(withMention,/\nParticipou também das atividades como coorientadora Prof\.ª Dr\.ª Paula Souza\.\nVitória/u);
+ assert.deepEqual(coadvisorIdentificationRequests(document(withMention),p,'DECLARACAO'),[]);
+ p.coorientador=null;
+ assert.equal(apply(withMention,coadvisorIdentificationRequests(document(withMention),p,'DECLARACAO')),source);
 });
