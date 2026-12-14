@@ -2357,7 +2357,7 @@ button:has(svg[class*="lucide-trash"]) svg[class*="lucide-trash"] {
 .portal-tcc-document-card :is(button, .p-1\.5) { background: var(--portal-surface-inner); }
 .portal-tcc-record-title { padding: 8px 10px; background: var(--portal-surface-panel); }
 
-/* Compact record: process and participants occupy two medium-gray boxes. */
+/* Fichário: cartões claros sobre a folha cinza, com campos brancos. */
 .portal-tcc-cadastral { background: transparent; border: 0; box-shadow: none; }
 .portal-tcc-cadastral > div { padding: 0; }
 .portal-tcc-data-box, .portal-tcc-people-grid { padding: 14px; border: 1px solid var(--portal-border); border-radius: 9px; background: var(--portal-surface-card); }
@@ -2371,7 +2371,7 @@ button:has(svg[class*="lucide-trash"]) svg[class*="lucide-trash"] {
 .portal-tcc-people-grid { display: block; }
 .portal-tcc-people-grid > div { display: grid; grid-template-columns: 1fr 2fr 2fr 2fr; gap: 8px; align-items: center; text-align: center; padding: 8px; border-radius: 0; border-width: 0 0 1px; background: transparent; }
 .portal-tcc-people-grid :is(dt,dd) { margin: 0; text-align: center; }
-#repository-delivery-form fieldset > div, #acervo-digital-section section { background: var(--portal-surface-card); }
+
 @media (max-width: 640px) { .portal-tcc-people-grid > div { grid-template-columns: 1fr 2fr; } .portal-tcc-record-row { grid-template-columns: 1fr; } }
 
 .portal-inline-field { position: relative; display: flex; align-items: center; gap: 5px; min-width: 0; }
@@ -2381,11 +2381,17 @@ button:has(svg[class*="lucide-trash"]) svg[class*="lucide-trash"] {
 .portal-inline-field-editor { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .portal-inline-field-editor input { min-width: 0; }
 .portal-tcc-people-grid .portal-inline-field { justify-content: center; }
-#repository-delivery-form fieldset > div { background: var(--portal-surface-card); }
+
 @media (hover: none) { .portal-inline-field-pencil { opacity: 1; } }
 
 .portal-inline-field-trigger { display: inline-flex; align-items: center; gap: 5px; text-align: inherit; min-width: 0; cursor: text; }
-.portal-tcc-members-box { padding: 14px; background: var(--portal-surface-card); border: 1px solid var(--portal-border); border-radius: 9px; }
+.portal-tcc-members-box { border: 1px solid var(--portal-border); border-radius: 9px; }
+.portal-tcc-members-box,
+#evaluation-section > .portal-card,
+.portal-repository-grid > :is(div, section) {
+  background: var(--portal-surface-panel);
+  border-color: var(--portal-border);
+}
 .portal-tcc-members-box .portal-tcc-people-grid { padding: 0; border: 0; }
 .portal-inline-field-trigger { padding: 4px 6px; border: 1px solid var(--portal-border); border-radius: 5px; width: 100%; background: color-mix(in srgb, var(--portal-surface-inner) 30%, transparent); }
 
@@ -2395,8 +2401,6 @@ button:has(svg[class*="lucide-trash"]) svg[class*="lucide-trash"] {
 .portal-evaluation-standard-opinion:hover { background: #dfe5e9; }
 .portal-evaluation-standard-opinion:focus-visible { outline: 2px solid var(--portal-brand-header); outline-offset: 2px; }
 .portal-evaluation-standard-opinion:disabled { opacity: .6; }
-
-.portal-modal-header .portal-copy-feedback { color: var(--portal-text-dark); }
 
 /* Compact repository workspace: metadata spans the row; PDF uploads share it. */
 .portal-tcc-workspace-content:has(> #acervo-digital-section) { padding: 6px; }
@@ -2445,11 +2449,9 @@ button:has(svg[class*="lucide-trash"]) svg[class*="lucide-trash"] {
 .portal-illustrated-guide .portal-guide-task[aria-pressed="true"] { background: var(--portal-brand-header); color: white; border-color: var(--portal-brand-header); }
 
 
-/* Repositório: campos em branco gelo, preservando as caixas cinza e as escolhas ativas. */
-#acervo-digital-section { --portal-surface-inner: var(--portal-surface-page); }
-#acervo-digital-section :is(textarea, select, input:not([type="checkbox"])),
-#acervo-digital-section .portal-repository-choice:not(:has(input:checked)) {
-  background-color: var(--portal-surface-page);
+.portal-repository-choice:not(:has(input:checked)),
+.portal-tcc-cadastral .portal-inline-field-trigger {
+  background-color: var(--portal-surface-inner);
 }
 
 .portal-feedback-dialog[data-tone="warning"] { border-color: #b34b53; }
@@ -2527,7 +2529,7 @@ form[aria-labelledby="registration-title"] .portal-input[readonly] { background-
 .portal-members-table { width: 100%; min-width: 1000px; table-layout: fixed; border-collapse: separate; border-spacing: 0; font-size: var(--portal-type-content); line-height: 1.35; }
 .portal-members-table :is(th,td) { padding: 6px 7px; text-align: center; vertical-align: middle; border-bottom: 1px solid var(--portal-border); overflow-wrap: anywhere; }
 .portal-members-table thead th { padding-block: 7px; font-weight: 700; color: var(--portal-text-dark); background: var(--portal-surface-header); }
-.portal-members-table tbody > tr > :is(th,td) { background: var(--portal-border); }
+.portal-members-table tbody > tr > :is(th,td) { background: var(--portal-surface-inner); }
 .portal-members-table tbody th { font-weight: 600; color: var(--portal-text-muted); }
 .portal-members-table tbody tr:last-child > * { border-bottom: 0; }
 .portal-members-table .portal-inline-field-trigger { padding: 3px 5px; gap: 3px; }

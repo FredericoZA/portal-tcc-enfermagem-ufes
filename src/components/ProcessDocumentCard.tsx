@@ -200,9 +200,9 @@ export function ReservationReceiptCard({protocol, currentStatus, revision, downl
   </>;
 }
 
-export function ProcessDocumentsPanel({id = 'documents-panel-section', count, columns = 5, toolbar, notices, children}: {id?: string; count: number; columns?: 5 | 6; toolbar?: React.ReactNode; notices?: React.ReactNode; children: React.ReactNode}) {
+export function ProcessDocumentsPanel({id = 'documents-panel-section', count, columns = 5, notices, children}: {id?: string; count: number; columns?: 5 | 6; notices?: React.ReactNode; children: React.ReactNode}) {
   return <div id={id} className="portal-card overflow-hidden space-y-0">
-    <div className="px-4 pt-3 flex items-center justify-end gap-2"><div className="flex items-center gap-2">{toolbar}<span className="text-[11px] text-slate-500 font-medium">{count} documento(s)</span></div></div>
+    <div className="px-4 pt-3 text-right text-[11px] text-slate-500 font-medium">{count} documento(s)</div>
     <div className="p-3 sm:p-4 space-y-3">{notices}<div className="portal-process-documents-grid" data-columns={columns}>{children}</div></div>
   </div>;
 }

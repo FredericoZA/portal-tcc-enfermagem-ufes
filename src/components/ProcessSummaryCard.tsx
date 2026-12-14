@@ -212,7 +212,7 @@ export const ProcessSummaryCard: React.FC<ProcessSummaryProps> = ({
 
   return (
     <>
-      <section className="rounded-xl border border-slate-300 bg-[#dbe2e6] p-2.5 sm:p-3" aria-labelledby="process-summary-title">
+      <section className="rounded-xl border border-slate-300 bg-[var(--portal-surface-panel)] p-2.5 sm:p-3" aria-labelledby="process-summary-title">
         <h3 id="process-summary-title" className="mb-2 text-[12px] font-black text-slate-950">Dados do processo</h3>
         <div className="grid min-w-0 grid-cols-1 gap-x-3 gap-y-2 sm:grid-cols-12">
           <div className={`${compactField} sm:col-span-2`}>
@@ -248,7 +248,7 @@ export const ProcessSummaryCard: React.FC<ProcessSummaryProps> = ({
                 </button>
               </div>
             ) : (
-              <div className="rounded-md border border-slate-300 bg-white/60 px-2 py-1.5 text-center text-[11px] font-semibold text-slate-900">{process.titulo}</div>
+              <div className="rounded-md border border-slate-300 bg-[var(--portal-surface-inner)] px-2 py-1.5 text-center text-[11px] font-semibold text-slate-900">{process.titulo}</div>
             )}
           </div>
           <div className={`${compactField} sm:col-span-2`}>

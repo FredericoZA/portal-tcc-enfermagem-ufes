@@ -13,6 +13,6 @@
  */
 
 /* Submitted repository data reads as a record until Editar entrega. */
-#repository-delivery-form .portal-repository-locked .portal-input, #repository-delivery-form .portal-repository-locked textarea { background: var(--portal-surface-card, #e5e9eb); color: #334155; opacity: 1; cursor: default; }
+#repository-delivery-form .portal-repository-locked .portal-input, #repository-delivery-form .portal-repository-locked textarea { color: #334155; opacity: 1; cursor: default; }
 
-#repository-delivery-form[data-delivery-locked="true"] select { background: var(--portal-surface-card, #e5e9eb); color: #334155; opacity: 1; }
+#repository-delivery-form[data-delivery-locked="true"] select { color: #334155; opacity: 1; }

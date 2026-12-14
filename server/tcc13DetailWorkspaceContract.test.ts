@@ -22,6 +22,9 @@ test('cabeçalho do detalhe mantém somente ações operacionais solicitadas',()
   const page=read('src/pages/ProcessoDetailPage.tsx');
   const header=page.slice(page.indexOf('<header className="portal-modal-header'),page.indexOf('</header>',page.indexOf('<header className="portal-modal-header')));
   assert.doesNotMatch(header,/showHeaderRoleBadge|Admin Master|Reabrir avaliação|RotateCcw/);
+  assert.doesNotMatch(page,/Copiar link do trabalho|copyProcessLink/);
+  assert.match(header,/Escolher documentos para baixar/);
+  assert.equal(page.match(/aria-label="Escolher documentos para baixar"/g)?.length,1);
   assert.match(header,/Abrir histórico de auditoria/);
   assert.match(header,/Excluir trabalho/);
 });
