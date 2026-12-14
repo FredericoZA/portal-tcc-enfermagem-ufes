@@ -2468,11 +2468,13 @@ button:has(svg[class*="lucide-trash"]) svg[class*="lucide-trash"] {
 @media (prefers-reduced-motion: reduce) { .portal-operation-progress { animation: none; width: 100%; opacity: .6; } }
 
 
-/* Share upload rows so missing files still reserve their filename space. */
-.portal-repository-file-card { display: grid; grid-template-rows: auto auto minmax(2.5em, 1fr) auto; gap: 12px; }
-.portal-repository-file-status { margin: 0; min-height: 2.5em; }
+/* Align publication choices before the optional attachment rows. */
+.portal-repository-file-card { display: grid; align-content: start; gap: 12px; }
 @media (min-width: 640px) {
-  .portal-repository-file-card { grid-row: span 4; grid-template-rows: subgrid; }
+  @supports (grid-template-rows: subgrid) {
+    .portal-repository-file-card { grid-row: span 2; grid-template-rows: subgrid; }
+    .portal-repository-grid:has(.portal-repository-file-attachment) > .portal-repository-file-card { grid-row: span 3; }
+  }
 }
 
 
