@@ -12,15 +12,6 @@ export class UnsafeUploadError extends Error {
 }
 
 const EICAR_SIGNATURE = 'X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*';
-const PDF_ACTIVE_MARKERS = [
-  /\/JavaScript\b/i,
-  /\/JS\b/i,
-  /\/Launch\b/i,
-  /\/EmbeddedFile\b/i,
-  /\/RichMedia\b/i,
-  /\/SubmitForm\b/i,
-  /\/ImportData\b/i,
-];
 const DANGEROUS_EMBEDDED_EXTENSION = /\.(?:bin|exe|dll|js|jse|vbs|vbe|ps1|psm1|cmd|bat|msi|com|scr|jar|hta|chm|lnk|iso)$/i;
 const MAX_DOCX_ENTRIES = 2000;
 const MAX_DOCX_UNCOMPRESSED_BYTES = 120 * 1024 * 1024;
@@ -40,11 +31,6 @@ async function assertSafePdf(bytes: Buffer): Promise<void> {
     throw new UnsafeUploadError('O PDF está incompleto ou não possui marcador de término válido.');
   }
   if (bytes.length > 50 * 1024 * 1024) throw new UnsafeUploadError('O PDF excede o limite de 50 MB.');
-  const text = bytes.toString('latin1');
-  const marker = PDF_ACTIVE_MARKERS.find((pattern) => pattern.test(text));
-  if (marker) {
-    throw new UnsafeUploadError('O PDF contém recurso ativo ou incorporado não permitido pelo Portal.');
-  }
   try { await inspectPdfInWorker(bytes); }
   catch (error) { throw new UnsafeUploadError(error instanceof Error ? error.message : 'Não foi possível verificar o PDF.'); }
 }

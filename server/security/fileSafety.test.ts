@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import JSZip from 'jszip';
 import { deflateSync } from 'node:zlib';
-import { PDFDocument, PDFName } from 'pdf-lib';
+import { PDFDocument, PDFName, PDFString } from 'pdf-lib';
 import { assertSafeUploadedDocument, UnsafeUploadError } from './fileSafety';
 
 function pdf(body = '1 0 obj << /Type /Catalog >> endobj') {
@@ -24,6 +24,25 @@ async function docx(options: { macro?: boolean; externalRelationship?: string; r
 test('aceita PDF estruturalmente simples sem conteúdo ativo', async () => {
   const document = await PDFDocument.create(); document.addPage();
   await assert.doesNotReject(assertSafeUploadedDocument(Buffer.from(await document.save()), 'PDF'));
+});
+
+test('aceita PDF com link HTTPS de referência bibliográfica', async () => {
+  const document = await PDFDocument.create();
+  const page = document.addPage();
+  page.drawText('Referência bibliográfica');
+  const link = document.context.obj({
+    Type: 'Annot',
+    Subtype: 'Link',
+    Rect: [0, 0, 200, 20],
+    A: {
+      S: 'URI',
+      URI: PDFString.of('https://example.org/referencias/JS-2026'),
+    },
+  });
+  page.node.addAnnot(document.context.register(link));
+
+  const bytes = Buffer.from(await document.save({ useObjectStreams: false }));
+  await assert.doesNotReject(assertSafeUploadedDocument(bytes, 'PDF'));
 });
 
 test('bloqueia JavaScript e arquivos incorporados em PDF', async () => {
