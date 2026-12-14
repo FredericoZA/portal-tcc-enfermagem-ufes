@@ -1,6 +1,6 @@
 import React from 'react';
 import type {EmailRecipientRole} from '../types/integrationStudio';
-import {EMAIL_RECIPIENT_ROLES,getEmailRecipientSelection} from '../utils/emailRecipientRoles';
+import {documentEmailRoleSelection,EMAIL_RECIPIENT_ROLES,getEmailRecipientSelection} from '../utils/emailRecipientRoles';
 
 export const EMAIL_RECIPIENT_ROLE_LABELS:Record<EmailRecipientRole,string>={
   RESERVATION_RESPONSIBLE:'Responsável pela reserva',
@@ -20,8 +20,13 @@ export function emailRecipientSummary(template:RecipientTemplate):string{
 
 export function EmailRecipientRolePicker({template,onChange}:{template:RecipientTemplate;onChange:(value:{recipientRoles?:EmailRecipientRole[];ccRoles?:EmailRecipientRole[]})=>void}){
   const selection=getEmailRecipientSelection(template);
+  if(documentEmailRoleSelection(template.id)){
+    return <div aria-label="Destinatários automáticos" className="space-y-1 text-xs text-slate-700">
+      <p>{emailRecipientSummary(template)}</p>
+      {selection.recipientRoles.includes('COADVISOR')&&<p>Coorientador quando presente na defesa.</p>}
+    </div>;
+  }
   const personalRequest=template.id==='email-reserva';
-  const invitation=template.id==='email-convite';
   const change=(field:'recipientRoles'|'ccRoles',roles:EmailRecipientRole[])=>onChange({[field]:roles});
   return <div className="space-y-2" aria-label="Destinatários por papel">
     <div className="grid gap-3 sm:grid-cols-2">
@@ -34,7 +39,7 @@ export function EmailRecipientRolePicker({template,onChange}:{template:Recipient
           <div className="space-y-1">
             {(personalRequest ? selected : EMAIL_RECIPIENT_ROLES).map(role => {
               const checked = selected.includes(role);
-              const required = personalRequest || (invitation && field === 'recipientRoles' && role === 'EXAMINERS');
+              const required = personalRequest;
               const otherField = field === 'recipientRoles' ? 'ccRoles' : 'recipientRoles';
               const inOtherField = selection[otherField].includes(role);
               return <label key={role} className="flex min-h-8 items-center gap-2 text-xs text-slate-800">
@@ -51,7 +56,6 @@ export function EmailRecipientRolePicker({template,onChange}:{template:Recipient
       })}
     </div>
     {personalRequest?<p className="text-xs text-slate-600">O pedido de aceite segue para o responsável pelo local: contato central nas salas administradas ou orientador em outro local. Configure os demais destinatários no aviso informativo da solicitação.</p>:<>
-      {invitation&&!selection.recipientRoles.includes('EXAMINERS')&&<p role="alert" className="text-xs font-semibold text-[var(--portal-danger)]">O convite deve ter os examinadores em Para.</p>}
       {!selection.recipientRoles.length&&!selection.legacyRecipient&&<p role="alert" className="text-xs font-semibold text-[var(--portal-danger)]">Selecione ao menos um destinatário em Para.</p>}
       <p className="text-xs text-slate-600">Os e-mails vêm dos contatos centrais e dos participantes do TCC. Papéis sem participante são ignorados. A cópia de auditoria segue a configuração em Integrações e Plataforma.</p>
     </>}

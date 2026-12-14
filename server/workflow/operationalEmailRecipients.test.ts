@@ -17,13 +17,13 @@ test('cadastro e agendamento confirmado vão apenas aos autores e orientador',()
  assert.deepEqual(reservationCopies(p,department).sort(),participants.sort());assert.deepEqual(operationalEmailRecipients('email-assinatura-ata',p,department,[p.aluno1.email]).sort(),participants.sort());
  assert.deepEqual(operationalEmailRecipients('custom-notice',p,department,['configured@example.invalid']),['configured@example.invalid']);
 });
-test('aviso de ata assinada é enviado uma vez aos autores e orientador',async()=>{
+test('aviso de ata assinada é enviado uma vez aos participantes da defesa',async()=>{
  const studio={revision:1,docTemplates:[],formTemplates:[],matrixColumns:[],matrixRows:[],emailTemplates:[{id:'email-entrega-repositorio',recipient:'outro@example.invalid',subject:'Entrega',body:'Prezados autores,'}],workflowStages:[{id:'signed',triggerEvent:'SIGNATURE_COMPLETED',actions:[{id:'delivery',type:'email',refId:'email-entrega-repositorio'}]}]} as any;
  const deliveries:any[]=[];
  const ports={createDocument:async()=>({}),createFormTask:async()=>({}),resolveEmailRecipients:({template,recipients}:any)=>operationalEmailRecipients(template.id,p,department,recipients),sendEmail:async(input:any)=>{deliveries.push(input);return{externalId:'delivery-1'};}};
  const context={process:p,eventCode:'SIGNATURE_COMPLETED',actorEmail:department,actorRoles:[]};
  const run=await executeWorkflowEvent(studio,context,ports);
- assert.equal(run.status,'COMPLETED');assert.equal(deliveries.length,1);assert.deepEqual([...deliveries[0].to].sort(),[...participants].sort());
+ assert.equal(run.status,'COMPLETED');assert.equal(deliveries.length,1);assert.deepEqual([...deliveries[0].to].sort(),[...participants,...p.banca.filter(person=>person.funcao!=='ORIENTADOR').map(person=>person.email.toLowerCase())].sort());
  await executeWorkflowEvent(studio,{...context,completedActions:run.actions},ports);assert.equal(deliveries.length,1);
 });
 test('cópia do pedido aos participantes contém só o link do processo, nunca a autorização do departamento',()=>{
@@ -49,10 +49,10 @@ test('convite coletivo coloca os dois examinadores em Para e somente os demais e
  assert.ok(copies.includes(master));
  assert.ok(to.every(email=>!copies.includes(email)));
  const all=[...to,...copies];
- for(const email of [...participants,...guests.map(person=>person.email.toLowerCase()),...(p.coorientador?.email?[p.coorientador.email.toLowerCase()]:[])])assert.ok(all.includes(email));
+ for(const email of [...participants,...guests.map(person=>person.email.toLowerCase())])assert.ok(all.includes(email));
  assert.throws(()=>operationalEmailRecipients('email-convite',{...p,banca:[guests[0],guests[0]]},department,[]),/dois convidados/);
  const withCoadvisor={...p,coorientador:{nome:'Coorientador Exemplo',email:'coorientador@example.invalid',siape:'',instituicao:''}};
- assert.ok(invitationEmailCopies(withCoadvisor,master).includes('coorientador@example.invalid'));
+ assert.ok(!invitationEmailCopies(withCoadvisor,master).includes('coorientador@example.invalid'));
 });
 test('convite coletivo distingue os links dos examinadores e do orientador',()=>{
  for(const recipient of operationalEmailRecipients('email-convite',p,department,[])){

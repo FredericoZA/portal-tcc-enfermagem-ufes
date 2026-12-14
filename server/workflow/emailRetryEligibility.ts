@@ -3,10 +3,17 @@ import type { ProcessData, SignatureJob } from '../../src/types';
 import { effectiveDefenseReservationStatus } from '../../src/utils/defenseReservationState';
 import { isReservationDecisionEmail, operationalEmailRouting } from '../../src/utils/studioOperationalCatalog';
 import { repositoryDeliveryReady } from '../../src/utils/repositoryDeliveryEmail';
-import { documentSignatureCompleted } from '../../src/utils/documentSignatureState';
+import { documentSignatureCompleted, signatureDocumentRevision } from '../../src/utils/documentSignatureState';
 import { declarationReady, ataArchived } from './gates';
 
 export type EmailRetryBlocker = { code: string; error: string };
+
+export function archivedTermNoticeCurrent(process:ProcessData,jobs:SignatureJob[],jobId?:string):boolean{
+  if(!jobId||!process.acervo?.submittedAt||!(process.acervo.publishFullWork||process.acervo.publishExpandedAbstract))return false;
+  return jobs.some(job=>job.id===jobId&&job.processId===process.id&&job.documentType==='TERMO'&&
+    job.sourceDataRevision===signatureDocumentRevision(process,'TERMO')&&job.status==='ARCHIVED'&&
+    Boolean(job.driveSignedFileId&&job.signedSha256));
+}
 
 /** A communication retry must still describe the currently completed academic event. */
 export function operationalEmailRetryBlocker(
@@ -53,8 +60,11 @@ export function operationalEmailRetryBlocker(
   )) {
     return { code: 'TERM_NOTICE_NOT_CURRENT', error: 'O aviso do Termo exige entrega registrada, publicação autorizada e ata arquivada.' };
   }
+  if(template==='email-termo-assinado'&&!archivedTermNoticeCurrent(process,jobs,record.workflowEventVariables?.SIGNED_DOCUMENT_JOB_ID)){
+    return {code:'SIGNED_TERM_NOTICE_NOT_CURRENT',error:'O aviso exige o Termo de Autorização vigente, assinado e arquivado.'};
+  }
   const declarationArchived = template === 'email-conclusao' && jobs.some(job =>
-    job.processId===process.id && job.documentType==='DECLARACAO' && job.sourceDataRevision===process.dataRevision &&
+    job.processId===process.id && job.documentType==='DECLARACAO' && job.sourceDataRevision===signatureDocumentRevision(process,'DECLARACAO') &&
     job.status==='ARCHIVED' && Boolean(job.driveSignedFileId));
   if (template === 'email-conclusao' && (process.status !== 'CONCLUIDO' || !declarationReady(process, jobs) || !declarationArchived)) {
     return { code: 'COMPLETION_NOTICE_NOT_CURRENT', error: 'O aviso final aguarda a conclusão do processo com os documentos exigidos.' };

@@ -2,14 +2,14 @@ import test from 'node:test';import assert from 'node:assert/strict';
 import {withOperationalCatalog,OPERATIONAL_EMAIL_CATALOG,OPERATIONAL_EMAIL_ROUTING,operationalEmailVariant} from '../src/utils/studioOperationalCatalog';
 import {processEmailMessage} from '../src/utils/processEmailMessage';
 import {DEMO_PROCESSES} from '../src/services/demoSeed';
-test('catalog identifies eight operational templates and retains the legacy department template and Master edits',()=>{
+test('catalog identifies nine operational templates and retains the legacy department template and Master edits',()=>{
  const original={emailTemplates:[{id:'email-reserva',body:'Texto do Master',subject:'Reserva'}],formTemplates:[{id:'form-reserva-aluno',title:'Cadastro'}]};
- const result=withOperationalCatalog(original as any);assert.equal(result.emailTemplates.length,9);assert.deepEqual(Object.keys(OPERATIONAL_EMAIL_ROUTING),OPERATIONAL_EMAIL_CATALOG.map(item=>item[0]).filter(id=>id!=='email-resposta-departamento'));assert.equal(result.formTemplates.length,2);assert.equal(result.emailTemplates[0].body,'Texto do Master');assert.deepEqual(withOperationalCatalog(result),result);assert.equal(original.emailTemplates.length,1);
+ const result=withOperationalCatalog(original as any);assert.equal(result.emailTemplates.length,10);assert.deepEqual(Object.keys(OPERATIONAL_EMAIL_ROUTING),OPERATIONAL_EMAIL_CATALOG.map(item=>item[0]).filter(id=>id!=='email-resposta-departamento'));assert.equal(result.formTemplates.length,2);assert.equal(result.emailTemplates[0].body,'Texto do Master');assert.deepEqual(withOperationalCatalog(result),result);assert.equal(original.emailTemplates.length,1);
  assert.equal(operationalEmailVariant('email-reserva',false,false),'email-reserva-autores');assert.equal(operationalEmailVariant('email-comprovante-reserva',true,false),'email-comprovante-reserva');assert.equal(operationalEmailVariant('email-comprovante-reserva',false,true),'email-local-indisponivel');
 });
 test('Master edits to an email variant reach the actual shared delivery renderer',()=>{
  const p=DEMO_PROCESSES[0],catalog=withOperationalCatalog({} as any);const template=catalog.emailTemplates.find((t:any)=>t.id==='email-reserva-autores');template.body='Prezados autores e orientador,\n\nMensagem revisada para <<PROTOCOLO>>.';template.operationalCatalogEditable=true;
- const result=processEmailMessage({process:p,recipient:p.aluno1.email,subject:'Solicitação',text:'Legado',templateId:'email-reserva',eventCode:'TCC_CREATED',baseUrl:'https://example.invalid',courseName:'Curso',studio:catalog});assert.match(result.text,/Mensagem revisada/);assert.ok(result.text.includes(p.protocolo));assert.ok(OPERATIONAL_EMAIL_CATALOG.length===9);
+ const result=processEmailMessage({process:p,recipient:p.aluno1.email,subject:'Solicitação',text:'Legado',templateId:'email-reserva',eventCode:'TCC_CREATED',baseUrl:'https://example.invalid',courseName:'Curso',studio:catalog});assert.match(result.text,/Mensagem revisada/);assert.ok(result.text.includes(p.protocolo));
 });
 
 test('legacy reservation copy is aligned with the form workflow without overwriting custom text',()=>{

@@ -21,7 +21,8 @@ export function processEmailGuidance(process:Pick<ProcessData,'id'|'protocolo'|'
  const authority=advisorApproval===true?'orientador':advisorApproval===false?'departamento':local?(isManagedDefenseLocation(local)?'departamento':'orientador'):'responsável pelo local';
  const reservationNotice=templateId!=='email-entrega-repositorio'&&(templateId==='email-reserva'||templateId==='email-instrucoes-cadastro'||(event==='TCC_CREATED'&&!['email-convite','email-confirmacao'].includes(templateId)));
  const termAfterDelivery='Havendo publicação autorizada, a ASTEN enviará por e-mail o link individual para assinatura do Termo de Autorização a cada autor e ao orientador. Se preferirem assinar pelo Gov.br, acessem Documentos administrativos e selecionem Gov.br no cartão do termo.';
- const concise=templateId==='email-confirmacao'?['Autores: confiram a data, o horário e o local em Dados do processo.',ADVISOR_DEFENSE_DAY_GUIDANCE,ATA_SIGNATURE_EMAIL_GUIDANCE]:
+ const concise=templateId==='email-termo-assinado'?['Abra Documentos administrativos para consultar o Termo de Autorização assinado.']:
+ templateId==='email-confirmacao'?['Autores: confiram a data, o horário e o local em Dados do processo.',ADVISOR_DEFENSE_DAY_GUIDANCE,ATA_SIGNATURE_EMAIL_GUIDANCE]:
 templateId==='email-reserva'?reservationEmailInstructions():
 templateId==='email-entrega-repositorio'?[`Autores:\n• Na aba Repositório acadêmico, preencham o resumo e as palavras-chave, enviem os PDFs finais e escolham quais arquivos autorizam publicar.\n• Confirmem a entrega. ${termAfterDelivery}`,'Observação: a entrega pode ser feita por qualquer um dos autores.','Orientador: acompanhe a entrega. Se optarem pelo Gov.br, reúna as assinaturas dos autores e a sua no mesmo PDF e devolva o arquivo completo pelo Portal.']:
  reservationNotice?[`Autores e orientador: aguardem a resposta do ${authority}, que será encaminhada automaticamente por e-mail.`]:

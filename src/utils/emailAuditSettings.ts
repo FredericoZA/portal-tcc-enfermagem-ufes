@@ -30,7 +30,8 @@ export function emailAuditTypeForTemplate(templateId?: string): EmailAuditType {
     case 'email-convite': return 'committee-invitation';
     case 'email-entrega-repositorio': return 'signed-minutes';
     case 'email-conclusao': return 'declaration';
-    case 'email-assinatura-termo': return 'authorization-term';
+    case 'email-assinatura-termo':
+    case 'email-termo-assinado': return 'authorization-term';
     case 'email-reserva':
     case 'email-reserva-autores':
     case 'email-comprovante-reserva':

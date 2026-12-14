@@ -70,3 +70,17 @@ test('revisão registrada impede reconstruir uma mensagem operacional com dados 
   assert.equal(operationalEmailRetryBlocker(mail,process,[]),undefined);
   assert.equal(operationalEmailRetryBlocker(message('custom-audit-notice'),process,[]),undefined);
 });
+
+test('signed term retry requires consent and the archived artifact of the current revision',()=>{
+ const process=processFixture();
+ process.acervo={submittedAt:'2026-12-14T15:00:00Z',publishFullWork:false,publishExpandedAbstract:false};
+ const job={id:'signed-term',processId:process.id,documentType:'TERMO',status:'ARCHIVED',
+  sourceDataRevision:process.dataRevision,driveSignedFileId:'fixture-term',signedSha256:'a'.repeat(64)} as SignatureJob;
+ const mail={...message('email-termo-assinado'),workflowEventVariables:{SIGNED_DOCUMENT_JOB_ID:job.id}};
+ assert.equal(operationalEmailRetryBlocker(mail,process,[job])?.code,'SIGNED_TERM_NOTICE_NOT_CURRENT');
+ process.acervo.publishExpandedAbstract=true;
+ assert.equal(operationalEmailRetryBlocker(mail,process,[job]),undefined);
+ for(const invalid of [{...job,signedSha256:undefined},{...job,sourceDataRevision:job.sourceDataRevision-1}]){
+  assert.equal(operationalEmailRetryBlocker(mail,process,[invalid])?.code,'SIGNED_TERM_NOTICE_NOT_CURRENT');
+ }
+});

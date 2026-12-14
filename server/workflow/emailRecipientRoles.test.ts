@@ -5,9 +5,9 @@ import {studioEmailPreview,studioSampleProcess} from '../../src/utils/studioRunt
 import {executeWorkflowEvent} from './runtime';
 const process={...studioSampleProcess(),avaliacao:{status:'PENDENTE'}} as ReturnType<typeof studioSampleProcess>;
 const responsible='room@example.invalid',president='president@example.invalid';
-test('all eight native templates retain display defaults without modifying legacy data',()=>{
- const expected:Record<string,string[]>={'email-reserva':['RESERVATION_RESPONSIBLE'],'email-reserva-autores':['AUTHORS','ADVISOR'],'email-comprovante-reserva':['RESERVATION_RESPONSIBLE','AUTHORS','ADVISOR'],'email-local-indisponivel':['RESERVATION_RESPONSIBLE','AUTHORS','ADVISOR'],'email-convite':['EXAMINERS'],'email-entrega-repositorio':['AUTHORS','ADVISOR'],'email-assinatura-termo':['AUTHORS','ADVISOR'],'email-conclusao':['AUTHORS','ADVISOR','COADVISOR','EXAMINERS','COMMISSION_PRESIDENT']};
- for(const [id,roles]of Object.entries(expected)){const template={id,recipient:'legacy@example.invalid'};assert.deepEqual(getEmailRecipientSelection(template).recipientRoles,roles);assert.equal(configuredEmailAudience(template,process,responsible,president),undefined);assert.equal(template.recipient,'legacy@example.invalid');}
+test('native templates provide display defaults without modifying legacy data',()=>{
+ const expected:Record<string,string[]>={'email-reserva':['RESERVATION_RESPONSIBLE'],'email-reserva-autores':['AUTHORS','ADVISOR'],'email-comprovante-reserva':['AUTHORS','ADVISOR'],'email-local-indisponivel':['RESERVATION_RESPONSIBLE','AUTHORS','ADVISOR'],'email-convite':['EXAMINERS'],'email-entrega-repositorio':['AUTHORS','ADVISOR','EXAMINERS','COADVISOR'],'email-assinatura-termo':['AUTHORS','ADVISOR'],'email-termo-assinado':['AUTHORS','ADVISOR'],'email-conclusao':['ADVISOR','EXAMINERS','COADVISOR']};
+ for(const [id,roles]of Object.entries(expected)){const template={id,recipient:'legacy@example.invalid'};assert.deepEqual(getEmailRecipientSelection(template).recipientRoles,roles);if(!['email-comprovante-reserva','email-convite','email-entrega-repositorio','email-termo-assinado','email-conclusao'].includes(id))assert.equal(configuredEmailAudience(template,process,responsible,president),undefined);assert.equal(template.recipient,'legacy@example.invalid');}
 });
 test('explicit To/Cc role groups resolve current participants, exclude duplicate Cc and preserve optional participants',()=>{
  const template={id:'custom',recipientRoles:['AUTHORS','ADVISOR'],ccRoles:['AUTHORS','EXAMINERS','COMMISSION_PRESIDENT']};
@@ -24,7 +24,7 @@ test('custom legacy literals remain visible until roles intentionally replace th
  assert.deepEqual(getEmailRecipientSelection({id:'custom',recipient:'{{ALUNO_1_EMAIL}}, {{ORIENTADOR_EMAIL}}'}).recipientRoles,['AUTHORS','ADVISOR']);
 });
 test('preview uses only synthetic resolved recipients from the same structured role selection',()=>{
- const preview=studioEmailPreview({emailTemplates:[{id:'email-entrega-repositorio',subject:'Entrega',body:'Olá',recipientRoles:['COMMISSION_PRESIDENT'],ccRoles:['AUTHORS']}]},'email-entrega-repositorio');
+ const preview=studioEmailPreview({emailTemplates:[{id:'custom-delivery',subject:'Entrega',body:'Olá',recipientRoles:['COMMISSION_PRESIDENT'],ccRoles:['AUTHORS']}]},'custom-delivery');
  assert.deepEqual(preview.to,['presidencia@example.invalid']);assert.deepEqual(preview.cc,[process.aluno1.email,process.aluno2!.email]);
 });
 test('custom workflow sends one grouped message for selected roles, without requiring raw recipient syntax',async()=>{
@@ -36,7 +36,7 @@ test('custom workflow sends one grouped message for selected roles, without requ
 });
 
 test('preview tolerates temporarily empty To roles and recovers after selecting a new group',()=>{
- const template={id:'email-entrega-repositorio',subject:'Entrega',body:'Corpo de demonstração',recipientRoles:[],ccRoles:['AUTHORS']} as any;
+ const template={id:'custom-delivery',subject:'Entrega',body:'Corpo de demonstração',recipientRoles:[],ccRoles:['AUTHORS']} as any;
  const studio={emailTemplates:[template]};
  const empty=studioEmailPreview(studio,template.id);
  assert.deepEqual(empty.to,[]);assert.deepEqual(empty.cc,[]);assert.match(empty.recipientError||'',/Selecione ao menos um papel/);

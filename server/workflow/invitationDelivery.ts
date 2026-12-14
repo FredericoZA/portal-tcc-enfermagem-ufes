@@ -22,7 +22,7 @@ export function invitationActionsWithAcknowledgement(run:WorkflowRun,mail:EmailD
 }
 
 /** A file pointer or an unrelated email is never proof that the board was invited. */
-export function confirmedInvitationDelivery(process:ProcessData,run:WorkflowRun,emails:readonly EmailDeliveryRecord[],audience?:{to?:string[];cc?:string[]}):EmailDeliveryRecord|undefined{
+export function confirmedInvitationDelivery(process:ProcessData,run:WorkflowRun,emails:readonly EmailDeliveryRecord[],audience?:{to?:string[];cc?:string[]},recordedAudience?:{to?:string[];cc?:string[]}):EmailDeliveryRecord|undefined{
  if(run.eventCode!=='LOCATION_CONFIRMED'||run.status==='FAILED_VALIDATION'||run.processId!==process.id||run.sourceDataRevision!==process.dataRevision)return;
  const ids=new Set(run.actions.filter(action=>action.kind==='EMAIL'&&action.status==='COMPLETED').flatMap(action=>String(action.externalId||'').split(',')));
  const sameLetter=Boolean(process.defesa.invitationDriveFileId&&run.actions.some(action=>action.kind==='DOCUMENT'
@@ -37,13 +37,17 @@ export function confirmedInvitationDelivery(process:ProcessData,run:WorkflowRun,
  if(!linked.length)return;
  const examiners=operationalEmailRecipients('email-convite',process,'',[]);
  const normalize=(emails:readonly string[])=>new Set(emails.map(email=>email.trim().toLowerCase()));
- const expected=normalize(audience?.to??examiners);
- if(examiners.some(email=>!expected.has(email)))return;
- const copies=[...normalize(audience?.cc??invitationEmailCopies(process))].filter(email=>!expected.has(email));
- const confirmed=linked.filter(mail=>{
-  const to=new Set([mail.recipient,...(mail.additionalRecipients||[])].map(email=>email.trim().toLowerCase()));
-  const cc=new Set((audience?.cc!==undefined?(mail.workflowCc??mail.cc??[]):mail.cc||[]).map(email=>email.trim().toLowerCase()));
-  return to.size===expected.size&&[...expected].every(email=>to.has(email))&&copies.every(email=>cc.has(email))&&(audience?.cc===undefined||cc.size===copies.length);
- });
- return confirmed.length===1?confirmed[0]:undefined;
+ const matches=(mail:EmailDeliveryRecord,selection:typeof audience)=>{
+  const expected=normalize(selection?.to??examiners);
+  if(examiners.some(email=>!expected.has(email)))return false;
+  const copies=[...normalize(selection?.cc??invitationEmailCopies(process))].filter(email=>!expected.has(email));
+  const to=normalize([mail.recipient,...(mail.additionalRecipients||[])]);
+  const cc=normalize(selection?.cc!==undefined?(mail.workflowCc??mail.cc??[]):mail.cc||[]);
+  return to.size===expected.size&&[...expected].every(email=>to.has(email))&&copies.every(email=>cc.has(email))&&(selection?.cc===undefined||cc.size===copies.length);
+ };
+ const current=linked.filter(mail=>matches(mail,audience));
+ if(current.length===1)return current[0];
+ if(current.length>1||!recordedAudience)return;
+ const recorded=linked.filter(mail=>matches(mail,recordedAudience));
+ return recorded.length===1?recorded[0]:undefined;
 }

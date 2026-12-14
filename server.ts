@@ -77,7 +77,7 @@ import {publicAcademicDocuments,assertPublicAcademicPdf} from './server/publicAc
 import {withConsolidatedEmailNotifications,withApplicableProcessEmails,processEmailApplicable,finalProcessEmailKey,isConsolidatedEmailNotice} from './src/utils/consolidatedEmailNotifications';
 import {operationalEmailRecipients,invitationEmailCopies} from './server/workflow/operationalEmailRecipients';
 import {configuredEmailAudience,validateEmailRecipientSelection} from './src/utils/emailRecipientRoles';
-import {operationalEmailRetryBlocker,type EmailRetryBlocker} from './server/workflow/emailRetryEligibility';
+import {archivedTermNoticeCurrent,operationalEmailRetryBlocker,type EmailRetryBlocker} from './server/workflow/emailRetryEligibility';
 import {workflowRetryBlocker,nativeFormRetryEvent} from './server/workflow/retryEligibility';
 import {confirmedInvitationDelivery,invitationActionsWithAcknowledgement} from './server/workflow/invitationDelivery';
 import {currentReservationArchive,hasStableInvitationRecoveryIdentity,selectConfirmedInvitationRecovery} from './server/workflow/confirmedInvitationRecovery';
@@ -1392,7 +1392,7 @@ async function resumeWorkflowAfterNativeFormArchive(process:ProcessData,formType
     if(recorded&&!hasStableInvitationRecoveryIdentity(process,recorded))throw new Error('A tentativa anterior do convite não possui uma identidade de arquivo confirmada. Confira o registro antes de retomar.');
     const sameContext=recorded?.sourceDataRevision===process.dataRevision&&recorded?.studioRevision===currentSettings.integrationStudio?.revision;
     const eventActor=sameContext&&recorded?.actorEmail?recorded.actorEmail:(process.defesa.departmentResponse?.respondedBy||actorEmail);
-    const acknowledged=recorded&&confirmedInvitationDelivery(process,recorded,emailDeliveriesStore,selectedEmailAudience(process,'email-convite'));
+    const acknowledged=recorded&&confirmedInvitationDelivery(process,recorded,emailDeliveriesStore,selectedEmailAudience(process,'email-convite'),selectedEmailAudience(process,'email-convite',undefined,true));
     if(process.defesa.invitationSentAt&&(!sameContext||!acknowledged))throw new Error('Confira a entrega confirmada e a revisão original antes de retomar as ações pendentes.');
     if(recorded?.status==='COMPLETED'&&await finalizeConfirmedInvitation(process,recorded,eventActor))return;
     const prior=recorded&&acknowledged?{...recorded,actions:invitationActionsWithAcknowledgement(recorded,acknowledged)}:recorded;
@@ -1516,17 +1516,18 @@ function emailStudioWithPublicImages(){
  for(const design of Object.values(studio.emailDesigns||{})){design.logoUrl=logo;design.heroImageUrl=asset(design.heroImageUrl);}
  return studio;
 }
-function selectedEmailAudience(process:ProcessData,templateId:string|undefined,studio=currentSettings.integrationStudio){
- if(templateId==='email-conclusao')return{to:operationalEmailRecipients(templateId,process,'',[],currentSettings.commissionPresidentEmail),cc:[]};
+function selectedEmailAudience(process:ProcessData,templateId:string|undefined,studio=currentSettings.integrationStudio,recordedInvitation=false){
  const template=studio?.emailTemplates?.find(item=>workflowEmailTemplateId(String(item.id||''))===templateId);
  const responsible=templateId==='email-reserva'?reservationApproverEmail(process,studio):(isManagedDefenseLocation(process.defesa.local,currentSettings.defenseLocationCatalog?.entries)?configuredRoomReservationDepartmentEmail(studio):normalizeEmail(process.orientador.email));
- return configuredEmailAudience(template,process,responsible,currentSettings.commissionPresidentEmail);
+ return configuredEmailAudience(template?{...template,id:templateId}:{id:templateId},process,responsible,currentSettings.commissionPresidentEmail,recordedInvitation);
 }
 function currentEmailRetryBlocker(record:EmailDeliveryRecord,process?:ProcessData):EmailRetryBlocker|undefined{
  if(record.templateId==='email-comprovante-por-link')return{code:'EMAIL_RECEIPT_LINK_USE_DOCUMENT',error:'Para enviar novamente, consulte o comprovante vigente em Documentos administrativos.'};
  if(record.communicationCopy)return{code:'EMAIL_COPY_USE_ORIGINAL',error:'Consulte a comunicação original para autorizar outra cópia.'};
  if(!process)return{code:'EMAIL_PROCESS_UNAVAILABLE',error:'O processo associado não está disponível para reconstruir o e-mail.'};
  if(isConsolidatedEmailNotice(String(record.workflowEventCode||''),record.templateId))return{code:'EMAIL_CONSOLIDATED',error:'Este aviso foi reunido com outra mensagem da etapa. Consulte a comunicação atual do processo.'};
+ const stateBlocker=operationalEmailRetryBlocker(record,process,signatureJobsStore);
+ if(record.templateId==='email-convite'&&stateBlocker)return stateBlocker;
  let audience:ReturnType<typeof selectedEmailAudience>;
  try{audience=selectedEmailAudience(process,record.templateId==='email-reserva'&&normalizeEmail(record.recipient)!==reservationApproverEmail(process)?'email-reserva-autores':record.templateId);}catch{return{code:'EMAIL_RECIPIENT_CHANGED',error:'Confira os papéis e contatos atuais antes de retomar o envio.'};}
  if(audience){
@@ -1535,7 +1536,7 @@ function currentEmailRetryBlocker(record:EmailDeliveryRecord,process?:ProcessDat
   const actualCc=[...new Set(record.workflowCc||[])].map(normalizeEmail).sort();
   const expectedCc=[...new Set(audience.cc??actualCc)].sort();
   if(JSON.stringify(actualTo)!==JSON.stringify(expectedTo)||JSON.stringify(actualCc)!==JSON.stringify(expectedCc))return{code:'EMAIL_RECIPIENT_CHANGED',error:'Os destinatários selecionados mudaram desde a tentativa original. Consulte a comunicação atual do processo.'};
-  return operationalEmailRetryBlocker(record,process,signatureJobsStore);
+  return stateBlocker;
  }
  if(operationalEmailRouting(record.templateId)||record.templateId==='email-resposta-departamento'){
   try{
@@ -1554,7 +1555,7 @@ function currentEmailRetryBlocker(record:EmailDeliveryRecord,process?:ProcessDat
    }
   }catch{return{code:'EMAIL_RECIPIENT_CHANGED',error:'Confira os destinatários atuais na ficha do TCC antes de solicitar outra tentativa.'};}
  }
- return operationalEmailRetryBlocker(record,process,signatureJobsStore);
+ return stateBlocker;
 }
 
 function currentEmailCommunicationCopyBlocker(record:EmailDeliveryRecord,process?:ProcessData):EmailRetryBlocker|undefined{
@@ -1570,6 +1571,7 @@ async function sendTrackedPortalEmail(input:{process?:ProcessData;requestedBy?:s
  const process=input.process;
  if(process&&!processEmailApplicable(process,input.templateId))throw new Error('O Termo de Autorização não se aplica: nenhuma publicação foi autorizada.');
  if(process&&isConsolidatedEmailNotice(String(input.workflowEventCode||''),input.templateId))throw new Error('Este aviso foi reunido com outra mensagem da etapa e não será enviado separadamente.');
+ if(input.templateId==='email-termo-assinado'&&(!process||!archivedTermNoticeCurrent(process,signatureJobsStore,input.workflowEventVariables?.SIGNED_DOCUMENT_JOB_ID)))throw new Error('O aviso aguarda o arquivamento do Termo de Autorização assinado.');
  if(input.templateId==='email-conclusao'&&process?.status!=='CONCLUIDO')throw new Error('O aviso final aguarda a conclusão das assinaturas e o arquivamento dos documentos.');
  const auditCopyEmail=await configuredAuditRecipient(emailAuditTypeForTemplate(input.templateId));
  if(!process)return dispatchTrackedEmail({...input,html:withEmailImages(currentSettings.integrationStudio,input.templateId,input.html,input.text,publicPortalBaseUrl()),attachments:[]},{send:sendGmailMessage,journal:emailDeliveryJournal,auditCopyEmail});
@@ -1691,7 +1693,7 @@ async function completeReservationFollowup(process:ProcessData,actor:string,revi
 async function finalizeConfirmedInvitation(process:ProcessData,run:WorkflowRun,actor:string):Promise<boolean>{
  if(process.defesa.invitationSentAt)return true;
  if(reservationReceiptStatus(process)!=='CONFIRMADO'||!process.defesa.invitationDriveFileId||currentReservationArchive(process,formArchiveJobsStore)?.status!=='ARCHIVED')return false;
- const delivered=confirmedInvitationDelivery(process,run,emailDeliveriesStore,selectedEmailAudience(process,'email-convite'));
+ const delivered=confirmedInvitationDelivery(process,run,emailDeliveriesStore,selectedEmailAudience(process,'email-convite'),selectedEmailAudience(process,'email-convite',undefined,true));
  if(!delivered)return false;
  const before={defesa:process.defesa,etapaAtual:process.etapaAtual,status:process.status,updatedAt:process.updatedAt};
  const previousActions=run.actions;
@@ -2661,22 +2663,38 @@ async function finishArchivedSignature(job:SignatureJob,actorEmail:string):Promi
       job.postArchivePending=undefined;job.lastError=undefined;await persistPortalStateDurably();return;
     }
     await publishArchivedAdministrativeOriginal(process,job);
-    if(declarationReady(process,signatureJobsStore)){
+    let noticePending=false;
+    if(job.documentType==='ATA')await runEvent('SIGNATURE_COMPLETED').catch(()=>{noticePending=true;});
+    const readyForDeclaration=declarationReady(process,signatureJobsStore);
+    if(readyForDeclaration){
       if(process.acervo?.publicationState!=='PUBLIC')await syncAuthorizedPublication(process,actorEmail);
       const change=process.acervo?.publicationChange;
       if(job.documentType==='TERMO'&&change?.signatureJobId===job.id&&change.status==='AWAITING_SIGNATURE'){
         change.status='COMPLETED';change.completedAt=new Date().toISOString();change.lastError=undefined;
       }
-      if(job.documentType!=='DECLARACAO'&&process.status!=='CONCLUIDO'){
-        await runEvent('PUBLICATION_CLEARED');
-        await executeAutomaticAsten(process,'DECLARACAO',actorEmail);
-      }
+    }
+    if(job.documentType==='TERMO'&&processEmailApplicable(process,'email-termo-assinado')){
+      try{
+        const [recipient]=reservationCopies(process,'');
+        const message=await sendTrackedPortalEmail({
+          process,requestedBy:actorEmail,recipient,templateId:'email-termo-assinado',
+          subject:`[Portal TCC] Termo de Autorização assinado · ${process.protocolo}`,
+          text:'Prezados autores e orientador,\n\nO Termo de Autorização foi assinado e arquivado. Consulte o PDF em Documentos administrativos.',
+          workflowEventVariables:{SIGNED_DOCUMENT_JOB_ID:job.id},
+          idempotencyKey:`signed-term:${job.id}`,
+        });
+        noticePending=message.status!=='ACCEPTED_BY_GMAIL';
+      }catch{noticePending=true;}
+    }
+    if(readyForDeclaration&&job.documentType!=='DECLARACAO'&&process.status!=='CONCLUIDO'){
+      await runEvent('PUBLICATION_CLEARED');
+      await executeAutomaticAsten(process,'DECLARACAO',actorEmail);
     }
     updateProcessCompletion(process.id);
     await persistPortalStateDurably();
     await publishAuthorizedAcademicOriginals(process);
-    await runEvent('SIGNATURE_COMPLETED');
     if(job.documentType==='DECLARACAO'&&process.status==='CONCLUIDO')await runEvent('PROCESS_COMPLETED');
+    if(noticePending)throw new Error('O aviso do documento assinado aguarda nova tentativa.');
     job.postArchivePending=undefined;
     job.lastError=undefined;
   }catch{
@@ -7665,7 +7683,7 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
     if(run.studioRevision!==revision&&req.body?.reviewedStudioRevision!==revision)return res.status(409).json({error:'O Estúdio mudou. Confira a nova revisão e confirme a retomada; ações já concluídas serão preservadas.'});
     if(signatureJobsStore.some(job=>job.processId===portalProcess.id&&['CREATING','UNCERTAIN'].includes(job.providerCreationState||'')&&!job.providerEnvelopeId))return res.status(409).json({error:'Confira primeiro o envelope Asten com resultado incerto. A retomada não pode criar outra assinatura.'});
     const confirmedInvitationContinuation=run.eventCode==='LOCATION_CONFIRMED'&&run.studioRevision===revision
-      &&Boolean(confirmedInvitationDelivery(portalProcess,run,emailDeliveriesStore,selectedEmailAudience(portalProcess,'email-convite')));
+      &&Boolean(confirmedInvitationDelivery(portalProcess,run,emailDeliveriesStore,selectedEmailAudience(portalProcess,'email-convite'),selectedEmailAudience(portalProcess,'email-convite',undefined,true)));
     const retryBlocker=workflowRetryBlocker(portalProcess,run.eventCode,signatureJobsStore,run.sourceDataRevision,confirmedInvitationContinuation);
     if(retryBlocker)return res.status(409).json({error:retryBlocker,code:'WORKFLOW_RETRY_NOT_ELIGIBLE'});
     const native:Record<string,ProcessFormArchiveType>={TCC_CREATED:'CADASTRO_INICIAL',LOCATION_CONFIRMED:'CONFIRMACAO_LOCAL'};
