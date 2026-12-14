@@ -1,3 +1,4 @@
+import {DocumentModelError} from '../../src/utils/documentModelErrors';
 import {nativeWorkflowActivity} from '../../src/utils/nativeWorkflowActivities';
 import {isWorkflowExecutionEvent,workflowExecutionEvent} from '../../src/utils/workflowExecutionTrigger';
 import {formRecipientRoles,validateFormRecipientSelection} from '../../src/utils/formRecipientRoles';
@@ -453,6 +454,7 @@ export async function executeWorkflowEvent(
         status: 'FAILED',
         startedAt: actionStartedAt, completedAt: new Date().toISOString(),
         error: error instanceof Error ? error.message : 'Falha desconhecida.',
+        ...(error instanceof DocumentModelError ? {documentModelErrorCode:error.code} : {}),
         ...(failedExternalId ? { externalId: failedExternalId } : {})
       });
       // O fluxo é sequencial e fail-closed: nenhuma ação posterior pode ser

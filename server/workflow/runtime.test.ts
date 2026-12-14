@@ -254,3 +254,17 @@ test('unsupported activity trigger fails compilation and cannot dispatch an exte
  assert.ok(compileWorkflow(value).issues.some(issue=>issue.path.endsWith('.executionEvent')));
  assert.deepEqual(calls,[]);
 });
+
+test('uma divergência do modelo chega à retomada sem expor erros internos nem prosseguir com o envio',async()=>{
+ const {DocumentModelError}=await import('../../src/utils/documentModelErrors');
+ const {safeRepositorySignatureError}=await import('./automaticRepositorySignatureRecovery');
+ for(const error of [new DocumentModelError('DOCUMENT_MODEL_CONTENT_CHANGED'),new Error('detalhe interno')]){
+  const run=await executeWorkflowEvent(studioFixture,{process:processFixture,actorEmail:processFixture.aluno1.email,actorRoles:['STUDENT'],eventCode:'TCC_CREATED'},{
+   async createDocument(){throw error;},async sendEmail(){assert.fail();},async createFormTask(){assert.fail();}
+  });
+  assert.equal(run.actions.length,1);
+  const result=safeRepositorySignatureError(undefined,true,run);
+  assert.equal(result.lastErrorCode,error instanceof DocumentModelError?error.code:'WORKFLOW_PENDING');
+  assert.doesNotMatch(result.lastError,/detalhe interno/);
+ }
+});
