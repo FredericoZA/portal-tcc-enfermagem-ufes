@@ -1,6 +1,6 @@
 export { defenseLocationKey as normalizeDefenseLocation } from './reservationLocation';
 
-/** Every defense reserves exactly 1h30 in the agenda, independently of document dates. */
+/** The agenda and the defense minutes use the same scheduled interval. */
 export const DEFENSE_DURATION_MINUTES = 90;
 export function defenseEndAt(startAt:string):string {
   return new Date(Date.parse(startAt)+DEFENSE_DURATION_MINUTES*60_000).toISOString();

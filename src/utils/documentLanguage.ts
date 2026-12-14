@@ -4,7 +4,7 @@ import {removeAtaLocationTime} from './legacyTextProcessing';
 import {publicationAuthorizationVariables} from './publicationAuthorization';
 import type {ProcessData} from '../types';
 import {academicName,plainPersonName,facultyRole,authorGrammar,personPresentationVariables} from './personPresentation';
-import {ataClosingSentence,spellOutAtaClocks} from './ataClosingTime';
+import {ataClosingSentence,applyAtaSchedule} from './ataClosingTime';
 import {formatDateNumericWithWeekday,formatTime24h} from './formatters';
 const matchCase=(sample:string,value:string)=>sample.split('(')[0].trim()===sample.split('(')[0].trim().toLocaleUpperCase('pt-BR')?value.toLocaleUpperCase('pt-BR'):/^[A-ZÁÀÂÃÉÊÍÓÔÕÚÇ]/.test(sample)?value[0].toLocaleUpperCase('pt-BR')+value.slice(1):value;
 const escape=(value:string)=>value.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
@@ -115,7 +115,7 @@ export function adaptDocumentLanguage(text:string,p:ProcessData,type:string):str
    const coName=academicName(p.coorientador,'abbreviated');
    out=out.replace(new RegExp(`Participou também\\s+(?:a|o)\\s+coorientador(?:a)?\\s+${escape(coName)}\\.\\s*`,'giu'),'');
   }
-  out=spellOutAtaClocks(removeAtaLocationTime(out));
+  out=applyAtaSchedule(removeAtaLocationTime(out),p.defesa.startAt);
   out=out.replace(/Nada mais havendo a tratar,\s*(?:às? [^,]+?\s)?foi encerrada a sessão e lavrada a presente ata,?\s*que (?:será assinada(?: por quem de direito)?|segue para ser assinada)\.?/gi,()=>ataClosingSentence(p.defesa.startAt));
   out=out.replace(/(?<=[.!?])\.?[ \t\r\n\u000b]+(?=Nada mais havendo a tratar,)/giu,' ');
  }

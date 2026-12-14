@@ -2,7 +2,7 @@ import {institutionalClosingRequests,institutionalClosingStyleRequests,assertInv
 import {institutionalLogoRequests,institutionalHeadingRequests} from './institutionalLogo';
 import {ataPageLayoutRequests,numberAtaLines} from '../documents/ataLayout';
 import {ataSignatureColumnRequests,assertAtaSignatureColumnReadback,assertAtaSignatureTabs,ataSignatureTextBlock} from './ataSignatureColumns';
-import {spellOutAtaClocks} from '../../src/utils/ataClosingTime';
+import {applyAtaSchedule} from '../../src/utils/ataClosingTime';
 import {ATA_CLOSING_PHRASE, ataClosingPhraseIndex} from '../../src/utils/ataEditorialWording';
 import {prepareAtaDocxTabs} from './ataDocxTabs';
 import {documentMainBody,bodyEditRequests} from './googleDocsBody';
@@ -476,7 +476,7 @@ export async function renderGoogleDriveTemplateToPdf(input: GoogleTemplateRender
         const text=draft&&rows.length
           ? [...draft.lines.slice(0,draft.start),...rows,...draft.lines.slice(draft.end)].join('\n')
           : input.documentText;
-        mergedDocument=await editNativeAta(fetchImpl,input.accessToken,temporaryFileId,mergedDocument,spellOutAtaClocks(text));
+        mergedDocument=await editNativeAta(fetchImpl,input.accessToken,temporaryFileId,mergedDocument,applyAtaSchedule(text,input.presentation.process.defesa.startAt));
       }
       documentText=documentMainBody(mergedDocument)?.text;
     }
