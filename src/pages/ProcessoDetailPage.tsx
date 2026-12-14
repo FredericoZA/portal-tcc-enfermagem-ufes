@@ -1069,7 +1069,7 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
     if (doc.status === 'COM_ERRO') statusDescription = 'A comissão deve conferir a pendência de assinatura.';
 
     const progress=doc.signatureProgress||documentSignatureProgress(process,doc,signatureJobs);
-    const showSignerChecklist = signatureOpen && signatureAccessConfirmed && !isDownloadable && signingJob &&
+    const showSignerChecklist = (type === 'ATA' || type === 'TERMO') && signatureOpen && signatureAccessConfirmed && !isDownloadable && signingJob &&
       hasPendingSigners(signingJob) && (!progress || progress.signed < progress.total);
     const pendingSignature=Boolean(progress?.generated&&!isDownloadable&&!termDeclined);
     if(pendingSignature&&progress){
