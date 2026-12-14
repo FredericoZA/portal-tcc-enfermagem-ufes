@@ -28,6 +28,25 @@ for(const id of ['email-reserva','email-reserva-autores','email-comprovante-rese
   assert.deepEqual([...new Set([first.recipient,...first.additionalRecipients])],finalTo);
   assert.deepEqual([...first.cc],[]);
   assert.equal(first.idempotencyKey,id);
+  const prior={processId:process.id,templateId:id,recipient:process.aluno1.email,
+   idempotencyKey:`process-completed:${process.id}:${process.dataRevision}`,status:'ACCEPTED_BY_GMAIL',
+   subject:'[Portal TCC] Assinaturas concluídas e documentos disponíveis | TCC',dispatchState:'SENDING',dispatchLeaseUntil:'2020-01-01T00:00:00Z'};
+  context.emailDeliveriesStore.push(prior);
+  const resume=()=>send({process,recipient:president,templateId:id,subject:'Fixture',text:'Fixture',idempotencyKey:'legacy'});
+  await resume();
+  assert.equal(sent.length,1);
+  prior.status='RETRY';
+  prior.dispatchLeaseUntil='2999-01-01T00:00:00Z';
+  await resume();
+  assert.equal(sent.length,1);
+  prior.dispatchLeaseUntil='2020-01-01T00:00:00Z';
+  await resume();
+  assert.equal(sent.length,2);
+  assert.deepEqual([...new Set([sent[1].recipient,...sent[1].additionalRecipients])],finalTo);
+  assert.equal(prior.recipient,process.aluno1.email);
+  prior.subject='Declaração de participação';
+  await resume();
+  assert.equal(sent.length,2);
   return;
  }
  const audience=configuredEmailAudience(template,process,responsible,president)!;

@@ -22,7 +22,9 @@ export function withConsolidatedEmailNotifications(source:IntegrationStudioSetti
  if(notifyFinal&&!templates.some(template=>template.id===FINAL_PROCESS_EMAIL_ID))templates.push({id:FINAL_PROCESS_EMAIL_ID,name:'Declaração de participação na banca assinada',recipient:'{{BANCA_EMAILS}}, {{ORIENTADOR_EMAIL}}',subject:'[Portal TCC] Declaração de participação na banca assinada · <<PROTOCOLO>>',body:'Prezados membros da banca,\n\nA declaração de participação na banca foi assinada. Consulte o PDF em Documentos administrativos.',attachments:[],attachmentModes:{}});
  return {...source,emailTemplates:templates,workflowStages:stages};
 }
-export function finalProcessEmailKey(process:Pick<ProcessData,'id'|'dataRevision'>){return `process-completed:${process.id}:${process.dataRevision}`;}
+// The signed declaration is addressed to the board. Never reuse the delivery
+// record (and primary recipient) of the former general completion notice.
+export function finalProcessEmailKey(process:Pick<ProcessData,'id'|'dataRevision'>){return `signed-declaration:${process.id}:${process.dataRevision}`;}
 export function isConsolidatedEmailNotice(eventCode='',templateId=''){
  return ['email-assinatura-registrada','email-instrucoes-cadastro','email-confirmacao','email-assinatura-declaracao','email-assinatura-ata'].includes(templateId)||eventCode.toUpperCase()==='SIGNATURE_COMPLETED'&&templateId!==REPOSITORY_DELIVERY_EMAIL_ID;
 }

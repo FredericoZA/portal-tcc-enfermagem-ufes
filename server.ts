@@ -1581,8 +1581,18 @@ async function sendTrackedPortalEmail(input:{process?:ProcessData;requestedBy?:s
  const finalNotice=input.templateId==='email-conclusao';
  const finalKey=finalNotice?finalProcessEmailKey(process):undefined;
  if(finalKey){
-  const prior=emailDeliveriesStore.find(record=>record.processId===process.id&&record.templateId==='email-conclusao'
-    &&record.idempotencyKey.startsWith(finalKey+':')&&(record.status==='ACCEPTED_BY_GMAIL'||record.dispatchState==='SENDING'||record.dispatchState==='UNCERTAIN'));
+  const legacyKey=`process-completed:${process.id}:${process.dataRevision}`;
+  const prior=emailDeliveriesStore.find(record=>{
+    if(record.processId!==process.id||record.templateId!=='email-conclusao')return false;
+    if(record.idempotencyKey===legacyKey){
+      if(record.status==='ACCEPTED_BY_GMAIL')return true;
+      // A stalled general update is distinct from the board-only declaration.
+      // Preserve its ledger entry. Never replay it to the former recipients.
+      if(record.subject.startsWith('[Portal TCC] Assinaturas concluídas e documentos disponíveis | ')&&
+         record.dispatchLeaseUntil&&Date.parse(record.dispatchLeaseUntil)<Date.now())return false;
+    }else if(!record.idempotencyKey.startsWith(legacyKey+':')&&!record.idempotencyKey.startsWith(finalKey+':'))return false;
+    return record.status==='ACCEPTED_BY_GMAIL'||record.dispatchState==='SENDING'||record.dispatchState==='UNCERTAIN';
+  });
   if(prior)return prior;
  }
  const selected=selectedEmailAudience(process,selectedTemplateId);

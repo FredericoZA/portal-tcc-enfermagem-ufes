@@ -17,6 +17,9 @@ test('consolidação remove avisos genéricos e duplicados, preservando entrega 
 test('declaração assinada tem um envio para a banca por revisão, independentemente de novas execuções',async()=>{
  const studio=withConsolidatedEmailNotifications({...source,workflowStages:source.workflowStages.map((s:any)=>({...s,actions:s.actions.filter((a:any)=>a.type==='email')}))});
  const records=new Map<string,any>(),delivered:string[][]=[];const president='president@example.invalid';
+ const legacyKey=`process-completed:${p.id}:${p.dataRevision}`;
+ const legacy={idempotencyKey:legacyKey,recipient:p.aluno1.email,dispatchState:'SENDING',status:'RETRY'};
+ records.set(legacyKey,legacy);
  const ports={createDocument:async()=>({}),createFormTask:async()=>({}),resolveEmailRecipients:({template,recipients}:any)=>operationalEmailRecipients(template.id,p,'department@example.invalid',recipients,president),sendEmail:async(input:any)=>{
   const recipient=input.to[0],key=finalProcessEmailKey(p);
   const mail=await dispatchTrackedEmail({processId:p.id,recipient,additionalRecipients:input.to.slice(1),subject:input.subject,text:input.text,idempotencyKey:key},{journal:{findByIdempotencyKey:async k=>records.get(k)||null,save:async r=>{records.set(r.idempotencyKey,r);}},send:async()=>{delivered.push(input.to);return{id:'gmail-local-fixture'};}});return{externalId:mail.id};}};
@@ -24,6 +27,8 @@ test('declaração assinada tem um envio para a banca por revisão, independente
  assert.equal((await executeWorkflowEvent(studio,context,ports)).status,'COMPLETED');
  const expected=operationalEmailRecipients('email-conclusao',p,'',[],president);assert.deepEqual(delivered,[expected]);assert.ok(!delivered.flat().some(email=>['department@example.invalid',p.aluno1.email,p.aluno2?.email,president].includes(email)));
  await executeWorkflowEvent(studio,{...context,actorEmail:president},ports);assert.equal(delivered.length,1);
+ assert.equal(records.get(legacyKey),legacy);
+ assert.equal(records.get(finalProcessEmailKey(p)).recipient,p.orientador.email);
  assert.notEqual(finalProcessEmailKey(p),finalProcessEmailKey({...p,dataRevision:p.dataRevision+1}));
 });
 
