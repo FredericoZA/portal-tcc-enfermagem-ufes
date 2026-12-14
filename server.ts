@@ -97,7 +97,7 @@ import {assertCurrentSignatureRecipients,canReturnGovbrDocument,signatureJobMatc
 import {signatureDocumentRevision} from './src/utils/documentSignatureState';
 import {unsignedAtaPreviewSource} from './src/utils/unsignedAtaPreview';
 import {inspectAstenDelivery} from './server/integrations/astenReadiness';
-import {documentVariables} from './src/utils/documentVariables';
+import {documentVariables,documentDefenseDateTime} from './src/utils/documentVariables';
 import {adaptDocumentLanguage} from './src/utils/documentLanguage';
 import {authorNames,orderedAuthors,academicName,STUDENT_TREATMENTS,FACULTY_TREATMENTS,COMMITTEE_TREATMENTS,ACADEMIC_DEGREES} from './src/utils/personPresentation';
 import {localReviewFilesEnabled,sourceFilesAccessToken,sourceFilesFolder,uploadSourceFile,downloadSourceFile} from './server/localReviewFiles';
@@ -107,7 +107,7 @@ import {googleModelReference,googleFolderReference} from './server/googleModelRe
 import replicationModelHandler from './server/vercel/replication-model';
 import runtimeAssetHandler from './server/vercel/runtime-asset';
 import {auditChanges,sanitizeProcessAudit} from './src/utils/processAudit';
-import {ataClosingTime} from './src/utils/ataClosingTime';
+import {ataClosingTime,ataTimePhrase,ataClosingSentence} from './src/utils/ataClosingTime';
 import {withDeclarationAfterTerm} from './src/utils/declarationWorkflow';
 import {withRepositoryDeliveryEmail,repositoryDeliveryReady,repositoryDeliveryEmailKey,REPOSITORY_DELIVERY_EMAIL_ID,REPOSITORY_DELIVERY_READY} from './src/utils/repositoryDeliveryEmail';
 import {localReviewData} from './server/localReviewData';
@@ -1191,7 +1191,7 @@ async function recordSignatureOperationInAccountView(res:express.Response,email:
   await persistPortalStateDurably();
 }
 function buildOfficialTemplateReplacements(p:ProcessData,verificationCode?:string,extraVariables?:Record<string,unknown>,documentType?:string):Record<string,string>{
-  const students=authorNames(p);const banca=(p.banca||[]).map(item=>`${academicName(item)}${item.instituicao?` (${item.instituicao})`:''}`).join(', ');const date=p.defesa?.startAt?formatDateExtensoWithWeekday(p.defesa.startAt):'';const time=p.defesa?.startAt?formatTime24h(p.defesa.startAt):'';const dateTime=[date,time&&`às ${time}`].filter(Boolean).join(' ');const local=p.defesa?.local||'';const result=p.avaliacao?.resultadoLabel||p.avaliacao?.resultadoCode||'';const replacements:Record<string,string>={
+  const students=authorNames(p);const banca=(p.banca||[]).map(item=>`${academicName(item)}${item.instituicao?` (${item.instituicao})`:''}`).join(', ');const {date,time,dateTime}=documentDefenseDateTime(p.defesa?.startAt,documentType);const local=p.defesa?.local||'';const result=p.avaliacao?.resultadoLabel||p.avaliacao?.resultadoCode||'';const replacements:Record<string,string>={
     CAMPO_01:students,CAMPO_02:p.titulo,CAMPO_03:p.orientador.nome,CAMPO_04:dateTime,CAMPO_06:banca,CAMPO_07_LOCAL:local,CAMPO_09:result,CAMPO_10:'',CAMPO_11:p.avaliacao?.parecer||'',CAMPO_12:p.protocolo,CAMPO_13:p.driveFolderUrl||'',CAMPO_COORIENTADOR:p.coorientador?.nome||'',
     ALUNOS_NOMES:students,ALUNO_NOME:p.aluno1.nome,NOME_ALUNO:p.aluno1.nome,ALUNO_2_NOME:p.aluno2?.nome||'',ALUNO_3_NOME:p.aluno3?.nome||'',ALUNO_MATRICULA:'',ALUNO_EMAIL:p.aluno1.email,EMAIL_ALUNO:p.aluno1.email,TCC_TITULO:p.titulo,TITULO_TRABALHO:p.titulo,ORIENTADOR_NOME:p.orientador.nome,NOME_ORIENTADOR:p.orientador.nome,COORIENTADOR_NOME:p.coorientador?.nome||'',DEFESA_DATA_HORA_EXTENSO:dateTime,DEFESA_DATA:date,DATA_DEFESA:date,DEFESA_HORA:time,DEFESA_LOCAL:local,LOCAL_DEFESA:local,BANCA_NOMES:banca,AVALIACAO_RESULTADO:result,AVALIACAO_NOTA:'',AVALIACAO_PARECER:p.avaliacao?.parecer||'',PROTOCOLO:p.protocolo,DRIVE_PASTA_URL:p.driveFolderUrl||'',PALAVRAS_CHAVE:p.acervo?.palavrasChave?.join('; ')||'',RESUMO_SINTETICO:p.acervo?.resumoSintese||'',PUBLICAR_TRABALHO_COMPLETO:p.acervo?.publishFullWork?'SIM':'NÃO',PUBLICAR_RESUMO_EXPANDIDO:p.acervo?.publishExpandedAbstract?'SIM':'NÃO',VALIDACAO_CODIGO:verificationCode||'',VALIDACAO_URL:verificationCode&&publicPortalBaseUrl()?`${publicPortalBaseUrl()}/validar/${verificationCode}`:'',
     'Hora de Início da Defesa':time,
@@ -1233,7 +1233,7 @@ async function renderOfficialTemplatePdf(p:ProcessData,type:'CONVITE'|'ATA'|'TER
   if(p.id!=='model-preview'&&localDocumentModelsEnabled()){
     const closing=p.avaliacao.ataNarrative?.closingPhrase||ataClosingReplacement(p.avaliacao.closingWording)?.replace||ATA_CLOSING_PHRASE;
     const summary=type==='ATA'
-      ?[documentPreviewSummary(type,p),`Defesa em ${formatDateExtensoWithWeekday(p.defesa.startAt)} às ${formatTime24h(p.defesa.startAt)} em ${p.defesa.local}.`,`Conceito: ${p.avaliacao.resultadoLabel||''}`,ataOpinionText(p.avaliacao.parecer||'',p.avaliacao.ataNarrative),`Foi ${closing}.`].filter(Boolean).join('\n')
+      ?[documentPreviewSummary(type,p),`${ataTimePhrase(p.defesa.startAt).replace(/^à/,"À")} do dia ${formatDateExtensoWithWeekday(p.defesa.startAt)}, em ${p.defesa.local}, foi instalada a sessão.`,`Conceito: ${p.avaliacao.resultadoLabel||''}`,ataOpinionText(p.avaliacao.parecer||'',p.avaliacao.ataNarrative),ataClosingSentence(p.defesa.startAt,closing)].filter(Boolean).join('\n')
       :[documentPreviewSummary(type,p),p.defesa.local].filter(Boolean).join('\n');
     const body=adaptDocumentLanguage((type==='ATA'&&ataDocumentText)||summary,p,type);
     onDocumentText?.(body);

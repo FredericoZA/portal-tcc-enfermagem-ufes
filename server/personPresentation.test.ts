@@ -49,13 +49,13 @@ test('agreement distinguishes one woman, two women, mixed authors and unclassifi
  const p=fixture();assert.equal(personPresentationVariables(p).RESULTADO_CONCORDANTE,'Aprovada');p.aluno2={...p.aluno1,nome:'Ana Ferreira'};let vars=personPresentationVariables(p);assert.equal(vars.ALUNOS_REFERENCIA,'as graduandas');assert.equal(vars.RESULTADO_CONCORDANTE,'Aprovadas');p.aluno2.tratamento='Aluno';vars=personPresentationVariables(p);assert.equal(vars.ALUNOS_REFERENCIA,'os graduandos');assert.equal(vars.ALUNOS_VERBO_APRESENTAR,'expuseram');p.aluno2=null;p.aluno1.tratamento=undefined;assert.equal(personPresentationVariables(p).ALUNOS_REFERENCIA,'a pessoa autora');
 });
 test('ata closing includes defense plus one hour, removes old formula and handles midnight',()=>{
- const p=fixture(),text='Nada mais havendo a tratar, foi encerrada a sessão e lavrada a presente ata que será assinada por quem de direito.';const out=adaptDocumentLanguage(text,p,'ATA');assert.match(out,/às 15:00/);assert.match(out,/que segue para ser assinada\./);assert.doesNotMatch(out,/por quem de direito/);assert.equal(adaptDocumentLanguage(out,p,'ATA'),out);
+ const p=fixture(),text='Nada mais havendo a tratar, foi encerrada a sessão e lavrada a presente ata que será assinada por quem de direito.';const out=adaptDocumentLanguage(text,p,'ATA');assert.match(out,/às quinze horas/);assert.match(out,/que segue para ser assinada\./);assert.doesNotMatch(out,/por quem de direito/);assert.equal(adaptDocumentLanguage(out,p,'ATA'),out);
  p.defesa.startAt='2026-10-15T23:30:00-03:00';assert.match(adaptDocumentLanguage(text,p,'ATA'),/às 00:30/);
 });
 test('ata continues the opinion without a paragraph break and removes a duplicated period',()=>{
  const p=fixture(),text='A banca registrou o parecer.. Nada mais havendo a tratar, foi encerrada a sessão e lavrada a presente ata que será assinada.';
  const output=adaptDocumentLanguage(text,p,'ATA');
- assert.match(output,/parecer\. Nada mais havendo a tratar, às 15:00 foi encerrada a sessão e lavrada a presente ata, que segue para ser assinada\./);
+ assert.match(output,/parecer\. Nada mais havendo a tratar, às quinze horas foi encerrada a sessão e lavrada a presente ata, que segue para ser assinada\./);
  assert.equal(adaptDocumentLanguage(output,p,'ATA'),output);
 });
 test('new native fields precede names, preserve choices and validate a complete new payload',()=>{
@@ -129,7 +129,7 @@ test('temporary Google copy receives grammar and body formatting corrections for
    assert.ok(rightAligned.includes('Comissão de Trabalho de Conclusão de Curso'));
    assert.ok(rightAligned.includes('Departamento de Enfermagem'));
   }
-  if(documentType==='ATA'){assert.match(text,/às 15:00/);assert.doesNotMatch(text,/por quem de direito/);}
+  if(documentType==='ATA'){assert.match(text,/às quinze horas/);assert.doesNotMatch(text,/por quem de direito/);}
  }
 });
 
@@ -167,10 +167,10 @@ test('legacy registration keeps treatment and degree next to the corresponding n
 
 test('ata screenshot: date alone, abbreviated names, no numbered members and no comma before colon',()=>{
  const p=fixture();p.banca=[{id:'b2',nome:'Beatriz Santos',email:'b@example.invalid',tratamento:'Professora',titulacao:'Mestra',funcao:'EXAMINER_2'},{id:'b3',nome:'Rafael Lima',email:'r@example.invalid',tratamento:'Professor',titulacao:'Doutor',funcao:'EXAMINER_3'}];
- const source='Professora Doutora Maria Oliveira, apresentando os demais examinadores, : Professora Mestra Beatriz Santos e Professor Doutor Rafael Lima.\nVitória - ES, 15 de outubro de 2026 às 15:00.\n2º Examinador(a)\n3º Integrante da banca';
+ const source='Professora Doutora Maria Oliveira, apresentando os demais examinadores, : Professora Mestra Beatriz Santos e Professor Doutor Rafael Lima.\nVitória - ES, 15 de outubro de 2026 às quinze horas.\n2º Examinador(a)\n3º Integrante da banca';
  const out=adaptDocumentLanguage(source,p,'ATA');
  assert.match(out,/Prof\.ª Dr\.ª Maria Oliveira/);assert.match(out,/examinadores: Prof\.ª Ma\. Beatriz Santos e Prof\. Dr\. Rafael Lima/);
- assert.match(out,/Vitória - ES, 15 de outubro de 2026\./);assert.doesNotMatch(out,/às 15:00|[23]º|,\s*:/);
+ assert.match(out,/Vitória - ES, 15 de outubro de 2026\./);assert.doesNotMatch(out,/às quinze horas|[23]º|,\s*:/);
  assert.match(out,/Examinadora/);assert.match(out,/Examinador/);assert.doesNotMatch(out,/Integrante da banca/);
 });
 

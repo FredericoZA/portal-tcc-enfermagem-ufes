@@ -175,7 +175,9 @@ test('HTTP: orientador confere e registra avaliação; aluno é recusado; aparê
     const corrected=await request(route+'/preview',p.orientador.email,updatedBody);
     assert.equal(corrected.status,200,JSON.stringify(corrected.body));
     assert.match(corrected.body.documentText,/Título corrigido na revisão do cadastro/);
-    assert.match(corrected.body.documentText,/13:15/);
+    assert.match(corrected.body.documentText,/Às treze horas e quinze minutos do dia/);
+    assert.match(corrected.body.documentText,/às quatorze horas e quinze minutos foi encerrada a sessão/);
+    assert.doesNotMatch(corrected.body.documentText,/13:15|14:15/);
     assert.match(corrected.body.documentText,/A banca iniciou a deliberação\.\nParecer revisado após a conferência\.\nAs recomendações foram registradas\./);
     assert.match(corrected.body.documentText,/redigida esta ata/);
     const previewWithText=(ataNarrative:unknown)=>request(route+'/preview',p.orientador.email,{...updatedBody,ataNarrative});

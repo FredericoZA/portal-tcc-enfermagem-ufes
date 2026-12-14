@@ -1,6 +1,16 @@
+import {formatDateExtensoWithWeekday,formatTime24h,formatTimeExtenso} from './formatters';
+import {ataTimePhrase} from './ataClosingTime';
 import {publicationAuthorizationVariables,PUBLICATION_AUTHORIZATION_VARIABLE_KEYS} from './publicationAuthorization';
 import type {ProcessData} from '../types';
 import {academicName,personPresentationVariables,PERSON_PRESENTATION_VARIABLE_KEYS} from './personPresentation';
+export function documentDefenseDateTime(startAt:string|undefined, type?:string) {
+ const date=startAt ? formatDateExtensoWithWeekday(startAt) : '';
+ const clock=formatTime24h(startAt);
+ const time=type==='ATA' ? formatTimeExtenso(clock) : clock;
+ const phrase=type==='ATA' ? ataTimePhrase(clock) : `às ${clock}`;
+ return {date,time,dateTime:clock ? `${date} ${phrase}` : date};
+}
+
 export const DOCUMENT_CONTEXT_VARIABLE_KEYS=['TCC_CODIGO','TCC_TITULO','TCC_TITULO_ENTRE_ASPAS','TCC_TITULO_MAIUSCULO','TRABALHO_COMPLETO_NOME_ARQUIVO','TRABALHO_COMPLETO_VERSAO','RESUMO_EXPANDIDO_NOME_ARQUIVO','RESUMO_EXPANDIDO_VERSAO'];
 export const DOCUMENT_VARIABLE_KEYS=[...PERSON_PRESENTATION_VARIABLE_KEYS,...DOCUMENT_CONTEXT_VARIABLE_KEYS,...PUBLICATION_AUTHORIZATION_VARIABLE_KEYS];
 /** The same projection feeds previews, workflow and all four official documents. */

@@ -1,8 +1,9 @@
-import {documentVariables} from './documentVariables';
+import {ataClosingTime} from './ataClosingTime';
+import {documentVariables,documentDefenseDateTime} from './documentVariables';
 import {authorNames,academicName} from './personPresentation';
 import {adaptDocumentLanguage} from './documentLanguage';
 import { ProcessData } from '../types';
-import { formatDateExtensoWithWeekday, formatTime24h, formatStudentsString } from './formatters';
+import { formatDateExtensoWithWeekday, formatStudentsString } from './formatters';
 import {isRegistrationIdentifierField} from './operationalConfig';
 
 export interface BaseDocumentTemplate {
@@ -116,10 +117,8 @@ export function generateOfficialDocumentText(
     .map((b) => `${academicName(b)}${b.instituicao ? ` (${b.instituicao})` : ''}`)
     .join(', ') || 'Professores Examinadores Designados';
 
-  const defenseTime = formatTime24h(process.defesa?.startAt);
-  const dataHoraStr = process.defesa?.startAt
-    ? [formatDateExtensoWithWeekday(process.defesa.startAt), defenseTime && `às ${defenseTime}`].filter(Boolean).join(' ')
-    : 'Data a ser agendada';
+  const {time:defenseTime,dateTime}=documentDefenseDateTime(process.defesa?.startAt,docType);
+  const dataHoraStr = dateTime || 'Data a ser agendada';
 
   const localFormatText = process.defesa?.local || (isOnline ? 'Defesa on-line — link ainda não informado' : 'Local da defesa ainda não informado');
 
@@ -166,6 +165,8 @@ export function generateOfficialDocumentText(
     NOME_ORIENTADOR: academicName(process.orientador),
     COORIENTADOR_NOME: coorientadorName,
     DEFESA_DATA_HORA_EXTENSO: dataHoraStr,
+    DEFESA_HORA: defenseTime,
+    ...(docType==='ATA' ? {ATA_ENCERRAMENTO_DATA_HORA:ataClosingTime(process.defesa.startAt).label} : {}),
     DEFESA_DATA: process.defesa?.startAt ? formatDateExtensoWithWeekday(process.defesa.startAt) : '',
     DATA_DEFESA: process.defesa?.startAt ? formatDateExtensoWithWeekday(process.defesa.startAt) : '',
     DEFESA_LOCAL: localFormatText,
@@ -183,6 +184,7 @@ export function generateOfficialDocumentText(
     ,'Examinador (3)': academicName(process.banca?.find(item=>item.funcao==='EXAMINER_3') || process.banca?.filter(item=>item.funcao!=='ORIENTADOR')[1])
     ,'Data do Preenchimento': formatDateExtensoWithWeekday(new Date().toISOString())
     ,'Data da Defesa (por extenso total)': process.defesa?.startAt ? formatDateExtensoWithWeekday(process.defesa.startAt) : ''
+    ,'Hora de inicio da defesa (extenso)': defenseTime
     ,'Hora de Início da Defesa': defenseTime
     ,'Hora de Início da Defesa (por extenso)': defenseTime
     ,'Local da Defesa': localFormatText

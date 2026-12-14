@@ -67,7 +67,7 @@ export function buildAtaNarrativeStyleRequests(document:any):any[]{
   const runs=(body?.content||[]).flatMap((item:any)=>item.paragraph?.elements||[])
    .filter((run:any)=>typeof run.textRun?.content==='string'&&Number.isInteger(run.startIndex));
   const text=runs.map((run:any)=>run.textRun.content).join('');
-  const opening=/(?:^|[.\r\n\u000b])\s*(?=às\s)/iu.exec(text);
+  const opening=/(?:^|[.\r\n\u000b])\s*(?=às\s|à uma hora\b)/iu.exec(text);
   if(!opening)return;
   const start=opening.index+opening[0].length;
   const closing=/Nada mais havendo a tratar,[\s\S]*?que (?:segue para ser assinada|será assinada(?: por quem de direito)?)\.?/iu.exec(text.slice(start));
