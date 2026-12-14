@@ -833,6 +833,35 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
     catch(error){if(scope===legacyAccessScope.current)portalNotice(error instanceof Error?error.message:'Não foi possível abrir o arquivo no Google Drive.');}
   };
 
+  const renderRepositoryAttachment = (kind: 'trabalho-completo' | 'resumo-expandido', fileName: string) => {
+    const isFullWork = kind === 'trabalho-completo';
+    const fileId = isFullWork ? process.acervo?.trabalhoCompletoFileId : process.acervo?.resumoExpandidoFileId;
+    if (!fileName && !fileId) return null;
+
+    const documentLabel = isFullWork ? 'trabalho completo' : 'resumo expandido';
+    const downloadUrl = `/api/processes/${encodeURIComponent(process.id)}/files/${kind}/download`;
+    return (
+      <div className="portal-repository-file-attachment flex items-center gap-2">
+        <p className="m-0 min-w-0 text-[11px] font-semibold text-[var(--portal-brand-header)] [overflow-wrap:anywhere]">
+          {fileName || (isFullWork ? 'Trabalho completo (PDF)' : 'Resumo expandido (PDF)')}
+        </p>
+        {fileId && (
+          <div className="flex shrink-0 gap-2">
+            <a className="portal-toolbar-icon-button hover:bg-[var(--portal-brand-sage)]" href={`${downloadUrl}?view=1`} target="_blank" rel="noopener noreferrer"
+              aria-label={`Ver PDF do ${documentLabel}`} title={`Ver PDF do ${documentLabel}`}
+              onClick={(event) => { event.preventDefault(); void openAcademicDocument(kind); }}>
+              <Eye className="h-4 w-4" aria-hidden="true" />
+            </a>
+            <a className="portal-toolbar-icon-button hover:bg-[var(--portal-brand-sage)]" href={downloadUrl} target="_blank" rel="noreferrer"
+              aria-label={`Baixar PDF do ${documentLabel}`} title={`Baixar PDF do ${documentLabel}`}>
+              <Download className="h-4 w-4" aria-hidden="true" />
+            </a>
+          </div>
+        )}
+      </div>
+    );
+  };
+
   const handleDirectDownload = (doc: ProcessDocument) => {
     const isDownloadable = doc.status === 'DISPONIVEL' || doc.status === 'ASSINADO';
     if (!isDownloadable) {
@@ -1333,7 +1362,7 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
                 {accountView&&(publicationEditing||(canSubmitAcervo&&!isAcervoSubmitted))&&<p role="note" className="portal-instruction p-3 text-sm">A entrega e a decisão de publicação serão registradas em nome do Master.</p>}
                 {repositoryReopenNotice&&<aside role="status" className="portal-instruction p-3 text-sm"><p>{repositoryReopenNotice}</p><button type="button" disabled={isSubmittingAcervo} className="portal-action mt-2" onClick={()=>void retryRepositoryDocuments()}>Atualizar documentos</button></aside>}
                 {!isAcervoSubmitted&&!publicationEditing&&deliveryBlocker&&<p role="status" className="portal-instruction p-3 text-sm">{deliveryBlocker.error}</p>}
-                {!isAcervoSubmitted&&!publicationEditing&&!deliveryBlocker&&<aside role="status" className="portal-instruction mx-auto w-fit max-w-[calc(100%_-_1rem)] p-3 text-left text-sm sm:max-w-[calc(100%_-_2rem)]"><p className="font-semibold">Orientações</p><ul className="mt-1 list-disc space-y-1 pl-5">{ataIsArchived&&<li>A entrega final está liberada. Qualquer um dos autores pode enviar os documentos.</li>}<li>Preencha o resumo e as palavras-chave e anexe o PDF do trabalho completo. O envio do TCC é obrigatório.</li><li>A publicação do trabalho completo e do resumo expandido é opcional. Assinale a caixa de seleção abaixo de cada arquivo que deseja tornar público. Se nenhuma caixa for assinalada, nenhum dos dois arquivos será publicado.</li><li>Confirme a entrega. Se você autorizar a publicação de algum arquivo, o termo de autorização será gerado automaticamente, e a ASTEN enviará por e-mail a solicitação de assinatura aos autores e ao orientador. Cada signatário deverá assinar pelo link recebido.</li></ul></aside>}
+                {!isAcervoSubmitted&&!publicationEditing&&!deliveryBlocker&&<aside role="status" className="portal-instruction mx-auto w-fit max-w-[calc(100%_-_1rem)] p-3 text-left text-sm sm:max-w-[calc(100%_-_2rem)]"><p className="font-semibold">Orientações</p><ul className="mt-1 list-disc space-y-1 pl-5">{ataIsArchived&&<li>A entrega final está liberada. Qualquer um dos autores pode enviar os documentos.</li>}<li>Preencha o resumo e as palavras-chave e anexe o PDF do trabalho completo. O envio do TCC é obrigatório.</li><li>A publicação do trabalho completo e do resumo expandido é opcional. Assinale a caixa de seleção correspondente ao arquivo que deseja tornar público. Se nenhuma caixa for assinalada, nenhum dos dois arquivos será publicado.</li><li>Confirme a entrega. Se você autorizar a publicação de algum arquivo, o termo de autorização será gerado automaticamente, e a ASTEN enviará por e-mail a solicitação de assinatura aos autores e ao orientador. Cada signatário deverá assinar pelo link recebido.</li></ul></aside>}
                 <fieldset disabled={acervoFieldsLocked} className={`portal-repository-grid ${acervoFieldsLocked?'portal-repository-locked':''}`}>
                                   {/* Card 2: Resumo Síntese */}
                   <div className="bg-white p-3 rounded-xl border border-slate-200/90 shadow-2xs space-y-3">
@@ -1390,67 +1419,69 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
 
                   {/* Card 4: Monografia Completa */}
                   <div className="portal-repository-file-card bg-white p-3 rounded-xl border border-slate-200/90 shadow-2xs">
-                    <div className="flex items-center justify-between">
-                      <label className="text-xs font-extrabold normal-case tracking-wider text-slate-800 flex items-center gap-1.5">
-                        <BookOpen className="w-3.5 h-3.5 text-[var(--portal-brand-header)]" />
-                        <span>Arquivo do Trabalho Completo / Monografia (PDF)</span>
-                        <span className="text-rose-500">*</span>
-                      </label>
-                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${acervoTrabalhoCompleto.trim() ? 'bg-[var(--portal-surface-inner)] text-[var(--portal-brand-header)] border-[var(--portal-border)]' : 'bg-rose-50 text-rose-800 border-rose-200'}`}>
-                        {acervoTrabalhoCompleto.trim() ? 'Anexado' : 'Obrigatório'}
-                      </span>
+                    <div className="space-y-3">
+                      <div className="flex items-start justify-between gap-2">
+                        <label className="text-xs font-extrabold normal-case tracking-wider text-slate-800 flex items-center gap-1.5">
+                          <BookOpen className="w-3.5 h-3.5 shrink-0 text-[var(--portal-brand-header)]" />
+                          <span>Arquivo do Trabalho Completo / Monografia (PDF)</span>
+                          <span className="text-rose-500">*</span>
+                        </label>
+                        <span className={`shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full border ${acervoTrabalhoCompleto.trim() ? 'bg-[var(--portal-surface-inner)] text-[var(--portal-brand-header)] border-[var(--portal-border)]' : 'bg-rose-50 text-rose-800 border-rose-200'}`}>
+                          {acervoTrabalhoCompleto.trim() ? 'Anexado' : 'Obrigatório'}
+                        </span>
+                      </div>
+                      {!acervoFieldsLocked&&<><button type="button" className="portal-action w-full" onClick={()=>document.getElementById('repository-upload-trabalho-completo')?.click()}><Upload className="h-4 w-4"/>Escolher arquivo</button><input id="repository-upload-trabalho-completo" aria-label="Enviar PDF do trabalho completo" type="file" accept="application/pdf,.pdf" className="hidden" disabled={acervoFieldsLocked} onChange={(e)=>{void handleAcervoPdfUpload('trabalho-completo',e.target.files?.[0]);e.target.value='';}}/></>}
                     </div>
 
-                    {!acervoFieldsLocked&&<><button type="button" className="portal-action" onClick={()=>document.getElementById('repository-upload-trabalho-completo')?.click()}><Upload className="h-4 w-4"/>Escolher arquivo</button><input id="repository-upload-trabalho-completo" aria-label="Enviar PDF do trabalho completo" type="file" accept="application/pdf,.pdf" className="hidden" disabled={acervoFieldsLocked} onChange={(e)=>{void handleAcervoPdfUpload('trabalho-completo',e.target.files?.[0]);e.target.value='';}}/></>}
-                    <p className="portal-repository-file-status text-[11px] text-[var(--portal-brand-header)] font-semibold break-all" aria-hidden={!acervoTrabalhoCompleto}>{acervoTrabalhoCompleto ? <>Armazenado: {acervoTrabalhoCompleto}</> : null}</p>
-                    {process.acervo?.trabalhoCompletoFileId&&<div className="flex gap-2"><a className="portal-action" href={`/api/processes/${encodeURIComponent(process.id)}/files/trabalho-completo/download?view=1`} target="_blank" rel="noopener noreferrer" onClick={event=>{event.preventDefault();void openAcademicDocument('trabalho-completo');}}>Ver</a><a className="portal-action" href={`/api/processes/${encodeURIComponent(process.id)}/files/trabalho-completo/download`} target="_blank" rel="noreferrer">Baixar PDF</a></div>}
-                  <label htmlFor="acervo-public-toggle" className="portal-repository-choice flex items-center gap-2.5 cursor-pointer select-none rounded-lg border border-slate-200 bg-white p-3">
-                    <input
-                      id="acervo-public-toggle"
-                      type="checkbox"
-                      checked={acervoIsPublic}
-                      onChange={(e) => {editingSectionRef.current='acervo';setAcervoIsPublic(e.target.checked);}}
-                      className="w-4 h-4 text-[var(--portal-brand-header)] rounded border-slate-300 focus:ring-emerald-700 cursor-pointer"
-                    />
-                    <div>
-                      <span className="text-xs font-bold text-slate-900 block">
-                        Tornar este Trabalho de TCC Público no Repositório Digital
-                      </span>
-                      <span className="text-[10.5px] text-slate-500 block">
-                        Permite consulta e visualização por alunos e comunidade acadêmica
-                      </span>
-                    </div>
-                  </label>
+                    <label htmlFor="acervo-public-toggle" className="portal-repository-choice flex items-center gap-2.5 cursor-pointer select-none rounded-lg border border-slate-200 bg-white p-3">
+                      <input
+                        id="acervo-public-toggle"
+                        type="checkbox"
+                        checked={acervoIsPublic}
+                        onChange={(e) => {editingSectionRef.current='acervo';setAcervoIsPublic(e.target.checked);}}
+                        className="w-4 h-4 shrink-0 text-[var(--portal-brand-header)] rounded border-slate-300 focus:ring-emerald-700 cursor-pointer"
+                      />
+                      <div>
+                        <span className="text-xs font-bold text-slate-900 block">
+                          Tornar este Trabalho de TCC Público no Repositório Digital
+                        </span>
+                        <span className="text-[10.5px] text-slate-500 block">
+                          Permite consulta e visualização por alunos e comunidade acadêmica
+                        </span>
+                      </div>
+                    </label>
+                    {renderRepositoryAttachment('trabalho-completo', acervoTrabalhoCompleto)}
                   </div>
                   {/* Card 3: Resumo Expandido */}
                   <div className="portal-repository-file-card bg-white p-3 rounded-xl border border-slate-200/90 shadow-2xs">
-                    <div className="flex items-center justify-between">
-                      <label className="text-xs font-extrabold normal-case tracking-wider text-slate-800 flex items-center gap-1.5">
-                        <Upload className="w-3.5 h-3.5 text-[var(--portal-brand-header)]" />
-                        <span>Arquivo do Resumo Expandido</span>
-                      </label>
-                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${acervoResumoExpandido.trim() ? 'bg-[var(--portal-surface-inner)] text-[var(--portal-brand-header)] border-[var(--portal-border)]' : 'bg-slate-100 text-slate-600 border-slate-200'}`}>
-                        {acervoResumoExpandido.trim() ? 'Anexado' : 'Opcional'}
-                      </span>
+                    <div className="space-y-3">
+                      <div className="flex items-start justify-between gap-2">
+                        <label className="text-xs font-extrabold normal-case tracking-wider text-slate-800 flex items-center gap-1.5">
+                          <Upload className="w-3.5 h-3.5 shrink-0 text-[var(--portal-brand-header)]" />
+                          <span>Arquivo do Resumo Expandido</span>
+                        </label>
+                        <span className={`shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full border ${acervoResumoExpandido.trim() ? 'bg-[var(--portal-surface-inner)] text-[var(--portal-brand-header)] border-[var(--portal-border)]' : 'bg-slate-100 text-slate-600 border-slate-200'}`}>
+                          {acervoResumoExpandido.trim() ? 'Anexado' : 'Opcional'}
+                        </span>
+                      </div>
+                      {!acervoFieldsLocked&&<><button type="button" className="portal-action w-full" onClick={()=>document.getElementById('repository-upload-resumo-expandido')?.click()}><Upload className="h-4 w-4"/>Escolher arquivo</button><input id="repository-upload-resumo-expandido" aria-label="Enviar PDF do resumo expandido" type="file" accept="application/pdf,.pdf" className="hidden" disabled={acervoFieldsLocked} onChange={(e)=>{void handleAcervoPdfUpload('resumo-expandido',e.target.files?.[0]);e.target.value='';}}/></>}
                     </div>
 
-                    {!acervoFieldsLocked&&<><button type="button" className="portal-action" onClick={()=>document.getElementById('repository-upload-resumo-expandido')?.click()}><Upload className="h-4 w-4"/>Escolher arquivo</button><input id="repository-upload-resumo-expandido" aria-label="Enviar PDF do resumo expandido" type="file" accept="application/pdf,.pdf" className="hidden" disabled={acervoFieldsLocked} onChange={(e)=>{void handleAcervoPdfUpload('resumo-expandido',e.target.files?.[0]);e.target.value='';}}/></>}
-                    <p className="portal-repository-file-status text-[11px] text-[var(--portal-brand-header)] font-semibold break-all" aria-hidden={!acervoResumoExpandido}>{acervoResumoExpandido ? <>Armazenado: {acervoResumoExpandido}</> : null}</p>
-                    {process.acervo?.resumoExpandidoFileId&&<div className="flex gap-2"><a className="portal-action" href={`/api/processes/${encodeURIComponent(process.id)}/files/resumo-expandido/download?view=1`} target="_blank" rel="noopener noreferrer" onClick={event=>{event.preventDefault();void openAcademicDocument('resumo-expandido');}}>Ver</a><a className="portal-action" href={`/api/processes/${encodeURIComponent(process.id)}/files/resumo-expandido/download`} target="_blank" rel="noreferrer">Baixar PDF</a></div>}
-                  <label htmlFor="acervo-expanded-public-toggle" className={`portal-repository-choice flex items-center gap-2.5 select-none rounded-lg border border-slate-200 bg-white p-3 ${acervoResumoExpandido?'cursor-pointer':'cursor-not-allowed opacity-60'}`}>
-                    <input
-                      id="acervo-expanded-public-toggle"
-                      type="checkbox"
-                      checked={acervoExpandedPublic}
-                      disabled={!acervoResumoExpandido}
-                      onChange={(e) => {setAcervoExpandedPublic(e.target.checked);}}
-                      className="w-4 h-4 text-[var(--portal-brand-header)] rounded border-slate-300 focus:ring-emerald-700 cursor-pointer"
-                    />
-                    <div>
-                      <span className="text-xs font-bold text-slate-900 block">Tornar este resumo expandido público no Repositório Digital</span>
-                      <span className="text-[10.5px] text-slate-500 block">Escolha independente do trabalho completo; exige arquivo anexado.</span>
-                    </div>
-                  </label>
+                    <label htmlFor="acervo-expanded-public-toggle" className={`portal-repository-choice flex items-center gap-2.5 select-none rounded-lg border border-slate-200 bg-white p-3 ${acervoResumoExpandido?'cursor-pointer':'cursor-not-allowed opacity-60'}`}>
+                      <input
+                        id="acervo-expanded-public-toggle"
+                        type="checkbox"
+                        checked={acervoExpandedPublic}
+                        disabled={!acervoResumoExpandido}
+                        onChange={(e) => {setAcervoExpandedPublic(e.target.checked);}}
+                        className="w-4 h-4 shrink-0 text-[var(--portal-brand-header)] rounded border-slate-300 focus:ring-emerald-700 cursor-pointer"
+                      />
+                      <div>
+                        <span className="text-xs font-bold text-slate-900 block">Tornar este resumo expandido público no Repositório Digital</span>
+                        <span className="text-[10.5px] text-slate-500 block">Escolha independente do trabalho completo; exige arquivo anexado.</span>
+                      </div>
+                    </label>
+                    {renderRepositoryAttachment('resumo-expandido', acervoResumoExpandido)}
                   </div>
 
 
