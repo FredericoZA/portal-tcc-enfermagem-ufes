@@ -92,10 +92,19 @@ export function institutionalClosingRequests(document:unknown,type:string,issued
 export function institutionalClosingStyleRequests(document:unknown,type?:string):Array<Record<string,unknown>>{
   const paragraphs=paragraphsOf(document);
   const issuerStart=paragraphs.findIndex(row=>isCommission(row.text));
-  return paragraphs.filter((row,index)=>isDate(row.text)||/^Atenciosamente,?$/iu.test(row.text)||(index>=issuerStart&&issuerStart>=0&&isIssuer(row.text))).map(row=>({updateParagraphStyle:{
+  const spacers=new Set<Paragraph>();
+  if(type==='DECLARACAO'){
+    const date=paragraphs.findIndex(row=>isDate(row.text));
+    if(date>0&&paragraphs[date-1].text==='')spacers.add(paragraphs[date-1]);
+    if(date>=0&&isCommission(paragraphs[date+3]?.text||'')&&!paragraphs[date+1].text&&!paragraphs[date+2].text){
+      spacers.add(paragraphs[date+1]);
+      spacers.add(paragraphs[date+2]);
+    }
+  }
+  return paragraphs.filter((row,index)=>spacers.has(row)||isDate(row.text)||/^Atenciosamente,?$/iu.test(row.text)||(index>=issuerStart&&issuerStart>=0&&isIssuer(row.text))).map(row=>({updateParagraphStyle:{
     range:{startIndex:row.startIndex,endIndex:row.endIndex,...(row.tabId?{tabId:row.tabId}:{})},
-    paragraphStyle:{alignment:'END',indentStart:{magnitude:0,unit:'PT'},indentEnd:{magnitude:0,unit:'PT'},spaceAbove:{magnitude:type==='DECLARACAO'&&isDate(row.text)?12:0,unit:'PT'},spaceBelow:{magnitude:0,unit:'PT'}},
-    fields:'alignment,indentStart,indentEnd,spaceAbove,spaceBelow',
+    paragraphStyle:{alignment:'END',...(spacers.has(row)?{lineSpacing:150}:{}),indentStart:{magnitude:0,unit:'PT'},indentEnd:{magnitude:0,unit:'PT'},spaceAbove:{magnitude:0,unit:'PT'},spaceBelow:{magnitude:0,unit:'PT'}},
+    fields:'alignment,indentStart,indentEnd,spaceAbove,spaceBelow'+(spacers.has(row)?',lineSpacing':''),
   }}));
 }
 

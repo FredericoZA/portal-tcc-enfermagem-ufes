@@ -85,7 +85,7 @@ test('declaration removes the old issuer block and keeps the date and signature'
  const styles=institutionalClosingStyleRequests(document(output),'DECLARACAO') as any[];
  assert.equal(styles.length,4);
  assert.ok(styles.every(style=>style.updateParagraphStyle.paragraphStyle.alignment==='END'));
- assert.equal(styles[0].updateParagraphStyle.paragraphStyle.spaceAbove.magnitude,12);
+ assert.equal(styles[0].updateParagraphStyle.paragraphStyle.spaceAbove.magnitude,0);
 });
 
 
@@ -128,14 +128,45 @@ for(const count of [1,2])test(`declaração de participação com ${count} autor
  const legacy=[...lines,'','Coorientador: Antigo',mention,'',...closing].join('\n');
  const expected=[...lines,mention,...closing].join('\n');
  const noMention=[...lines,...closing].join('\n');
- assert.equal(format(merge(legacy)),expected);
+ const spaced=['',closing[0],'','',...DOCUMENT_ISSUER_LINES];
+ const formatted=[...lines,mention,...spaced].join('\n');
+ assert.equal(format(merge(legacy)),formatted);
+ assert.equal(format(formatted),formatted);
  assert.equal(merge(noMention),expected);
  assert.equal(merge(expected),expected);
- const styles=declarationDateLayoutRequests(document(expected)).map(item=>item.updateParagraphStyle);
+ const styles=declarationDateLayoutRequests(document(formatted)).map(item=>item.updateParagraphStyle);
  assert.deepEqual(styles.map(item=>item.paragraphStyle.alignment),['END','START']);
  assert.equal(styles[1].paragraphStyle.spaceAbove.magnitude,12);
  p.coorientador=null;
- assert.equal(format(merge(legacy)),noMention);
+ assert.equal(format(merge(legacy)),[...lines,...spaced].join('\n'));
  assert.equal(merge(expected),noMention);
  assert.equal(merge(noMention),noMention);
+});
+
+test('declaration normalizes one line before the date and two before the commission on readback',()=>{
+ const date='Vitória - ES, quarta-feira, 9 de dezembro de 2026.';
+ const board='Examinadora Prof.ª Ma. Ana Silva';
+ const mention='Participou também das atividades como coorientadora Prof.ª Dr.ª Maria da Silva.';
+ for(const body of [board,board+'\n'+mention]){
+  const expected=[body,'',date,'','',...DOCUMENT_ISSUER_LINES].join('\n');
+  for(const blanks of [0,1,2,4]){
+   const gap=Array(blanks).fill('');
+   const source=[body,...gap,date,...gap,...DOCUMENT_ISSUER_LINES].join('\n');
+   const requests=declarationDateLayoutRequests(document(source));
+   for(const r of requests)assert.equal((r.insertText?.location??r.deleteContentRange?.range??r.updateParagraphStyle.range).tabId,'main');
+   assert.equal(apply(source,requests),expected);
+  }
+  const missing=[body,date].join('\n');
+  const closed=apply(missing,institutionalClosingRequests(document(missing),'DECLARACAO'));
+  assert.equal(apply(closed,declarationDateLayoutRequests(document(closed))),expected);
+  assert.ok(declarationDateLayoutRequests(document(expected)).every(r=>r.updateParagraphStyle));
+  const styles=institutionalClosingStyleRequests(document(expected),'DECLARACAO') as any[];
+  assert.equal(styles.filter(r=>r.updateParagraphStyle.paragraphStyle.lineSpacing===150).length,3);
+  assert.ok(styles.every(r=>r.updateParagraphStyle.paragraphStyle.spaceAbove.magnitude===0&&r.updateParagraphStyle.paragraphStyle.spaceBelow.magnitude===0));
+ }
+});
+
+test('declaration leaves a signature between the date and the issuer intact',()=>{
+ const source=['Examinador','','Vitória - ES, 9 de dezembro de 2026.','','Assinatura da presidência',...DOCUMENT_ISSUER_LINES].join('\n');
+ assert.equal(apply(source,declarationDateLayoutRequests(document(source))),source);
 });

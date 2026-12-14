@@ -21,6 +21,5 @@ test('declaration date replaces empty paragraphs with one line of spacing withou
  const requests=declarationDateLayoutRequests({body:{content:paragraphs}});
  assert.deepEqual(requests[0].updateParagraphStyle.range,{startIndex:paragraphs[3].startIndex,endIndex:paragraphs[3].endIndex});
  assert.deepEqual(requests[1],{deleteContentRange:{range:{startIndex:paragraphs[2].startIndex,endIndex:paragraphs[2].endIndex}}});
- assert.deepEqual(requests[2],{deleteContentRange:{range:{startIndex:paragraphs[1].startIndex,endIndex:paragraphs[1].endIndex}}});
- assert.equal(requests.length,3);
+ assert.equal(requests.length,2);
 });

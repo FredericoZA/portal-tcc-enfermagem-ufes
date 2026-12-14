@@ -1,3 +1,4 @@
+import {COMMISSION_NAME} from '../../src/utils/institutionalIdentity';
 import {academicName,orderedAuthors,facultyRole,recordedAcademicName} from '../../src/utils/personPresentation';
 import type {ProcessData} from '../../src/types';
 import {adaptDocumentLanguage} from '../../src/utils/documentLanguage';
@@ -125,11 +126,30 @@ export function declarationDateLayoutRequests(document:any):any[]{
    const isMention=declarationMention.test(text);
    if(!isMention&&!/^[\p{L} .’'-]+(?:[-–]\s*[A-Z]{2})?[, -]+(?:(?:(?:segunda|terça|quarta|quinta|sexta)-feira|sábado|domingo),\s*)?\d{1,2} de [\p{L}]+ de \d{4}\.?$/u.test(text))continue;
    const range=(value:any)=>({startIndex:value.startIndex,endIndex:value.endIndex,...(scope?{tabId:scope}:{})});
-   groups.push({index:entry.startIndex,request:{updateParagraphStyle:{range:range(entry),paragraphStyle:{alignment:isMention?'START':'END',spaceAbove:{magnitude:12,unit:'PT'},spaceBelow:{magnitude:isMention?0:6,unit:'PT'},lineSpacing:100},fields:'alignment,spaceAbove,spaceBelow,lineSpacing'}}});
-   for(let j=i-1;j>=0;j--){
-    const previous=content[j],before=previous.paragraph?.elements;
-    if(!before?.length||!before.every((element:any)=>element.textRun&&!element.textRun.content.trim()))break;
-    groups.push({index:previous.startIndex,request:{deleteContentRange:{range:range(previous)}}});
+   groups.push({index:entry.startIndex,request:{updateParagraphStyle:{range:range(entry),paragraphStyle:{alignment:isMention?'START':'END',spaceAbove:{magnitude:isMention?12:0,unit:'PT'},spaceBelow:{magnitude:0,unit:'PT'},lineSpacing:100},fields:'alignment,spaceAbove,spaceBelow,lineSpacing'}}});
+   const blank=(row:any)=>{
+    const elements=row?.paragraph?.elements;
+    return elements?.length&&elements.every((e:any)=>e.textRun&&!e.textRun.content.trim());
+   };
+   // Keep existing blank lines where possible. Only edit plain, empty paragraphs.
+   const spacing=(from:number,until:number,wanted:number)=>{
+    const missing=wanted-(until-from);
+    if(missing>0){
+     const index=content[until].startIndex;
+     groups.push({index,request:{insertText:{location:{index,...(scope?{tabId:scope}:{})},text:'\n'.repeat(missing)}}});
+    }
+    for(let j=from+wanted;j<until;j++){
+     groups.push({index:content[j].startIndex,request:{deleteContentRange:{range:range(content[j])}}});
+    }
+   };
+   let first=i;
+   while(first>0&&blank(content[first-1]))first--;
+   spacing(first,i,isMention||first===0?0:1);
+   if(!isMention){
+    let next=i+1;
+    while(blank(content[next]))next++;
+    const following=content[next]?.paragraph?.elements?.map((e:any)=>e.textRun?.content||'').join('').trim();
+    if(following===COMMISSION_NAME)spacing(i+1,next,2);
    }
   }
   for(const[key,value]of Object.entries(node))if(!['body','table','headers','footers'].includes(key))walk(value,scope);

@@ -13,7 +13,7 @@ test('standalone declaration date aligns to the right and keeps compact spacing'
  const text='Vitória - ES, 23 de outubro de 2026.\n';
  const requests=declarationDateLayoutRequests({body:{content:[{startIndex:1,endIndex:text.length+1,paragraph:{elements:[{startIndex:1,textRun:{content:text}}]}}]}});
  assert.equal(requests.length,1);assert.equal(requests[0].updateParagraphStyle.paragraphStyle.alignment,'END');
- assert.equal(requests[0].updateParagraphStyle.paragraphStyle.spaceAbove.magnitude,12);
+ assert.equal(requests[0].updateParagraphStyle.paragraphStyle.spaceAbove.magnitude,0);
  assert.ok(requests[0].updateParagraphStyle.fields.includes('alignment'));
 });
 
