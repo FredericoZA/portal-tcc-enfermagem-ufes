@@ -33,5 +33,6 @@ test('503 estruturado expõe mensagem útil e smoke monitora request-code', asyn
   assert.ok(api.includes('message: diagnostic.message'));
   assert.ok(smoke.includes('/api/auth/request-code'));
   assert.ok(smoke.includes('production-smoke-probe@example.invalid'));
+  assert.ok(smoke.includes('.sent == false and .code == "EMAIL_NOT_REGISTERED" and .expiresInMinutes == 0'));
   assert.ok(smoke.includes('Solicitação pública de acesso respondeu HTTP'));
 });
