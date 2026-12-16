@@ -77,7 +77,7 @@ export const AvaliacoesPage: React.FC<AvaliacoesPageProps> = ({ onSelectProcess 
                 <div className="text-xs text-slate-600 space-y-1">
                   <div>
                     <strong>Aluno(s):</strong>
-                    <StudentNames aluno1={proc.aluno1} aluno2={proc.aluno2} align="left" itemClassName="text-xs font-bold text-slate-900" />
+                    <StudentNames aluno1={proc.aluno1} aluno2={proc.aluno2} aluno3={proc.aluno3} align="left" itemClassName="text-xs font-bold text-slate-900" />
                   </div>
                   <div><strong>Data da Defesa:</strong> {formatDateWithWeekday(proc.defesa.startAt)}</div>
                 </div>

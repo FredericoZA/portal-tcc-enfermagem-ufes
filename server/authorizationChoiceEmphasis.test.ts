@@ -8,8 +8,8 @@ for(const work of [false,true])for(const abstract of [false,true])test(`publicat
  const document={tabs:[{tabProperties:{tabId:'main'},documentTab:{body:{content:lines.map((line,index)=>({paragraph:{elements:[{startIndex:1+index*150,textRun:{content:line+'\n'}}]}}))}}}]};
  const requests=buildAuthorizationChoiceStyleRequests(document);
  const text=requests.filter(request=>request.updateTextStyle).map(request=>request.updateTextStyle);
- assert.equal(text.length,2);
- for(const [index,allowed] of [work,abstract].entries()){
+ assert.equal(text.length,Number(work)+Number(abstract));
+ for(const [index,allowed] of [work,abstract].filter(Boolean).entries()){
   assert.equal(text[index].textStyle.fontSize.magnitude,20);
   assert.equal(text[index].textStyle.bold,allowed);
   // Google Docs BaselineOffset uses NONE to clear inherited superscript or
@@ -18,9 +18,9 @@ for(const work of [false,true])for(const abstract of [false,true])test(`publicat
   assert.ok(text[index].fields.split(',').includes('baselineOffset'));
   assert.equal(text[index].range.endIndex-text[index].range.startIndex,1);
   assert.equal(text[index].range.tabId,'main');
-  assert.equal(lines[index].startsWith(allowed?'☒':'☐'),true);
+  assert.ok(lines[index].startsWith('☒'));
  }
- assert.equal(requests.filter(request=>request.updateParagraphStyle).length,2);
+ assert.equal(requests.filter(request=>request.updateParagraphStyle).length,text.length);
  assert.equal(requests.some(request=>request.insertText||request.replaceAllText||request.deleteContentRange),false);
 });
 test('does not restyle unrelated text',()=>assert.deepEqual(buildAuthorizationChoiceStyleRequests({body:{content:[{paragraph:{elements:[{startIndex:1,textRun:{content:'AUTORIZAMOS: texto fixo'}}]}}]}}),[]));

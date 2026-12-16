@@ -10,7 +10,7 @@ export const activeFacultyField = (prefix: ActiveFacultyPrefix) => `${prefix}_DO
 export const isActiveFacultyField = (fieldKey: string) => ACTIVE_FACULTY_PREFIXES.some(prefix => activeFacultyField(prefix) === fieldKey);
 
 export function registrationInstitutionalEmailRule(fieldKey: string, profile: InstallationProfile) {
-  if (fieldKey === 'ALUNO_1_EMAIL' || fieldKey === 'ALUNO_2_EMAIL') {
+  if (fieldKey === 'ALUNO_1_EMAIL' || fieldKey === 'ALUNO_2_EMAIL' || fieldKey === 'ALUNO_3_EMAIL') {
     const domains = profile.studentEmailDomains.length ? profile.studentEmailDomains : DEFAULT_INSTALLATION_PROFILE.studentEmailDomains;
     return {
       code: 'STUDENT_EMAIL_NOT_ALLOWED',

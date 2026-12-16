@@ -55,8 +55,8 @@ test('autorização em dupla libera somente os PDFs selecionados no termo arquiv
     assert.equal(publicFileAuthorized(variant, jobs, 'trabalho-completo'), publishFullWork);
     assert.equal(publicFileAuthorized(variant, jobs, 'resumo-expandido'), publishExpandedAbstract);
     const choices = publicationAuthorizationVariables(variant);
-    assert.equal(choices.PUBLICACAO_TRABALHO_MARCA, publishFullWork ? '☒' : '☐');
-    assert.equal(choices.PUBLICACAO_RESUMO_MARCA, publishExpandedAbstract ? '☒' : '☐');
+    assert.equal(choices.PUBLICACAO_TRABALHO_MARCA, publishFullWork ? '☒' : '');
+    assert.equal(choices.PUBLICACAO_RESUMO_MARCA, publishExpandedAbstract ? '☒' : '');
     if (publicationRequested(variant)) {
       const termSigners = deriveSignatureSigners(variant, 'TERMO', {});
       assert.deepEqual(termSigners.map(signer => signer.email), [...authors, advisor].map(person => person.email));

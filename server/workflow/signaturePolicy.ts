@@ -2,7 +2,7 @@ import {signaturePolicyDigest,assertSignaturePolicySnapshot} from './signaturePo
 export {assertSignaturePolicySnapshot} from './signaturePolicySnapshot';
 import {getSignatureRecipientRoles,validateSignatureRecipientRoles,resolveSignatureTemplateType} from '../../src/utils/signatureRecipientRoles';
 import type {SignaturePolicySnapshot} from '../../src/types/signatures';
-import {currentAtaArchived,documentSignatureCompleted,signatureDocumentRevision} from '../../src/utils/documentSignatureState';
+import {ataSignerLimit,currentAtaArchived,documentSignatureCompleted,signatureDocumentRevision} from '../../src/utils/documentSignatureState';
 import {academicName} from '../../src/utils/personPresentation';
 import type { GlobalRole, GlobalSettings, ProcessData, SignatureJob } from '../../src/types';
 import type { SignatureSignerSnapshot } from '../../src/types/signatures';
@@ -79,12 +79,14 @@ export function deriveSignatureSigners(
       if(process.coorientador&&typeof process.avaliacao.coadvisorPresent!=='boolean')throw new Error('Confirme se o coorientador participou da sessão antes de preparar as assinaturas da ata.');
       signers.push(registeredSigner(process,'STUDENT',process.aluno1));
       if(process.aluno2)signers.push(registeredSigner(process,'STUDENT',process.aluno2));
+      if(process.aluno3)signers.push(registeredSigner(process,'STUDENT',process.aluno3));
       if(process.coorientador&&process.avaliacao.coadvisorPresent===true)signers.push(registeredSigner(process,'CO_ADVISOR',{...process.coorientador,nome:academicName(process.coorientador,'abbreviated')}));
     }
   } else if (type === 'TERMO') {
     signers = [
       registeredSigner(process, 'STUDENT', process.aluno1),
       ...(process.aluno2 ? [registeredSigner(process, 'STUDENT', process.aluno2)] : []),
+      ...(process.aluno3 ? [registeredSigner(process, 'STUDENT', process.aluno3)] : []),
       registeredSigner(process, 'ADVISOR', { ...process.orientador, nome: academicName(process.orientador, 'abbreviated') }),
     ];
   } else {
@@ -98,14 +100,14 @@ export function deriveSignatureSigners(
     validateSignatureRecipientRoles(template);
     const roles=getSignatureRecipientRoles(template);
     const extras:SignatureSignerSnapshot[]=[];
-    if(roles.includes('AUTHORS')){extras.push(registeredSigner(process,'STUDENT',process.aluno1));if(process.aluno2)extras.push(registeredSigner(process,'STUDENT',process.aluno2));}
+    if(roles.includes('AUTHORS')){extras.push(registeredSigner(process,'STUDENT',process.aluno1));if(process.aluno2)extras.push(registeredSigner(process,'STUDENT',process.aluno2));if(process.aluno3)extras.push(registeredSigner(process,'STUDENT',process.aluno3));}
     if(roles.includes('ADVISOR'))extras.push(registeredSigner(process,'ADVISOR',{...process.orientador,nome:academicName(process.orientador,'abbreviated')}));
     if(roles.includes('EXAMINERS'))for(const slot of ['EXAMINER_2','EXAMINER_3']){const people=process.banca.filter(person=>person.funcao===slot);if(people.length!==1)throw new Error('Confira os dois examinadores titulares antes de preparar as assinaturas.');extras.push(registeredSigner(process,'EXAMINER',{...people[0],nome:academicName(people[0],'abbreviated')}));}
     if(roles.includes('COADVISOR_PRESENT')&&process.coorientador&&process.avaliacao.coadvisorPresent===true)extras.push(registeredSigner(process,'CO_ADVISOR',{...process.coorientador,nome:academicName(process.coorientador,'abbreviated')}));
     if(roles.includes('COMMISSION_PRESIDENT'))extras.push(registeredSigner(process,'PRESIDENT',{nome:settings.commissionPresidentName,email:settings.commissionPresidentEmail}));
     for(const signer of extras)if(!signers.some(existing=>existing.role===signer.role&&existing.email===signer.email))signers.push(signer);
   }
-  if(type==='ATA'&&signers.length>6)throw new Error('A ata admite no máximo seis signatários para preservar a página única. Revise os papéis adicionais antes de conferir o documento.');
+  if(type==='ATA'&&signers.length>ataSignerLimit(process))throw new Error(ataSignerLimit(process)===7?'A ata admite no máximo sete signatários com três autores e coorientação presente.':'A ata admite no máximo seis signatários para preservar a página única. Revise os papéis adicionais antes de conferir o documento.');
   if (new Set(signers.map(signer => signer.email)).size !== signers.length) {
     throw new Error(`${process.protocolo}: os signatários precisam ter e-mails distintos no cadastro.`);
   }
@@ -124,7 +126,7 @@ export function canInitiateSignature(
   const actor = normalizeSignatureEmail(email);
   if (type === 'ATA') return normalizeSignatureEmail(process.orientador?.email) === actor;
   if (type === 'TERMO') {
-    return [process.aluno1, process.aluno2, process.orientador]
+    return [process.aluno1, process.aluno2, process.aluno3, process.orientador]
       .some(person => normalizeSignatureEmail(person?.email) === actor);
   }
   return normalizeSignatureEmail(settings.commissionPresidentEmail) === actor;
@@ -152,6 +154,9 @@ export function assertSignatureEligibility(
   type: SignableDocumentType,
   jobs: SignatureJob[],
 ): void {
+  if(type!=='ATA'&&jobs.some(j=>j.processId===process.id&&j.embargoReplacement&&!j.embargoReplacement.purgedAt)){
+    throw Error('Há um termo em substituição. Confira o cancelamento na Asten antes de emitir outro documento.');
+  }
   if(process.legacyRecord){
     if(type!=='TERMO'||process.acervo?.publicationChange?.status!=='AWAITING_SIGNATURE'||!publicationRequested(process)||!process.acervo.authorizationConfirmedAt)throw Error('O registro histórico aceita apenas a renovação expressa do termo de publicação.');
     return;

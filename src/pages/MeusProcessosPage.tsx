@@ -1,4 +1,5 @@
-import {displayParticipantInstitution} from '../utils/institutionName';
+import { EmbargoNote } from '../components/EmbargoNote';
+import { displayParticipantInstitution, matchesParticipantInstitution } from '../utils/institutionName';
 import {academicName} from '../utils/personPresentation';
 import {matchesDefenseDateRange} from '../utils/repositoryQuery';
 import React, { useState, useEffect, useRef } from 'react';
@@ -13,12 +14,12 @@ import {
   formatTime24h,
   cleanPersonName,
   formatProfessorName,
-  formatTccTitle,
   formatStudentsString,
   normalizeEmail,
   getProcessProgress,
   getStepNumberLabel
 } from '../utils/formatters';
+import {correctUppercaseTitlePassages} from '../utils/reviewedTccTitle';
 import { TableScrollWrapper } from '../components/TableScrollWrapper';
 import { StudentNames } from '../components/StudentNames';
 import { ColorfulHeaderIcon } from '../components/ColorfulHeaderIcon';
@@ -57,7 +58,17 @@ import {
   RotateCcw
 } from 'lucide-react';
 import { resolveInstallationProfile } from '../utils/installationProfile';
-import { PORTAL_SEMANTIC_COLORS } from '../utils/portalSemanticTokens';
+import { getPortalToneStyle, PORTAL_SEMANTIC_COLORS } from '../utils/portalSemanticTokens';
+
+function getTableStage(proc: Pick<ProcessData, 'status' | 'etapaAtual' | 'displayPhase' | 'closureEmailPending'>) {
+  if (!proc.closureEmailPending && (proc.status === 'CONCLUIDO' || proc.etapaAtual === 'CONCLUIDO')) {
+    return { text: 'Concluído', title: 'Processo concluído', completed: true };
+  }
+  const progress = getProcessProgress(proc);
+  const stageNumber = getStepNumberLabel(progress.label).replace('Fase ', '');
+  if (!stageNumber) return { text: progress.label, title: progress.label, completed: false };
+  return { text: proc.displayPhase ? stageNumber+' · '+progress.label.split(': ')[1] : stageNumber, title: progress.label, completed: false };
+}
 
 interface MeusProcessosPageProps {
   onSelectProcess: (processId: string) => void;
@@ -220,7 +231,7 @@ export const MeusProcessosPage: React.FC<MeusProcessosPageProps> = ({
     // Fallback detection from process data itself
     const proc = processes.find((p) => p.id === procId);
     if (proc) {
-      if (normalizeEmail(proc.aluno1.email) === norm || (proc.aluno2 && normalizeEmail(proc.aluno2.email) === norm)) {
+      if (normalizeEmail(proc.aluno1.email) === norm || (proc.aluno2 && normalizeEmail(proc.aluno2.email) === norm) || (proc.aluno3 && normalizeEmail(proc.aluno3.email) === norm)) {
         if (!roles.includes('STUDENT')) roles.push('STUDENT');
       }
       if (normalizeEmail(proc.orientador.email) === norm) {
@@ -281,10 +292,12 @@ export const MeusProcessosPage: React.FC<MeusProcessosPageProps> = ({
         proc.protocolo.toLowerCase().includes(searchTerm.toLowerCase()) ||
         proc.titulo.toLowerCase().includes(searchTerm.toLowerCase()) ||
         proc.aluno1.nome.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        (proc.aluno3 && proc.aluno3.nome.toLowerCase().includes(searchTerm.toLowerCase())) ||
         (proc.aluno2 && proc.aluno2.nome.toLowerCase().includes(searchTerm.toLowerCase())) ||
         proc.orientador.nome.toLowerCase().includes(searchTerm.toLowerCase()) ||
         (proc.acervo?.resumoSintese && proc.acervo.resumoSintese.toLowerCase().includes(searchTerm.toLowerCase())) ||
-        (proc.acervo?.palavrasChave && proc.acervo.palavrasChave.some(p => p.toLowerCase().includes(searchTerm.toLowerCase())));
+        (proc.acervo?.palavrasChave && proc.acervo.palavrasChave.some(p => p.toLowerCase().includes(searchTerm.toLowerCase()))) ||
+        matchesParticipantInstitution(proc, searchTerm);
 
       if (!matchesSearch) return false;
 
@@ -315,9 +328,9 @@ export const MeusProcessosPage: React.FC<MeusProcessosPageProps> = ({
       } else if (sortColumn === 'aluno1') {
         valA = a.aluno1?.nome || '';
         valB = b.aluno1?.nome || '';
-      } else if (sortColumn === 'aluno2') {
-        valA = a.aluno2?.nome || '';
-        valB = b.aluno2?.nome || '';
+      } else if (sortColumn === 'aluno2' || sortColumn === 'aluno3') {
+        valA = a[sortColumn]?.nome || '';
+        valB = b[sortColumn]?.nome || '';
       } else if (sortColumn === 'orientador') {
         valA = a.orientador?.nome || '';
         valB = b.orientador?.nome || '';
@@ -351,17 +364,23 @@ export const MeusProcessosPage: React.FC<MeusProcessosPageProps> = ({
   // O runtime canônico precisa receber todas as linhas para criar páginas reais.
   const displayedProcesses = allFilteredProcesses;
 
+  // Preserve saved layouts for individual projects and pairs. The third column follows the second.
+  const columnsForRows = (rows: ProcessData[]) => {
+    const hasTrio = rows.some(row => Boolean(row.aluno3));
+    return columnOrder.filter(key => visibleColumns[key] && key !== 'aluno3')
+      .flatMap(key => key === 'aluno2' && hasTrio ? [key, 'aluno3'] : [key]);
+  };
+
   const handleExportExcel = (dataToExport: ProcessData[]) => {
-    const activeCols = columnOrder.filter((k) => visibleColumns[k]);
+    const activeCols = columnsForRows(dataToExport);
     const headers = activeCols.map((k) => {
       const found = ALL_MEUS_PROCESSOS_COLUMNS.find((c) => c.key === k);
-      return found ? found.label : k;
+      return k === 'aluno3' ? 'Aluno 3' : found ? found.label : k;
     });
 
     const csvContent = [
       headers.join(';'),
       ...dataToExport.map(p => {
-        const progress = getProcessProgress(p);
         const evalMembers = (p.banca || []).filter(b => b.funcao !== 'ORIENTADOR');
         const ev1 = evalMembers[0];
         const ev2 = evalMembers[1];
@@ -370,10 +389,11 @@ export const MeusProcessosPage: React.FC<MeusProcessosPageProps> = ({
           switch (k) {
             case 'protocolo': return `"${p.protocolo}"`;
             case 'defesaDataHora': return `"${p.defesa?.startAt ? `${formatDateNumericWithWeekday(p.defesa.startAt)} ${formatTime24h(p.defesa.startAt)}` : 'A definir'}"`;
-            case 'progresso': return `"${getStepNumberLabel(progress.label).replace('Fase ', '')}"`;
-            case 'titulo': return `"${(p.titulo || '').replace(/"/g, '""')}"`;
+            case 'progresso': return `"${getTableStage(p).text}"`;
+            case 'titulo': return `"${correctUppercaseTitlePassages(p.titulo || '').replace(/"/g, '""')}"`;
             case 'aluno1': return `"${cleanPersonName(p.aluno1?.nome || '').replace(/"/g, '""')}"`;
-            case 'aluno2': return `"${cleanPersonName(p.aluno2?.nome || '').replace(/"/g, '""')}"`;
+            case 'aluno2':
+            case 'aluno3': return `"${cleanPersonName(p[k]?.nome || '').replace(/"/g, '""')}"`;
             case 'orientador': return `"${academicName(p.orientador, 'abbreviated').replace(/"/g, '""')}"`;
             case 'membro1': return `"${(ev1?.nome ? academicName(ev1, 'abbreviated') : 'A definir').replace(/"/g, '""')}"`;
             case 'membro2': return `"${(ev2?.nome ? academicName(ev2, 'abbreviated') : 'A definir').replace(/"/g, '""')}"`;
@@ -414,17 +434,12 @@ export const MeusProcessosPage: React.FC<MeusProcessosPageProps> = ({
     { key: 'defesaLocal', label: 'Local' }
   ];
 
-  const cleanInst = (str?: string) => {
-    if (!str) return '';
-    return displayParticipantInstitution(str.replace(/^\s*\(\s*/, '').replace(/\s*\)\s*$/, '').trim());
-  };
-
-  const activeColumns = columnOrder.filter((k) => visibleColumns[k]);
+  const activeColumns = columnsForRows(displayedProcesses);
 
   const renderHeaderCell = (colKey: string) => {
-    if (!visibleColumns[colKey]) return null;
+
     const colDef = ALL_MEUS_PROCESSOS_COLUMNS.find(c => c.key === colKey);
-    const rawLabel = colDef?.label || colKey;
+    const rawLabel = colKey === 'aluno3' ? 'Aluno 3' : colDef?.label || colKey;
     const formattedLabel = formatColumnLabel(colKey, rawLabel, meusProcessosTextFormat, customLabels);
     const widthClass = `${getColWidthClass(colKey, columnWidths, colKey === 'resumo' ? 'w-[100px] min-w-[88px]' : 'min-w-[95px]')} ${getColumnWeightClass(colKey, meusProcessosTextFormat)}`;
     return (
@@ -441,12 +456,11 @@ export const MeusProcessosPage: React.FC<MeusProcessosPageProps> = ({
   };
 
   const renderBodyCell = (colKey: string, proc: ProcessData) => {
-    if (!visibleColumns[colKey]) return null;
+
     const isPast = proc.defesa?.startAt ? new Date(proc.defesa.startAt).getTime() < Date.now() : false;
     const evalMembers = (proc.banca || []).filter(b => b.funcao !== 'ORIENTADOR');
     const ev1 = evalMembers[0];
     const ev2 = evalMembers[1];
-    const progress = getProcessProgress(proc);
     const roleConfig = ROLE_CONFIGS[getRoleCategoryForProcess(getUserRolesForProcess(proc.id))];
     const widthClass = `${getColWidthClass(colKey, columnWidths, colKey === 'resumo' ? 'w-[100px] min-w-[88px]' : 'min-w-[95px]')} ${getColumnWeightClass(colKey, meusProcessosTextFormat)}`;
     const alignClass = styles.cellAlignClass;
@@ -481,23 +495,33 @@ export const MeusProcessosPage: React.FC<MeusProcessosPageProps> = ({
           </td>
         );
       case 'progresso': {
-        const stageNumber = getStepNumberLabel(progress.label).replace('Fase ', '') || '—';
+        const stage = getTableStage(proc);
         return (
           <td key="progresso" className={`${styles.cellPadClass} ${widthClass} text-center align-middle ${styles.borderClass}`}>
-            <span className="portal-stage-number inline-flex min-w-[24px] items-center justify-center text-[11px] font-semibold tabular-nums text-slate-600" title={progress.label} aria-label={progress.label}>
-              {stageNumber}
+            <span
+              className={stage.completed
+                ? 'inline-flex whitespace-nowrap rounded-full border px-1.5 py-0.5 text-[11px] font-bold'
+                : 'portal-stage-number inline-flex min-w-[24px] items-center justify-center text-[11px] font-semibold tabular-nums text-slate-600'}
+              style={stage.completed ? getPortalToneStyle('signed') : undefined}
+              title={stage.title}
+              aria-label={stage.title}
+            >
+              {stage.text || '—'}
             </span>
           </td>
         );
       }
-      case 'titulo':
+      case 'titulo': {
+        const displayTitle = correctUppercaseTitlePassages(proc.titulo || '');
         return (
           <td key="titulo" className={`${styles.cellPadClass} ${widthClass} ${styles.cellWeightClass} ${styles.cellTextColorClass} ${alignClass} ${styles.borderClass} align-middle`}>
-            <div className={`${styles.cellWrapClass} ${alignClass} ${styles.cellFontSizeClass}`} title={proc.titulo}>
-              {formatCellText('titulo', proc.titulo, meusProcessosTextFormat, '')}
+            <div className={`${styles.cellWrapClass} ${alignClass} ${styles.cellFontSizeClass}`} title={displayTitle}>
+              {formatCellText('titulo', displayTitle, meusProcessosTextFormat, '')}
             </div>
+            <EmbargoNote process={proc}/>
           </td>
         );
+      }
       case 'aluno1':
         return (
           <td key="aluno1" className={`${styles.cellPadClass} ${widthClass} ${alignClass} ${styles.borderClass} align-middle`}>
@@ -509,21 +533,18 @@ export const MeusProcessosPage: React.FC<MeusProcessosPageProps> = ({
           </td>
         );
       case 'aluno2':
+      case 'aluno3': {
+        const student = proc[colKey];
         return (
-          <td key="aluno2" className={`${styles.cellPadClass} ${widthClass} ${alignClass} ${styles.borderClass} align-middle`}>
-            <div className="w-full mx-auto">
-              {proc.aluno2?.nome ? (
-                <>
-                  <div className={`${styles.cellWeightClass} ${styles.cellTextColorClass} ${styles.cellFontSizeClass} ${styles.cellWrapClass} ${alignClass}`}>
-                    {formatCellText('aluno2', cleanPersonName(proc.aluno2.nome), meusProcessosTextFormat, '')}
-                  </div>
-                </>
-              ) : (
-                <span className="text-slate-400 font-mono text-[11px]">—</span>
-              )}
-            </div>
+          <td key={colKey} className={`${styles.cellPadClass} ${widthClass} ${alignClass} ${styles.borderClass} align-middle`}>
+            {student?.nome ? (
+              <div className={`${styles.cellWeightClass} ${styles.cellTextColorClass} ${styles.cellFontSizeClass} ${styles.cellWrapClass} ${alignClass}`}>
+                {formatCellText(colKey, cleanPersonName(student.nome), meusProcessosTextFormat, '')}
+              </div>
+            ) : <span className="text-slate-400 font-mono text-[11px]">—</span>}
           </td>
         );
+      }
       case 'orientador':
         return (
           <td key="orientador" className={`${styles.cellPadClass} ${widthClass} ${alignClass} ${styles.borderClass} align-middle`}>
@@ -531,8 +552,8 @@ export const MeusProcessosPage: React.FC<MeusProcessosPageProps> = ({
               <div className={`${styles.cellWeightClass} ${styles.cellTextColorClass} ${styles.cellFontSizeClass} ${styles.cellWrapClass} ${alignClass}`}>
                 {formatCellText('orientador', academicName(proc.orientador, 'abbreviated'), meusProcessosTextFormat, '')}
               </div>
-              <div className="text-[9px] text-slate-600 font-mono font-medium mt-0.5 leading-tight break-words">
-                {cleanInst(proc.orientador?.instituicao || installationProfile.defaultInstitutionName)}
+              <div data-portal-institution="" className="text-[9px] text-slate-600 font-mono font-medium mt-0.5 leading-tight break-words">
+                {displayParticipantInstitution(proc.orientador?.instituicao || installationProfile.defaultInstitutionName)}
               </div>
             </div>
           </td>
@@ -546,8 +567,8 @@ export const MeusProcessosPage: React.FC<MeusProcessosPageProps> = ({
                   <div className={`${styles.cellWeightClass} ${styles.cellTextColorClass} ${styles.cellFontSizeClass} ${styles.cellWrapClass} ${alignClass}`}>
                     {formatCellText('membro1', academicName(ev1, 'abbreviated'), meusProcessosTextFormat, '')}
                   </div>
-                  <div className="text-[9px] text-slate-600 font-mono mt-0.5 leading-tight break-words">
-                    {cleanInst(ev1.instituicao || installationProfile.defaultInstitutionName)}
+                  <div data-portal-institution="" className="text-[9px] text-slate-600 font-mono mt-0.5 leading-tight break-words">
+                    {displayParticipantInstitution(ev1.instituicao || installationProfile.defaultInstitutionName)}
                   </div>
                 </div>
               ) : (
@@ -565,8 +586,8 @@ export const MeusProcessosPage: React.FC<MeusProcessosPageProps> = ({
                   <div className={`${styles.cellWeightClass} ${styles.cellTextColorClass} ${styles.cellFontSizeClass} ${styles.cellWrapClass} ${alignClass}`}>
                     {formatCellText('membro2', academicName(ev2, 'abbreviated'), meusProcessosTextFormat, '')}
                   </div>
-                  <div className="text-[9px] text-slate-600 font-mono mt-0.5 leading-tight break-words">
-                    {cleanInst(ev2.instituicao || 'Instituição Externa')}
+                  <div data-portal-institution="" className="text-[9px] text-slate-600 font-mono mt-0.5 leading-tight break-words">
+                    {displayParticipantInstitution(ev2.instituicao || 'Instituição Externa')}
                   </div>
                 </div>
               ) : (
@@ -584,8 +605,8 @@ export const MeusProcessosPage: React.FC<MeusProcessosPageProps> = ({
                   <div className={`${styles.cellWeightClass} ${styles.cellTextColorClass} ${styles.cellFontSizeClass} ${styles.cellWrapClass} ${alignClass}`}>
                     {formatCellText('coorientador', academicName(proc.coorientador, 'abbreviated'), meusProcessosTextFormat, '')}
                   </div>
-                  <div className="text-[9px] text-slate-600 font-mono font-medium mt-0.5 leading-tight break-words">
-                    {cleanInst(proc.coorientador.instituicao || 'Instituição Externa')}
+                  <div data-portal-institution="" className="text-[9px] text-slate-600 font-mono font-medium mt-0.5 leading-tight break-words">
+                    {displayParticipantInstitution(proc.coorientador.instituicao || 'Instituição Externa')}
                   </div>
                 </div>
               ) : (
@@ -669,7 +690,7 @@ export const MeusProcessosPage: React.FC<MeusProcessosPageProps> = ({
                   <SearchPopover
                     value={searchTerm}
                     onChange={setSearchTerm}
-                    placeholder="Buscar TCCs..."
+                    placeholder="Buscar TCC ou instituição..."
                     textFormat={meusProcessosTextFormat}
                   />
                   <HeaderSettingsPopover

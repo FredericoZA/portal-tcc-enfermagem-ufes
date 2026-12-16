@@ -13,7 +13,7 @@ export function inspectDefenseConflicts(processes:ProcessData[],input:{startAt:s
  const start=Date.parse(input.startAt);if(!Number.isFinite(start))return[];
  const end=Date.parse(defenseEndAt(input.startAt)),locations=new Set([input.local].filter(Boolean).map(value=>normalizeDefenseLocation(String(value),venues)).filter(Boolean)),emails=new Set(input.emails.map(value=>value.trim().toLowerCase()));
  return processes.filter(process=>process.id!==input.excludeProcessId&&!isDefenseReservationDeclined(process)&&Number.isFinite(Date.parse(process.defesa.startAt))&&defenseIntervalsOverlap(start,end,Date.parse(process.defesa.startAt),Date.parse(defenseEndAt(process.defesa.startAt)))).flatMap(process=>{
-  const participants=[process.aluno1.email,process.aluno2?.email,process.orientador.email,process.coorientador?.email,...process.banca.map(member=>member.email)].filter(Boolean).map(value=>String(value).trim().toLowerCase());
+  const participants=[process.aluno1.email,process.aluno2?.email,process.aluno3?.email,process.orientador.email,process.coorientador?.email,...process.banca.map(member=>member.email)].filter(Boolean).map(value=>String(value).trim().toLowerCase());
   const sharedPeople=new Set(checkPeople?participants.filter(email=>emails.has(email)):[]);
   const sameLocation=reservedDefenseLocations(process,venues).some(location=>locations.has(location));
   return sameLocation||sharedPeople.size?[{processId:process.id,protocol:process.protocolo,startAt:process.defesa.startAt,endAt:defenseEndAt(process.defesa.startAt),sameLocation,sharedPeopleCount:sharedPeople.size}]:[];

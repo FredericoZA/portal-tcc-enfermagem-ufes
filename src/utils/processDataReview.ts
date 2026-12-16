@@ -12,6 +12,7 @@ export interface ProcessDataReviewValues {
   titulo: string;
   aluno1: ReviewedAuthor;
   aluno2: ReviewedAuthor | null;
+  aluno3?: ReviewedAuthor | null;
   authorOrder: 'ALUNO_1_FIRST' | 'ALUNO_2_FIRST';
   orientador: ReviewedFaculty;
   coorientador: ReviewedFaculty | null;
@@ -81,6 +82,7 @@ export function processDataReviewValues(
     titulo: process.titulo,
     aluno1: author(process.aluno1),
     aluno2: process.aluno2 ? author(process.aluno2) : null,
+    aluno3: process.aluno3 ? author(process.aluno3) : null,
     authorOrder: process.authorOrder || 'ALUNO_1_FIRST',
     orientador: faculty(process.orientador),
     coorientador: process.coorientador ? faculty(process.coorientador) : null,
@@ -119,6 +121,7 @@ export function processDataReviewPatch(
     'titulo',
     'aluno1',
     'aluno2',
+    'aluno3',
     'authorOrder',
     'orientador',
     'coorientador',

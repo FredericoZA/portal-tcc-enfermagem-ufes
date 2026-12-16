@@ -1,3 +1,4 @@
+import {publicationDateError,publicationDue} from '../../src/utils/publicationDate';
 import type { ProcessData, SignatureJob } from '../../src/types';
 import type { PublicationChoice, PublicationChoiceView } from '../../src/types/publicationChoice';
 import { signatureDocumentRevision } from '../../src/utils/documentSignatureState';
@@ -7,6 +8,7 @@ export function publicationChoiceView(process: ProcessData, viewerEmail?: string
     request = a?.publicationChange;
   return {
     revision: process.dataRevision,
+    ...(request?.publicationNotBefore||a?.publicationNotBefore?{publicationNotBefore:request?.publicationNotBefore??a?.publicationNotBefore}:{}),
     availableFullWork: Boolean(a?.trabalhoCompletoFileId),
     availableExpandedAbstract: Boolean(a?.resumoExpandidoFileId),
     publishFullWork: request?.publishFullWork ?? a?.publishFullWork ?? false,
@@ -37,7 +39,7 @@ export function authorMayChangePublication(
     hasAccess &&
     p.status === 'CONCLUIDO' &&
     Boolean(p.acervo?.submittedAt) &&
-    (master || (!p.legacyRecord && (same(p.aluno1.email) || same(p.aluno2?.email))))
+    (master || (!p.legacyRecord && (same(p.aluno1.email) || same(p.aluno2?.email) || same(p.aluno3?.email))))
   );
 }
 export function beginPublicationChoice(
@@ -59,6 +61,11 @@ export function beginPublicationChoice(
     (choice.publishExpandedAbstract && !p.acervo.resumoExpandidoFileId)
   )
     throw Error('O arquivo solicitado não está arquivado no processo.');
+  // Opening the file editor only revokes access. The saved date can already
+  // have passed. Validate the new authorization when the edited choice is sent.
+  const error=editing?undefined:publicationDateError(choice.publicationNotBefore,choice.publishFullWork,new Date(now));
+  if(error)throw Error(error);
+  if(p.legacyRecord&&choice.publicationNotBefore)throw Error('O agendamento está disponível para TCCs do fluxo atual.');
   const previous = p.acervo.publicationChange;
   const pending = previous && previous.status !== 'COMPLETED' ? previous : undefined;
   // Any author may narrow an outstanding choice, including another author's
@@ -67,7 +74,9 @@ export function beginPublicationChoice(
     pending &&
     pending.status !== 'EDITING' &&
     !editing &&
-    ((choice.publishFullWork && !pending.publishFullWork) ||
+    ((pending.publicationNotBefore&&!publicationDue(pending.publicationNotBefore,new Date(now))&&choice.publishFullWork&&
+       (!choice.publicationNotBefore||choice.publicationNotBefore<pending.publicationNotBefore))||
+     (choice.publishFullWork && !pending.publishFullWork) ||
       (choice.publishExpandedAbstract && !pending.publishExpandedAbstract))
   )
     throw Error(
@@ -76,6 +85,7 @@ export function beginPublicationChoice(
   if (
     !editing &&
     pending?.status !== 'EDITING' &&
+    (pending?.publicationNotBefore??p.acervo.publicationNotBefore)===choice.publicationNotBefore &&
     Boolean(pending?.publishFullWork ?? p.acervo.publishFullWork) === choice.publishFullWork &&
     Boolean(pending?.publishExpandedAbstract ?? p.acervo.publishExpandedAbstract) ===
       choice.publishExpandedAbstract
@@ -108,6 +118,7 @@ export function beginPublicationChoice(
       publishFullWork: false,
       publishExpandedAbstract: false,
       isPublic: false,
+      publicationNotBefore:undefined,
       authorizationConfirmedAt: undefined,
       publicationState: 'WITHDRAWN',
       publicationWithdrawnAt: now,
@@ -133,7 +144,7 @@ export function beginPublicationChoice(
   };
 }
 export function assertRenewedPublicationSigners(p: ProcessData, job: Pick<SignatureJob, 'signers'>): void {
-  const required = [p.aluno1.email, p.aluno2?.email, p.orientador.email]
+  const required = [p.aluno1.email, p.aluno2?.email,p.aluno3?.email, p.orientador.email]
     .filter((v): v is string => Boolean(v))
     .map((v) => v.trim().toLowerCase());
   if (required.some((email) => !job.signers.some((s) => s.email.trim().toLowerCase() === email)))
@@ -145,6 +156,7 @@ export function finishPublicationRevocation(p: ProcessData, now: string): void {
   if (!a || !request || request.revision !== p.dataRevision || request.status !== 'REVOKING_DRIVE')
     throw Error('Solicitação de publicação desatualizada.');
   const publish = request.publishFullWork || request.publishExpandedAbstract;
+  a.publicationNotBefore = request.publishFullWork?request.publicationNotBefore:undefined;
   a.publishFullWork = request.publishFullWork;
   a.publishExpandedAbstract = request.publishExpandedAbstract;
   a.authorizationConfirmedAt = publish ? request.requestedAt : undefined;

@@ -48,14 +48,14 @@ test('four document types use explicit faculty treatment and resolved author wor
 test('agreement distinguishes one woman, two women, mixed authors and unclassified legacy records',()=>{
  const p=fixture();assert.equal(personPresentationVariables(p).RESULTADO_CONCORDANTE,'Aprovada');p.aluno2={...p.aluno1,nome:'Ana Ferreira'};let vars=personPresentationVariables(p);assert.equal(vars.ALUNOS_REFERENCIA,'as graduandas');assert.equal(vars.RESULTADO_CONCORDANTE,'Aprovadas');p.aluno2.tratamento='Aluno';vars=personPresentationVariables(p);assert.equal(vars.ALUNOS_REFERENCIA,'os graduandos');assert.equal(vars.ALUNOS_VERBO_APRESENTAR,'expuseram');p.aluno2=null;p.aluno1.tratamento=undefined;assert.equal(personPresentationVariables(p).ALUNOS_REFERENCIA,'a pessoa autora');
 });
-test('ata closing includes defense plus one hour, removes old formula and handles midnight',()=>{
- const p=fixture(),text='Nada mais havendo a tratar, foi encerrada a sessão e lavrada a presente ata que será assinada por quem de direito.';const out=adaptDocumentLanguage(text,p,'ATA');assert.match(out,/às 15:00/);assert.match(out,/que segue para ser assinada\./);assert.doesNotMatch(out,/por quem de direito/);assert.equal(adaptDocumentLanguage(out,p,'ATA'),out);
- p.defesa.startAt='2026-10-15T23:30:00-03:00';assert.match(adaptDocumentLanguage(text,p,'ATA'),/às 00:30/);
+test('ata closing includes defense plus 90 minutes, removes old formula and handles midnight',()=>{
+ const p=fixture(),text='Nada mais havendo a tratar, foi encerrada a sessão e lavrada a presente ata que será assinada por quem de direito.';const out=adaptDocumentLanguage(text,p,'ATA');assert.match(out,/às quinze horas e trinta minutos/);assert.match(out,/que segue para ser assinada\./);assert.doesNotMatch(out,/por quem de direito/);assert.equal(adaptDocumentLanguage(out,p,'ATA'),out);
+ p.defesa.startAt='2026-10-15T23:30:00-03:00';assert.match(adaptDocumentLanguage(text,p,'ATA'),/à uma hora/);
 });
 test('ata continues the opinion without a paragraph break and removes a duplicated period',()=>{
  const p=fixture(),text='A banca registrou o parecer.. Nada mais havendo a tratar, foi encerrada a sessão e lavrada a presente ata que será assinada.';
  const output=adaptDocumentLanguage(text,p,'ATA');
- assert.match(output,/parecer\. Nada mais havendo a tratar, às 15:00 foi encerrada a sessão e lavrada a presente ata, que segue para ser assinada\./);
+ assert.match(output,/parecer\. Nada mais havendo a tratar, às quinze horas e trinta minutos foi encerrada a sessão e lavrada a presente ata, que segue para ser assinada\./);
  assert.equal(adaptDocumentLanguage(output,p,'ATA'),output);
 });
 test('new native fields precede names, preserve choices and validate a complete new payload',()=>{
@@ -79,15 +79,31 @@ test('temporary Google copy receives grammar and body formatting corrections for
   const p=fixture(),source=(opening[documentType]||'')+'do(a)(s) graduando(a)(s) Maria da Silva. o(a) Prof(ª). Dr(ª). Maria Oliveira. Aprovado. O estudo atende aos objetivos. Nada mais havendo a tratar, foi encerrada a sessão e lavrada a presente ata que será assinada por quem de direito.';
   p.banca=[{id:'b2',nome:'Beatriz Oliveira Santos',email:'beatriz@example.invalid',tratamento:'Professora',titulacao:'Mestra',funcao:'EXAMINER_2'},{id:'b3',nome:'Rafael Almeida Lima',email:'rafael@example.invalid',tratamento:'Professor',titulacao:'Doutor',funcao:'EXAMINER_3'}];
   let text=source+'\nExaminadora Professora Mestra Beatriz Oliveira Santos\nExaminador Professor Doutor Rafael Almeida Lima\n',revision=0,deleted=false;const styles:any[]=[];
+  const rightAligned:string[]=[];
+  if(documentType==='DECLARACAO'){
+   p.coorientador={nome:'Paulo Henrique Souza',email:'paulo@example.invalid',tratamento:'Professor',titulacao:'Mestre'};
+   text+='Vitória - ES, quinta-feira, 15 de outubro de 2026.\nComissão de Trabalho de Conclusão de Curso do\nDepartamento de Enfermagem\nComissão de Trabalho de Conclusão de Curso\nDepartamento de Enfermagem\nCurso de Enfermagem e Obstetrícia — CCS/UFES\n';
+  }
   const json=(v:any)=>new Response(JSON.stringify(v),{headers:{'content-type':'application/json'}});
   const fetchImpl=(async(resource:any,init:any={})=>{
    const url=String(resource),method=init.method||'GET';
    if(url.includes('/files/sourceTemplate123?fields='))return json({id:'sourceTemplate123',name:'Modelo.docx',mimeType:'application/vnd.google-apps.document',capabilities:{canCopy:true}});
    if(url.includes('/copy?'))return json({id:'temporaryCopy123'});
-   if(url.includes('/documents/temporaryCopy123?'))return json({documentId:'temporaryCopy123',revisionId:String(revision),body:{content:[{startIndex:1,endIndex:text.length+1,paragraph:{elements:[{startIndex:1,textRun:{content:text}}]}}]}});
+   if(url.includes('/documents/temporaryCopy123?')){
+    const lines=documentType==='DECLARACAO'?text.match(/[^\n]*\n/g)!:[text];
+    let offset=1;
+    const content=lines.map(content=>{
+     const startIndex=offset;offset+=content.length;
+     return {startIndex,endIndex:offset,paragraph:{elements:[{startIndex,textRun:{content}}]}};
+    });
+    return json({documentId:'temporaryCopy123',revisionId:String(revision),body:{content}});
+   }
    if(url.endsWith('/documents/temporaryCopy123:batchUpdate')){
     const body=JSON.parse(init.body);assert.equal(body.writeControl.requiredRevisionId,String(revision));
-    for(const request of body.requests){if(request.deleteContentRange){const r=request.deleteContentRange.range;text=text.slice(0,r.startIndex-1)+text.slice(r.endIndex-1);}else if(request.insertText){const r=request.insertText;text=text.slice(0,r.location.index-1)+r.text+text.slice(r.location.index-1);}else if(request.updateTextStyle)styles.push({...request.updateTextStyle,rendered:text.slice(request.updateTextStyle.range.startIndex-1,request.updateTextStyle.range.endIndex-1)});else if(request.updateDocumentStyle){assert.equal(documentType,'ATA');assert.equal(request.updateDocumentStyle.documentStyle.marginLeft.magnitude,42.52);}else assert.fail('Unexpected request');}
+    for(const request of body.requests){if(request.deleteContentRange){const r=request.deleteContentRange.range;text=text.slice(0,r.startIndex-1)+text.slice(r.endIndex-1);}else if(request.insertText){const r=request.insertText;text=text.slice(0,r.location.index-1)+r.text+text.slice(r.location.index-1);}else if(request.updateTextStyle)styles.push({...request.updateTextStyle,rendered:text.slice(request.updateTextStyle.range.startIndex-1,request.updateTextStyle.range.endIndex-1)});else if(request.updateParagraphStyle&&documentType==='DECLARACAO'){
+      const {range,paragraphStyle}=request.updateParagraphStyle;
+      if(paragraphStyle.alignment==='END')rightAligned.push(text.slice(range.startIndex-1,range.endIndex-1).trim());
+    }else if(request.updateDocumentStyle){assert.equal(documentType,'ATA');assert.equal(request.updateDocumentStyle.documentStyle.marginLeft.magnitude,42.52);}else assert.fail('Unexpected request');}
     revision++;return json({documentId:'temporaryCopy123'});
    }
    if(url.includes('/files/temporaryCopy123/export?'))return new Response(pdfBytes);
@@ -106,7 +122,14 @@ test('temporary Google copy receives grammar and body formatting corrections for
     assert.equal(effective?.textStyle.bold,false,`${documentType}: ${value} uses normal weight`);
    }
   }
-  if(documentType==='ATA'){assert.match(text,/às 15:00/);assert.doesNotMatch(text,/por quem de direito/);}
+  if(documentType==='DECLARACAO'){
+   assert.equal(text.match(/Comissão de Trabalho/g)?.length,1);
+   assert.equal(text.match(/Departamento de Enfermagem/g)?.length,1);
+   assert.match(text,/Rafael Almeida Lima\nParticipou também das atividades como coorientador Prof\. Me\. Paulo Henrique Souza\.\n\nVitória.*\n\n\nComissão/);
+   assert.ok(rightAligned.includes('Comissão de Trabalho de Conclusão de Curso'));
+   assert.ok(rightAligned.includes('Departamento de Enfermagem'));
+  }
+  if(documentType==='ATA'){assert.match(text,/às quinze horas e trinta minutos/);assert.doesNotMatch(text,/por quem de direito/);}
  }
 });
 
@@ -144,10 +167,10 @@ test('legacy registration keeps treatment and degree next to the corresponding n
 
 test('ata screenshot: date alone, abbreviated names, no numbered members and no comma before colon',()=>{
  const p=fixture();p.banca=[{id:'b2',nome:'Beatriz Santos',email:'b@example.invalid',tratamento:'Professora',titulacao:'Mestra',funcao:'EXAMINER_2'},{id:'b3',nome:'Rafael Lima',email:'r@example.invalid',tratamento:'Professor',titulacao:'Doutor',funcao:'EXAMINER_3'}];
- const source='Professora Doutora Maria Oliveira, apresentando os demais examinadores, : Professora Mestra Beatriz Santos e Professor Doutor Rafael Lima.\nVitória - ES, 15 de outubro de 2026 às 15:00.\n2º Examinador(a)\n3º Integrante da banca';
+ const source='Professora Doutora Maria Oliveira, apresentando os demais examinadores, : Professora Mestra Beatriz Santos e Professor Doutor Rafael Lima.\nVitória - ES, 15 de outubro de 2026 às quinze horas.\n2º Examinador(a)\n3º Integrante da banca';
  const out=adaptDocumentLanguage(source,p,'ATA');
  assert.match(out,/Prof\.ª Dr\.ª Maria Oliveira/);assert.match(out,/examinadores: Prof\.ª Ma\. Beatriz Santos e Prof\. Dr\. Rafael Lima/);
- assert.match(out,/Vitória - ES, 15 de outubro de 2026\./);assert.doesNotMatch(out,/às 15:00|[23]º|,\s*:/);
+ assert.match(out,/Vitória - ES, 15 de outubro de 2026\./);assert.doesNotMatch(out,/às quinze horas|[23]º|,\s*:/);
  assert.match(out,/Examinadora/);assert.match(out,/Examinador/);assert.doesNotMatch(out,/Integrante da banca/);
 });
 

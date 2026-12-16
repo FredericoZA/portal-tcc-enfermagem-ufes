@@ -4,7 +4,7 @@ import {removeAtaLocationTime} from './legacyTextProcessing';
 import {publicationAuthorizationVariables} from './publicationAuthorization';
 import type {ProcessData} from '../types';
 import {academicName,plainPersonName,facultyRole,authorGrammar,personPresentationVariables} from './personPresentation';
-import {ataClosingTime} from './ataClosingTime';
+import {ataClosingSentence,applyAtaSchedule} from './ataClosingTime';
 import {formatDateNumericWithWeekday,formatTime24h} from './formatters';
 const matchCase=(sample:string,value:string)=>sample.split('(')[0].trim()===sample.split('(')[0].trim().toLocaleUpperCase('pt-BR')?value.toLocaleUpperCase('pt-BR'):/^[A-ZÁÀÂÃÉÊÍÓÔÕÚÇ]/.test(sample)?value[0].toLocaleUpperCase('pt-BR')+value.slice(1):value;
 const escape=(value:string)=>value.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
@@ -105,7 +105,7 @@ export function adaptDocumentLanguage(text:string,p:ProcessData,type:string):str
  const result=p.avaliacao?.resultadoLabel||p.avaliacao?.resultadoCode||'',agreed=personPresentationVariables(p).RESULTADO_CONCORDANTE;
  if(result&&agreed!==result)out=out.replace(new RegExp(`\\b${escape(result)}\\b`,'g'),()=>agreed);
  if(type==='ATA'){
-  out=out.replace(/^[ \t]*Ata da Sessão de Defesa Final[^\r\n\u000b]*?(?=(?:\.\s*|\s+)às\s|[\r\n\u000b]|$)/gmi,title=>title.toLocaleUpperCase('pt-BR'));
+  out=out.replace(/^[ \t]*Ata da Sessão de Defesa Final[^\r\n\u000b]*?(?=(?:\.\s*|\s+)(?:às|à uma hora)\s|[\r\n\u000b]|$)/gmi,title=>title.toLocaleUpperCase('pt-BR'));
   if(p.coorientador?.nome?.trim() && p.avaliacao?.coadvisorPresent===true){
    const coName=academicName(p.coorientador,'abbreviated');
    const coRole=matchCase('Coorientador',facultyRole(p.coorientador,'coorientador'));
@@ -115,10 +115,9 @@ export function adaptDocumentLanguage(text:string,p:ProcessData,type:string):str
    const coName=academicName(p.coorientador,'abbreviated');
    out=out.replace(new RegExp(`Participou também\\s+(?:a|o)\\s+coorientador(?:a)?\\s+${escape(coName)}\\.\\s*`,'giu'),'');
   }
-  out=removeAtaLocationTime(out);
-  const time=formatTime24h(ataClosingTime(p.defesa.startAt).iso);
-  const closing=`Nada mais havendo a tratar, às ${time} foi encerrada a sessão e lavrada a presente ata, que segue para ser assinada.`;
-  out=out.replace(/Nada mais havendo a tratar,\s*(?:às [^,]+?\s)?foi encerrada a sessão e lavrada a presente ata,?\s*que (?:será assinada(?: por quem de direito)?|segue para ser assinada)\.?/gi,closing);
+  out=applyAtaSchedule(removeAtaLocationTime(out),p);
+  out=out.replace(/^(Vitória[ \t]*[-–—][ \t]*ES,[^\r\n.]*?\d{4})[ \t]+às?[ \t]+[^.\r\n]*horas?(?: e [^.\r\n]+)?\.?[ \t]*$/gmi,'$1.');
+  out=out.replace(/Nada mais havendo a tratar,\s*(?:às? [^,]+?\s)?foi encerrada a sessão e lavrada a presente ata,?\s*que (?:será assinada(?: por quem de direito)?|segue para ser assinada)\.?/gi,()=>ataClosingSentence(p));
   out=out.replace(/(?<=[.!?])\.?[ \t\r\n\u000b]+(?=Nada mais havendo a tratar,)/giu,' ');
  }
  return out;

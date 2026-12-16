@@ -1,4 +1,5 @@
-import {displayParticipantInstitution} from '../utils/institutionName';
+import { EmbargoNote } from '../components/EmbargoNote';
+import { displayParticipantInstitution, matchesParticipantInstitution } from '../utils/institutionName';
 import {academicName} from '../utils/personPresentation';
 import {matchesRepositoryQuery} from '../utils/repositoryQuery';
 import {
@@ -8,7 +9,6 @@ import {
 } from '../utils/repositoryDocuments';
 import {PORTAL_MANAGED_COLUMN_EVENT,copyPortalTableView,type ManagedColumnChange} from '../utils/portalTableDom';
 import {openDriveDocument} from '../utils/driveDocumentAccess';
-import {institutionSearchText} from '../utils/institutionName';
 import {createPortal, flushSync} from 'react-dom';
 import {createRoot} from 'react-dom/client';
 import {buildCalendarMonthGrid,CALENDAR_WEEKDAY_LABELS} from '../utils/calendarMonthGrid';
@@ -1056,17 +1056,15 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
 
   const filteredProcesses = processes.filter((proc) => {
     const term = searchTerm.toLowerCase();
-    const students = formatStudentsString(proc.aluno1, proc.aluno2).toLowerCase();
+    const students = formatStudentsString(proc.aluno1, proc.aluno2,proc.aluno3).toLowerCase();
     const orientador = (proc.orientador?.nome || '').toLowerCase();
     const title = (proc.titulo || '').toLowerCase();
     const protocol = (proc.protocolo || '').toLowerCase();
-    const institutions=[proc.orientador,proc.coorientador,...(proc.banca||[])].map(person=>institutionSearchText(person?.instituicao || '')).join(' ');
-    const institutionTerm=term.normalize('NFD').replace(/[\u0300-\u036f]/g,'');
     return (
       title.includes(term) ||
       students.includes(term) ||
       orientador.includes(term) ||
-      protocol.includes(term) || institutions.includes(institutionTerm)
+      protocol.includes(term) || matchesParticipantInstitution(proc, term)
     );
   });
 
@@ -1243,10 +1241,10 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
       if (defensesSearch) {
         const term = defensesSearch.toLowerCase();
         const titleMatch = (proc.titulo || '').toLowerCase().includes(term);
-        const studentMatch = formatStudentsString(proc.aluno1, proc.aluno2).toLowerCase().includes(term);
+        const studentMatch = formatStudentsString(proc.aluno1, proc.aluno2,proc.aluno3).toLowerCase().includes(term);
         const advisorMatch = (proc.orientador?.nome || '').toLowerCase().includes(term);
         const protocolMatch = (proc.protocolo || '').toLowerCase().includes(term);
-        if (!titleMatch && !studentMatch && !advisorMatch && !protocolMatch) return false;
+        if (!titleMatch && !studentMatch && !advisorMatch && !protocolMatch && !matchesParticipantInstitution(proc, term)) return false;
       }
 
       if (period) {
@@ -1336,7 +1334,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
       );
     };
 
-    const renderDefensesBodyCell = (colKey: string, proc: any, progress: any, defenseState: DefenseState, ev1: any, ev2: any, cleanInst: (s?: string) => string) => {
+    const renderDefensesBodyCell = (colKey: string, proc: any, progress: any, defenseState: DefenseState, ev1: any, ev2: any) => {
       const widthClass = `${getColWidthClass(colKey, defensesColumnWidths, colKey === 'resumo' ? 'w-[100px] min-w-[88px]' : 'min-w-[95px]')} ${getColumnWeightClass(colKey, defensesTextFormat)}`;
       const alignClass = defStyles.cellAlignClass;
 
@@ -1387,6 +1385,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
               <div className={`${defStyles.cellWrapClass} ${alignClass} ${defStyles.cellFontSizeClass}`} title={proc.titulo}>
                 {formatCellText('titulo', proc.titulo, defensesTextFormat, '')}
               </div>
+              <EmbargoNote process={proc}/>
             </td>
           );
         case 'aluno1':
@@ -1407,6 +1406,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
                   <>
                     <div className={`${defStyles.cellFontSizeClass} ${defStyles.cellWeightClass} ${defStyles.cellTextColorClass} leading-tight ${defStyles.cellWrapClass}`}>
                       {formatCellText('aluno2', cleanPersonName(proc.aluno2.nome), defensesTextFormat, '')}
+                      {proc.aluno3?.nome && <div className="mt-1"><strong>Aluno 3 · </strong>{formatCellText('aluno2', cleanPersonName(proc.aluno3.nome), defensesTextFormat, '')}</div>}
                     </div>
                   </>
                 ) : (
@@ -1422,8 +1422,8 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
                 <div className={`${defStyles.cellWeightClass} ${defStyles.cellTextColorClass} ${defStyles.cellFontSizeClass} leading-tight ${defStyles.cellWrapClass}`}>
                   {formatCellText('orientador', academicName(proc.orientador, 'abbreviated'), defensesTextFormat, '')}
                 </div>
-                <div className="text-[9px] text-slate-600 font-mono font-normal mt-1 leading-tight break-words">
-                  {formatCellText('orientador', cleanInst(proc.orientador?.instituicao || (proc.legacyRecord?'Não informado':installationProfile.defaultInstitutionName)), defensesTextFormat, '')}
+                <div data-portal-institution="" className="text-[9px] text-slate-600 font-mono font-normal mt-1 leading-tight break-words">
+                  {formatCellText('orientador', displayParticipantInstitution(proc.orientador?.instituicao || (proc.legacyRecord?'Não informado':installationProfile.defaultInstitutionName)), defensesTextFormat, '')}
                 </div>
               </div>
             </td>
@@ -1437,8 +1437,8 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
                     <div className={`font-normal ${defStyles.cellTextColorClass} ${defStyles.cellFontSizeClass} leading-tight ${defStyles.cellWrapClass}`}>
                       {formatCellText('membro1', academicName(ev1,'abbreviated'), defensesTextFormat, '')}
                     </div>
-                    <div className="text-[9px] text-slate-600 font-mono mt-1 leading-tight break-words">
-                      {formatCellText('membro1', cleanInst(ev1.instituicao || (proc.legacyRecord?'Não informado':installationProfile.defaultInstitutionName)), defensesTextFormat, '')}
+                    <div data-portal-institution="" className="text-[9px] text-slate-600 font-mono mt-1 leading-tight break-words">
+                      {formatCellText('membro1', displayParticipantInstitution(ev1.instituicao || (proc.legacyRecord?'Não informado':installationProfile.defaultInstitutionName)), defensesTextFormat, '')}
                     </div>
                   </div>
                 ) : (
@@ -1456,8 +1456,8 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
                     <div className={`font-normal ${defStyles.cellTextColorClass} ${defStyles.cellFontSizeClass} leading-tight ${defStyles.cellWrapClass}`}>
                       {formatCellText('membro2', academicName(ev2,'abbreviated'), defensesTextFormat, '')}
                     </div>
-                    <div className="text-[9px] text-slate-600 font-mono mt-1 leading-tight break-words">
-                      {formatCellText('membro2', cleanInst(ev2.instituicao || (proc.legacyRecord?'Não informado':'Instituição Externa')), defensesTextFormat, '')}
+                    <div data-portal-institution="" className="text-[9px] text-slate-600 font-mono mt-1 leading-tight break-words">
+                      {formatCellText('membro2', displayParticipantInstitution(ev2.instituicao || (proc.legacyRecord?'Não informado':'Instituição Externa')), defensesTextFormat, '')}
                     </div>
                   </div>
                 ) : (
@@ -1475,8 +1475,8 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
                     <div className={`${defStyles.cellWeightClass} ${defStyles.cellTextColorClass} ${defStyles.cellFontSizeClass} leading-tight ${defStyles.cellWrapClass}`}>
                       {formatCellText('coorientador', academicName(proc.coorientador, 'abbreviated'), defensesTextFormat, '')}
                     </div>
-                    <div className="text-[9px] text-slate-600 font-mono font-normal mt-1 leading-tight break-words">
-                      {formatCellText('coorientador', cleanInst(proc.coorientador.instituicao || (proc.legacyRecord?'Não informado':'Instituição Externa')), defensesTextFormat, '')}
+                    <div data-portal-institution="" className="text-[9px] text-slate-600 font-mono font-normal mt-1 leading-tight break-words">
+                      {formatCellText('coorientador', displayParticipantInstitution(proc.coorientador.instituicao || (proc.legacyRecord?'Não informado':'Instituição Externa')), defensesTextFormat, '')}
                     </div>
                   </div>
                 ) : (
@@ -1526,17 +1526,12 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
             const ev1 = evalMembers[0];
             const ev2 = evalMembers[1];
 
-            const cleanInst = (str?: string) => {
-              if (!str) return '';
-              return displayParticipantInstitution(str);
-            };
-
             return (
               <tr
                 key={proc.id}
                 className={`transition-all duration-200 ${defStyles.rowZebraClass} ${defStyles.cellTextColorClass}`}
               >
-                {columnOrder.map((colKey) => renderDefensesBodyCell(colKey, proc, progress, defenseState, ev1, ev2, cleanInst))}
+                {columnOrder.map((colKey) => renderDefensesBodyCell(colKey, proc, progress, defenseState, ev1, ev2))}
               </tr>
             );
           })}
@@ -1785,7 +1780,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
                               data-reservation-status={isDefenseReservationPending(proc) ? 'pending' : undefined}
                               title={formatDefenseCalendarSummary(proc, 160)}
                             >
-                              <span className="portal-calendar-defense-primary">{summary.time}<PendingDefenseConfirmationNote process={proc} /> · {summary.title}</span>
+                              <span className="portal-calendar-defense-primary">{summary.time}<PendingDefenseConfirmationNote process={proc} /> · {summary.title}</span><EmbargoNote process={proc}/>
                               {summary.secondary && <span className="portal-calendar-defense-secondary">{summary.secondary}</span>}
                               <span className="portal-calendar-defense-secondary font-semibold">{summary.location}</span>
                             </span>
@@ -1972,6 +1967,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
                                   }}
                                   title="Clique para abrir todas as configurações e ficha do TCC"
                                 >
+                                  <EmbargoNote process={proc}/>
                                   {/* Header: Time & Protocol */}
                                   {showTopRow && (
                                     <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-200 text-xs">
@@ -2030,7 +2026,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
                                           </span>
                                           <StudentNames
                                             aluno1={proc.aluno1}
-                                            aluno2={proc.aluno2}
+                                            aluno2={proc.aluno2} aluno3={proc.aluno3}
                                             align="left"
                                             itemClassName="text-xs font-black text-slate-900"
                                           />
@@ -2413,7 +2409,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
             );
           };
 
-          const renderAcervoBodyCell = (colKey: string, proc: ProcessData, progress: any, ev1: any, ev2: any, cleanInst: (s?: string) => string) => {
+          const renderAcervoBodyCell = (colKey: string, proc: ProcessData, progress: any, ev1: any, ev2: any) => {
             const widthClass = `${getColWidthClass(colKey, acervoColumnWidths, colKey === 'resumo' ? 'w-[100px] min-w-[88px]' : 'min-w-[95px]')} ${getColumnWeightClass(colKey, acervoTextFormat)}`;
             const alignClass = acervoStyles.cellAlignClass;
 
@@ -2440,6 +2436,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
                         aria-label={`${label}. ${status}`}>
                         <DocumentEnvelope status={status === 'Presente' ? 'available' : status === 'Ausente' ? 'absent' : 'restricted'} />
                       </span>}
+                  {(colKey==='docTccCompleto'||colKey==='docTermo')&&<EmbargoNote compact process={proc}/>}
                 </td>
               );
             }
@@ -2477,6 +2474,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
                       {formatCellText('titulo', proc.titulo, acervoTextFormat, '')}
                       <PendingDefenseConfirmationNote process={proc} />
                     </div>
+                    <EmbargoNote process={proc}/>
                   </td>
                 );
               case 'aluno1':
@@ -2497,6 +2495,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
                         <>
                           <div className={`${acervoStyles.cellFontSizeClass} ${acervoStyles.cellWeightClass} ${acervoStyles.cellTextColorClass} leading-tight ${acervoStyles.cellWrapClass}`}>
                             {formatCellText('aluno2', cleanPersonName(proc.aluno2.nome), acervoTextFormat, '')}
+                            {proc.aluno3?.nome && <div className="mt-1"><strong>Aluno 3 · </strong>{formatCellText('aluno2', cleanPersonName(proc.aluno3.nome), acervoTextFormat, '')}</div>}
                           </div>
                         </>
                       ) : (
@@ -2512,8 +2511,8 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
                       <div className={`${acervoStyles.cellWeightClass} ${acervoStyles.cellTextColorClass} ${acervoStyles.cellFontSizeClass} leading-tight ${acervoStyles.cellWrapClass}`}>
                         {formatCellText('orientador', academicName(proc.orientador, 'abbreviated'), acervoTextFormat, '')}
                       </div>
-                      <div className="text-[9px] text-slate-600 font-mono font-normal mt-1 leading-tight break-words">
-                        {formatCellText('orientador', cleanInst(proc.orientador?.instituicao || installationProfile.institutionName), acervoTextFormat, '')}
+                      <div data-portal-institution="" className="text-[9px] text-slate-600 font-mono font-normal mt-1 leading-tight break-words">
+                        {formatCellText('orientador', displayParticipantInstitution(proc.orientador?.instituicao || installationProfile.institutionName), acervoTextFormat, '')}
                       </div>
                     </div>
                   </td>
@@ -2527,8 +2526,8 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
                           <div className={`font-normal ${acervoStyles.cellTextColorClass} ${acervoStyles.cellFontSizeClass} leading-tight ${acervoStyles.cellWrapClass}`}>
                             {formatCellText('membro1', academicName(ev1,'abbreviated'), acervoTextFormat, '')}
                           </div>
-                          <div className="text-[9px] text-slate-600 font-mono mt-1 leading-tight break-words">
-                            {formatCellText('membro1', cleanInst(ev1.instituicao || (proc.legacyRecord?'Não informado':installationProfile.defaultInstitutionName)), acervoTextFormat, '')}
+                          <div data-portal-institution="" className="text-[9px] text-slate-600 font-mono mt-1 leading-tight break-words">
+                            {formatCellText('membro1', displayParticipantInstitution(ev1.instituicao || (proc.legacyRecord?'Não informado':installationProfile.defaultInstitutionName)), acervoTextFormat, '')}
                           </div>
                         </div>
                       ) : (
@@ -2546,8 +2545,8 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
                           <div className={`font-normal ${acervoStyles.cellTextColorClass} ${acervoStyles.cellFontSizeClass} leading-tight ${acervoStyles.cellWrapClass}`}>
                             {formatCellText('membro2', academicName(ev2,'abbreviated'), acervoTextFormat, '')}
                           </div>
-                          <div className="text-[9px] text-slate-600 font-mono mt-1 leading-tight break-words">
-                            {formatCellText('membro2', cleanInst(ev2.instituicao || (proc.legacyRecord?'Não informado':'Instituição Externa')), acervoTextFormat, '')}
+                          <div data-portal-institution="" className="text-[9px] text-slate-600 font-mono mt-1 leading-tight break-words">
+                            {formatCellText('membro2', displayParticipantInstitution(ev2.instituicao || (proc.legacyRecord?'Não informado':'Instituição Externa')), acervoTextFormat, '')}
                           </div>
                         </div>
                       ) : (
@@ -2567,8 +2566,8 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
                               {formatCellText('coorientador', academicName(proc.coorientador, 'abbreviated'), acervoTextFormat, '')}
                             </div>
                           )}
-                          <div className="text-[9px] text-slate-600 font-mono font-normal mt-1 leading-tight break-words">
-                            {formatCellText('coorientador', cleanInst(proc.coorientador.instituicao || (proc.legacyRecord?'Não informado':'Instituição Externa')), acervoTextFormat, '')}
+                          <div data-portal-institution="" className="text-[9px] text-slate-600 font-mono font-normal mt-1 leading-tight break-words">
+                            {formatCellText('coorientador', displayParticipantInstitution(proc.coorientador.instituicao || (proc.legacyRecord?'Não informado':'Instituição Externa')), acervoTextFormat, '')}
                           </div>
                         </div>
                       ) : (
@@ -2630,17 +2629,12 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
                   const ev1 = evalMembers[0];
                   const ev2 = evalMembers[1];
 
-                  const cleanInst = (str?: string) => {
-                    if (!str) return '';
-                    return displayParticipantInstitution(str);
-                  };
-
                   return (
                     <tr
                       key={proc.id}
                       className={`${acervoStyles.rowZebraClass} hover:bg-slate-100/60 transition-colors ${acervoStyles.cellTextColorClass}`}
                     >
-                      {columnOrder.map((colKey) => renderAcervoBodyCell(colKey, proc, progress, ev1, ev2, cleanInst))}
+                      {columnOrder.map((colKey) => renderAcervoBodyCell(colKey, proc, progress, ev1, ev2))}
                     </tr>
                   );
                 })}
@@ -2793,13 +2787,13 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
 
               <div>
                 <span className="font-bold text-slate-500 normal-case text-[10px] block">Título do Trabalho:</span>
-                <p className="font-extrabold text-sm text-slate-900 leading-snug">{formatTccTitle(selectedLibDoc.titulo)}<PendingDefenseConfirmationNote process={selectedLibDoc} /></p>
+                <p className="font-extrabold text-sm text-slate-900 leading-snug">{formatTccTitle(selectedLibDoc.titulo)}<PendingDefenseConfirmationNote process={selectedLibDoc} /></p><EmbargoNote process={selectedLibDoc}/>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-slate-50 p-3 rounded border border-slate-200">
                 <div>
                   <span className="font-bold text-slate-500 normal-case text-[10px] block mb-0.5">Discente(s):</span>
-                  <StudentNames aluno1={selectedLibDoc.aluno1} aluno2={selectedLibDoc.aluno2} align="left" itemClassName="font-bold text-slate-900 text-xs" />
+                  <StudentNames aluno1={selectedLibDoc.aluno1} aluno2={selectedLibDoc.aluno2} aluno3={selectedLibDoc.aluno3} align="left" itemClassName="font-bold text-slate-900 text-xs" />
                 </div>
                 <div>
                   <span className="font-bold text-slate-500 normal-case text-[10px] block">Orientador(a):</span>

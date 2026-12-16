@@ -1,3 +1,4 @@
+import {PROCESS_CLOSURE_TEMPLATE} from '../utils/finalDocumentsEmail';
 import {withNativeWorkflowActivities} from '../utils/nativeWorkflowActivities';
 import type {EmailRecipientRole,SignatureRecipientRole} from '../types/integrationStudio';
 import { reservationRecipientField } from '../utils/reservationRecipientField';
@@ -67,7 +68,9 @@ export const DEFAULT_MATRIX_COLUMNS: MatrixColumn[] = [
   { id: 'CAMPO_COORIENTADOR', name: 'COORIENTADOR_NOME', label: 'Coorientador(a)', dataType: 'text' },
   { id: 'ALUNO_EMAIL', name: 'ALUNO_EMAIL', label: 'E-mail do aluno', dataType: 'email', aliases: ['EMAIL_ALUNO'] },
   { id: 'ALUNO_2_NOME', name: 'ALUNO_2_NOME', label: 'Segundo aluno', dataType: 'text' },
+  { id: 'ALUNO_3_NOME', name: 'ALUNO_3_NOME', label: 'Terceiro aluno', dataType: 'text' },
   { id: 'ALUNO_2_EMAIL', name: 'ALUNO_2_EMAIL', label: 'E-mail do segundo aluno', dataType: 'email' },
+  { id: 'ALUNO_3_EMAIL', name: 'ALUNO_3_EMAIL', label: 'E-mail do terceiro aluno', dataType: 'email' },
   { id: 'ORIENTADOR_EMAIL', name: 'ORIENTADOR_EMAIL', label: 'E-mail do orientador', dataType: 'email' },
   { id: 'COORIENTADOR_EMAIL', name: 'COORIENTADOR_EMAIL', label: 'E-mail do coorientador', dataType: 'email' },
   { id: 'BANCA_EMAILS', name: 'BANCA_EMAILS', label: 'E-mails da banca', dataType: 'email' },
@@ -666,19 +669,19 @@ export const ConfiguracoesPage: React.FC<{ openEmailLinks?: boolean }> = ({ open
         id: 'email-confirmacao',
         name: 'E-mail de Confirmação de Agendamento',
         triggerStage: 'Etapa 3 - Agendamento Confirmado',
-        recipient: '<<ALUNO_EMAIL>>, <<ALUNO_2_EMAIL>>, <<ORIENTADOR_EMAIL>>',
+        recipient: '<<ALUNO_EMAIL>>, <<ALUNO_2_EMAIL>>, <<ALUNO_3_EMAIL>>, <<ORIENTADOR_EMAIL>>',
         subject: '[Portal TCC] Agendamento confirmado — <<CAMPO_12>>',
         body: 'Prezado(a) <<CAMPO_01>>,\n\nSua defesa de TCC foi agendada e confirmada.\n\nTítulo: <<CAMPO_02>>\nData/Horário: <<CAMPO_04>>\nLocal: <<CAMPO_07_LOCAL>>\n\nAcompanhe o status em seu painel: <<LINK_PORTAL>>\n\nAtenciosamente,\nComissão de Trabalho de Conclusão de Curso do Departamento de Enfermagem',
         attachments: []
       },
       {
-        id: 'email-conclusao',
-        name: 'E-mail de Envio de Ata e Certificados Assinados',
-        triggerStage: 'Etapa 5 - Conclusão e Assinatura do Presidente',
-        recipient: '<<PARTICIPANTES_EMAILS>>',
-        subject: '[Portal TCC] Documentos da defesa disponíveis — <<CAMPO_01>>',
-        body: 'Prezado(a) <<CAMPO_01>>,\n\nA ata e as declarações concluídas estão disponíveis no seu painel: <<LINK_PORTAL>>\n\nAtenciosamente,\nComissão de Trabalho de Conclusão de Curso do Departamento de Enfermagem',
-        attachments: ['tmpl-ata', 'tmpl-declaracao', 'tmpl-termo']
+        id: PROCESS_CLOSURE_TEMPLATE[0],
+        name: PROCESS_CLOSURE_TEMPLATE[1],
+        triggerStage: 'Conclusão do processo',
+        recipient: PROCESS_CLOSURE_TEMPLATE[2],
+        subject: PROCESS_CLOSURE_TEMPLATE[3],
+        body: PROCESS_CLOSURE_TEMPLATE[4],
+        attachments: []
       }
     ].map(upgradeOperationalEmailTemplate);
   });
@@ -818,7 +821,7 @@ export const ConfiguracoesPage: React.FC<{ openEmailLinks?: boolean }> = ({ open
       triggerEvent: 'PROCESS_COMPLETED',
       description: 'Somente depois que todos os documentos aplicáveis estiverem assinados e arquivados no Drive.',
       actions: [
-        { id: 'act-601', type: 'email', refId: 'email-conclusao', title: 'Envia documentos assinados aos participantes', recipientOrDetail: 'Destinatários: todos os participantes do processo' }
+        { id: 'act-601', type: 'email', refId: 'email-conclusao', title: 'Comunicar o encerramento aos autores e à banca', recipientOrDetail: 'Destinatários: todos os participantes do processo' }
       ]
     }
   ];

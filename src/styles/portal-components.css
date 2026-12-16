@@ -1742,6 +1742,55 @@ button[aria-label^="Configurar exibição"],
   }
 }
 
+/* Histórico do TCC: o texto se ajusta ao fichário, mesmo com nomes e títulos longos. */
+[data-process-audit] .portal-spreadsheet-scroll-host > .min-w-max,
+[data-process-audit] .portal-audit-table {
+  min-width: 0;
+}
+
+[data-process-audit] .portal-audit-table {
+  table-layout: fixed;
+}
+
+[data-process-audit] .portal-audit-table :is(th, td, .portal-record-actions) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+[data-process-audit] .portal-record-desktop-label {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  hyphens: none;
+}
+
+[data-process-audit] .portal-record-actions button {
+  max-width: 100%;
+  white-space: normal;
+}
+
+@media (min-width: 851px) {
+  :where([data-process-audit]) th[data-portal-column-key="timestamp"] { width: 13%; }
+  :where([data-process-audit]) th[data-portal-column-key="actorEmail"] { width: 17%; }
+  :where([data-process-audit]) th[data-portal-column-key="phase"] { width: 13%; }
+  :where([data-process-audit]) th[data-portal-column-key="reference"] { width: 21%; }
+  :where([data-process-audit]) th[data-portal-column-key="options"] { width: 104px; }
+}
+
+[data-process-audit] .portal-spreadsheet-pager {
+  background: var(--portal-brand-header);
+}
+
+[data-process-audit] .portal-spreadsheet-pager button[aria-current="page"] {
+  background: var(--portal-surface-inner);
+  color: var(--portal-brand-header);
+}
+
+[data-process-audit] .portal-spreadsheet-pager button:disabled {
+  opacity: 1;
+  color: var(--portal-text-muted);
+  background: var(--portal-surface-panel);
+}
+
 .portal-responsive-records .portal-record-summary {
   display: none;
 }
@@ -2165,65 +2214,88 @@ button:has(svg[class*="lucide-trash"]) svg[class*="lucide-trash"] {
 }
 .portal-process-progress-heading strong { color: var(--portal-brand-header); }
 .portal-process-progress-list {
-  display: grid;
-  grid-template-columns: repeat(8, minmax(0, 1fr));
-  gap: 6px;
-  margin: 8px 0 0;
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 4px;
+  margin: 6px 0 0;
   padding: 0;
   list-style: none;
 }
 .portal-process-progress-list > li {
   display: grid;
-  grid-template-rows: auto 1fr auto;
+  flex: 1 0 auto;
   justify-items: center;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-  padding: 6px 4px;
+  align-content: center;
+  gap: 3px;
+  padding: 5px 4px;
   border: 1px solid var(--portal-border);
-  border-radius: 8px;
+  border-radius: 7px;
   background: var(--portal-surface-page);
   text-align: center;
 }
 .portal-process-progress-marker {
   display: grid;
   place-items: center;
-  width: 22px;
-  height: 22px;
+  width: 20px;
+  height: 20px;
   border: 1px solid var(--portal-border);
   border-radius: 50%;
   color: var(--portal-brand-action);
   font-weight: 800;
 }
-.portal-process-progress-list > li[data-progress-state="complete"] .portal-process-progress-marker,
-.portal-process-progress-list > li[aria-current="step"] .portal-process-progress-marker {
+.portal-process-progress-label {
+  white-space: nowrap;
+  font-weight: 650;
+}
+.portal-process-progress-list > li[data-progress-state="complete"] {
+  color: var(--portal-text-dark);
+}
+.portal-process-progress-list > li[data-progress-state="complete"] .portal-process-progress-marker {
   border-color: var(--portal-brand-action);
   background: var(--portal-brand-action);
   color: white;
 }
+.portal-process-progress-list > li[data-progress-state="skipped"] {
+  border-style: dashed;
+  background: transparent;
+}
+.portal-process-progress-list > li[data-progress-state="skipped"] .portal-process-progress-label {
+  text-decoration: line-through;
+}
 .portal-process-progress-list > li[aria-current="step"] {
-  border-color: var(--portal-brand-action);
+  background: var(--portal-brand-header);
+  border-color: var(--portal-brand-header);
+  color: white;
 }
-.portal-process-progress-label {
-  color: var(--portal-text-dark);
-  font-weight: 650;
-  overflow-wrap: anywhere;
-}
-.portal-process-progress-status { font-size: var(--portal-type-content); }
-.portal-process-progress-list > li[aria-current="step"] .portal-process-progress-status {
+.portal-process-progress-list > li[aria-current="step"] .portal-process-progress-marker {
+  background: white;
+  border-color: white;
   color: var(--portal-brand-header);
-  font-weight: 750;
 }
-@container (max-width: 695px) {
-  .portal-process-progress-list {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 4px;
+@container (max-width: 99em) {
+  .portal-process-progress-list { gap: 2px; }
+  .portal-process-progress-list > li { padding-inline: 1px; }
+}
+@container (max-width: 84em) {
+  .portal-process-progress-list > li {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 3px 0;
+    border: 0;
+    background: transparent;
   }
-  .portal-process-progress-list > li { padding-inline: 0; }
+  .portal-process-progress-label { display: none; }
+  .portal-process-progress-marker { background: var(--portal-surface-inner); }
 }
-@container (max-width: 328px) {
-  .portal-process-progress-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .portal-process-progress-list > li { padding-inline: 4px; }
+@container (max-width: 480px) {
+  .portal-process-progress-heading:has(+ ol) > span { display: none; }
+  .portal-process-progress-list > li[aria-current="step"] { background: transparent; }
+  .portal-process-progress-list > li[aria-current="step"] .portal-process-progress-marker {
+    background: var(--portal-brand-header);
+    border-color: var(--portal-brand-header);
+    color: white;
+  }
+  .portal-process-progress-marker { width: min(20px, 6.7cqi); height: min(20px, 6.7cqi); }
 }
 
 /* Detalhes do TCC: ficha compacta, banca em planilha e preferências de publicação. */
@@ -2254,7 +2326,18 @@ button:has(svg[class*="lucide-trash"]) svg[class*="lucide-trash"] {
 .portal-tcc-banca table th { background: var(--portal-brand-header); color: white; }
 .portal-tcc-banca table :is(th, td) { padding: 7px 10px; border: 1px solid var(--portal-border); }
 .portal-tcc-banca table tbody td { background: var(--portal-surface-panel); }
-.portal-repository-choice input[type="checkbox"] { accent-color: var(--portal-brand-header); }
+.portal-publication-options { min-width:0; font-size:var(--portal-type-content); align-self:start; }
+.portal-publication-options legend { font-weight:700; margin-bottom:8px; }
+.portal-publication-options p { margin:8px 0 0; line-height:1.45; }
+.portal-publication-radios { display:flex; flex-wrap:wrap; gap:6px; }
+.portal-repository-choice { flex:1 0 auto; cursor:pointer; font-weight:600; min-height:40px; justify-content:center; }
+.portal-repository-choice input { accent-color:var(--portal-brand-header); width:16px; height:16px; }
+.portal-repository-choice:has(input:disabled) { cursor:default; }
+.portal-repository-choice:has(input:disabled:not(:checked)) { color:var(--portal-text-muted); }
+.portal-repository-choice:has(input:focus-visible) { outline:2px solid var(--portal-brand-header); outline-offset:1px; }
+@media(max-width:640px) {
+  .portal-repository-choice { flex-basis:100%; justify-content:flex-start; }
+}
 .portal-repository-choice:has(input:checked) {
   background: var(--portal-brand-sage);
   border-color: var(--portal-brand-sage-hover);
@@ -2357,7 +2440,7 @@ button:has(svg[class*="lucide-trash"]) svg[class*="lucide-trash"] {
 .portal-tcc-document-card :is(button, .p-1\.5) { background: var(--portal-surface-inner); }
 .portal-tcc-record-title { padding: 8px 10px; background: var(--portal-surface-panel); }
 
-/* Compact record: process and participants occupy two medium-gray boxes. */
+/* Fichário: cartões claros sobre a folha cinza, com campos brancos. */
 .portal-tcc-cadastral { background: transparent; border: 0; box-shadow: none; }
 .portal-tcc-cadastral > div { padding: 0; }
 .portal-tcc-data-box, .portal-tcc-people-grid { padding: 14px; border: 1px solid var(--portal-border); border-radius: 9px; background: var(--portal-surface-card); }
@@ -2371,7 +2454,7 @@ button:has(svg[class*="lucide-trash"]) svg[class*="lucide-trash"] {
 .portal-tcc-people-grid { display: block; }
 .portal-tcc-people-grid > div { display: grid; grid-template-columns: 1fr 2fr 2fr 2fr; gap: 8px; align-items: center; text-align: center; padding: 8px; border-radius: 0; border-width: 0 0 1px; background: transparent; }
 .portal-tcc-people-grid :is(dt,dd) { margin: 0; text-align: center; }
-#repository-delivery-form fieldset > div, #acervo-digital-section section { background: var(--portal-surface-card); }
+
 @media (max-width: 640px) { .portal-tcc-people-grid > div { grid-template-columns: 1fr 2fr; } .portal-tcc-record-row { grid-template-columns: 1fr; } }
 
 .portal-inline-field { position: relative; display: flex; align-items: center; gap: 5px; min-width: 0; }
@@ -2381,11 +2464,17 @@ button:has(svg[class*="lucide-trash"]) svg[class*="lucide-trash"] {
 .portal-inline-field-editor { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .portal-inline-field-editor input { min-width: 0; }
 .portal-tcc-people-grid .portal-inline-field { justify-content: center; }
-#repository-delivery-form fieldset > div { background: var(--portal-surface-card); }
+
 @media (hover: none) { .portal-inline-field-pencil { opacity: 1; } }
 
 .portal-inline-field-trigger { display: inline-flex; align-items: center; gap: 5px; text-align: inherit; min-width: 0; cursor: text; }
-.portal-tcc-members-box { padding: 14px; background: var(--portal-surface-card); border: 1px solid var(--portal-border); border-radius: 9px; }
+.portal-tcc-members-box { border: 1px solid var(--portal-border); border-radius: 9px; }
+.portal-tcc-members-box,
+#evaluation-section > .portal-card,
+.portal-repository-grid > :is(div, section) {
+  background: var(--portal-surface-panel);
+  border-color: var(--portal-border);
+}
 .portal-tcc-members-box .portal-tcc-people-grid { padding: 0; border: 0; }
 .portal-inline-field-trigger { padding: 4px 6px; border: 1px solid var(--portal-border); border-radius: 5px; width: 100%; background: color-mix(in srgb, var(--portal-surface-inner) 30%, transparent); }
 
@@ -2395,8 +2484,6 @@ button:has(svg[class*="lucide-trash"]) svg[class*="lucide-trash"] {
 .portal-evaluation-standard-opinion:hover { background: #dfe5e9; }
 .portal-evaluation-standard-opinion:focus-visible { outline: 2px solid var(--portal-brand-header); outline-offset: 2px; }
 .portal-evaluation-standard-opinion:disabled { opacity: .6; }
-
-.portal-modal-header .portal-copy-feedback { color: var(--portal-text-dark); }
 
 /* Compact repository workspace: metadata spans the row; PDF uploads share it. */
 .portal-tcc-workspace-content:has(> #acervo-digital-section) { padding: 6px; }
@@ -2445,11 +2532,9 @@ button:has(svg[class*="lucide-trash"]) svg[class*="lucide-trash"] {
 .portal-illustrated-guide .portal-guide-task[aria-pressed="true"] { background: var(--portal-brand-header); color: white; border-color: var(--portal-brand-header); }
 
 
-/* Repositório: campos em branco gelo, preservando as caixas cinza e as escolhas ativas. */
-#acervo-digital-section { --portal-surface-inner: var(--portal-surface-page); }
-#acervo-digital-section :is(textarea, select, input:not([type="checkbox"])),
-#acervo-digital-section .portal-repository-choice:not(:has(input:checked)) {
-  background-color: var(--portal-surface-page);
+.portal-repository-choice:not(:has(input:checked)),
+.portal-tcc-cadastral .portal-inline-field-trigger {
+  background-color: var(--portal-surface-inner);
 }
 
 .portal-feedback-dialog[data-tone="warning"] { border-color: #b34b53; }
@@ -2527,7 +2612,7 @@ form[aria-labelledby="registration-title"] .portal-input[readonly] { background-
 .portal-members-table { width: 100%; min-width: 1000px; table-layout: fixed; border-collapse: separate; border-spacing: 0; font-size: var(--portal-type-content); line-height: 1.35; }
 .portal-members-table :is(th,td) { padding: 6px 7px; text-align: center; vertical-align: middle; border-bottom: 1px solid var(--portal-border); overflow-wrap: anywhere; }
 .portal-members-table thead th { padding-block: 7px; font-weight: 700; color: var(--portal-text-dark); background: var(--portal-surface-header); }
-.portal-members-table tbody > tr > :is(th,td) { background: var(--portal-border); }
+.portal-members-table tbody > tr > :is(th,td) { background: var(--portal-surface-inner); }
 .portal-members-table tbody th { font-weight: 600; color: var(--portal-text-muted); }
 .portal-members-table tbody tr:last-child > * { border-bottom: 0; }
 .portal-members-table .portal-inline-field-trigger { padding: 3px 5px; gap: 3px; }
@@ -2542,6 +2627,27 @@ form[aria-labelledby="registration-title"] .portal-input[readonly] { background-
 .portal-members-table .portal-inline-field-editor :is(input,select) { width: 100%; padding: 4px; font: inherit; }
 @media (max-width: 640px) {
  .portal-members-table :is(thead th:first-child,tbody th) { position: sticky; left: 0; z-index: 1; }
+ /* Keep institutional contacts beside their owner without horizontal scrolling. */
+ .portal-members-table[data-public-contacts] { display: block; min-width: 0; }
+ .portal-members-table[data-public-contacts] colgroup { display: none; }
+ .portal-members-table[data-public-contacts] thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+ .portal-members-table[data-public-contacts] tbody { display: block; }
+ .portal-members-table[data-public-contacts] tbody tr {
+   display: grid;
+   grid-template-columns: repeat(3, minmax(0, 1fr));
+   background: var(--portal-surface-inner);
+   padding-bottom: 5px;
+ }
+ .portal-members-table[data-public-contacts] tbody tr > * { padding: 3px; border: 0; }
+ .portal-members-table[data-public-contacts] tbody tr > th {
+   position: static;
+   grid-column: 1 / -1;
+   background: var(--portal-surface-header);
+   color: var(--portal-text-dark);
+ }
+ .portal-members-table[data-public-contacts] td:nth-child(2) { grid-column: 1 / -1; padding-top: 7px; }
+ .portal-members-table[data-public-contacts] td:nth-child(5) { grid-area: 3 / 1 / 4 / -1; }
+ .portal-members-table[data-public-contacts] td:nth-child(5):not(:has(a)) { display: none; }
 }
 
 /* Registration review shares one compact spreadsheet layout across its blocks. */
@@ -2583,7 +2689,7 @@ form[aria-labelledby="registration-title"] .portal-input[readonly] { background-
    Sheet tabs, calendar cells and editable table values retain their own geometry. */
 :is(.portal-action,.portal-action-primary,.portal-modal-primary,.portal-action-green,.portal-popup-action,.portal-popup-secondary-action,.portal-button-primary,.portal-modal-header-close),
 .portal-modal-footer button,
-:is(.portal-modal-surface,.portal-process-dialog,[role="dialog"]) button:not([role="tab"]):not([role="switch"]):not(.portal-inline-field-trigger):not(.portal-guide-tab):not(.portal-tcc-workspace-tabs button):not(.portal-table-filter-option):not(.portal-calendar-day):not(.portal-workflow-step) {
+:is(.portal-modal-surface,.portal-process-dialog,[role="dialog"]) button:not([role="tab"]):not([role="switch"]):not(.portal-inline-field-trigger):not(.portal-guide-tab):not(.portal-tcc-workspace-tabs button):not(.portal-table-filter-option):not(.portal-calendar-day):not(.portal-workflow-step):not([data-process-audit] .portal-spreadsheet-pager button) {
  border-radius: var(--portal-control-radius);
 }
 dialog.portal-operation-blocking::backdrop {
@@ -2612,3 +2718,21 @@ dialog.portal-operation-blocking::backdrop {
   background: var(--portal-brand-sage);
   box-shadow: inset 0 0 0 2px var(--portal-brand-primary, #005b36);
 }
+
+.portal-publication-date {
+  margin-top:10px;
+  display:grid;
+  gap:10px;
+  padding:14px 16px;
+  background:var(--portal-surface-panel);
+  color:inherit;
+  border:1px solid var(--portal-border);
+  border-radius:12px;
+  font-size:14px;
+}
+.portal-publication-date label { display:flex; flex-wrap:wrap; align-items:center; gap:8px; cursor:pointer; }
+.portal-publication-date input[type="date"] {
+  background:var(--portal-surface-inner); color:inherit; padding:6px 10px; border:1px solid var(--portal-border); border-radius:7px;
+  min-height:36px; max-width:100%; font:inherit;
+}
+.portal-publication-date p { margin:0; line-height:1.45; }

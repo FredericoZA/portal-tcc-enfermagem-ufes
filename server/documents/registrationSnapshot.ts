@@ -21,7 +21,7 @@ export function registrationSnapshotSections(process:ProcessData,settings:Global
  const sections:Section[]=[];
  const field=(label:string,value:unknown,wide=false):Field=>({label,value:String(value??'').trim()||'Não informado',wide});
  sections.push({title:'Trabalho',fields:[field('Título do TCC',process.titulo,true)]});
- for(const student of [process.aluno1,process.aluno2])if(student){
+ for(const student of [process.aluno1,process.aluno2,process.aluno3])if(student){
   sections.push({title:'Aluno autor',fields:[field('Nome',student.nome,true),field('E-mail',student.email),field('Forma de referência',student.tratamento)]});
  }
  for(const [title,person]of [['Orientador',process.orientador],...process.banca.filter(person=>person.funcao!=='ORIENTADOR').map(person=>['Examinador',person] as const),['Coorientador',process.coorientador]] as const){
@@ -30,8 +30,8 @@ export function registrationSnapshotSections(process:ProcessData,settings:Global
  }
  sections.push({title:'Agendamento solicitado',fields:[field('Data',formatDateWithWeekday(process.defesa.startAt)),field('Horário',`${formatTime24h(process.defesa.startAt)} às ${formatTime24h(process.defesa.endAt)}`),field('Local',process.defesa.local,true),...(process.defesa.alternateLocation?[field('Local alternativo',process.defesa.alternateLocation,true)]:[])]});
  const answers=process.registrationAnswers||{};
- const consumed=new Set(['TITULO','DEFESA_DATA_HORA','DEFESA_LOCAL','DEFESA_LOCAL_PERSONALIZADO','DEFESA_LOCAL_ALTERNATIVO','LOCAL_ALTERNATIVO','TEM_ALUNO_2','TEM_COORIENTADOR','AUTORIA_ORDEM']);
- for(const prefix of ['ALUNO_1','ALUNO_2','ORIENTADOR','COORIENTADOR','EXAMINADOR_2','EXAMINADOR_3'])for(const suffix of ['NOME','EMAIL','MATRICULA','SIAPE','CIAP','TRATAMENTO','TITULACAO','INSTITUICAO'])consumed.add(`${prefix}_${suffix}`);
+ const consumed=new Set(['TITULO','DEFESA_DATA_HORA','DEFESA_LOCAL','DEFESA_LOCAL_PERSONALIZADO','DEFESA_LOCAL_ALTERNATIVO','LOCAL_ALTERNATIVO','TEM_ALUNO_2','TEM_ALUNO_3','TEM_COORIENTADOR','AUTORIA_ORDEM']);
+ for(const prefix of ['ALUNO_1','ALUNO_2','ALUNO_3','ORIENTADOR','COORIENTADOR','EXAMINADOR_2','EXAMINADOR_3'])for(const suffix of ['NOME','EMAIL','MATRICULA','SIAPE','CIAP','TRATAMENTO','TITULACAO','INSTITUICAO'])consumed.add(`${prefix}_${suffix}`);
  const groups=new Map<string,Field[]>();
  for(const question of registrationQuestions(settings.integrationStudio,answers)){
   if(consumed.has(question.fieldKey))continue;

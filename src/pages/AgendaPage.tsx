@@ -101,7 +101,7 @@ export const AgendaPage: React.FC<AgendaPageProps> = ({ onSelectProcess }) => {
                   <div className="text-xs text-slate-600 space-y-1 pt-1">
                     <div>
                       <strong>Aluno(s):</strong>
-                      <StudentNames aluno1={proc.aluno1} aluno2={proc.aluno2} align="left" itemClassName="text-xs font-bold text-slate-900" />
+                      <StudentNames aluno1={proc.aluno1} aluno2={proc.aluno2} aluno3={proc.aluno3} align="left" itemClassName="text-xs font-bold text-slate-900" />
                     </div>
                     <div><strong>Orientador:</strong> {proc.orientador.nome}</div>
                   </div>

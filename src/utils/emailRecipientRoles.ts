@@ -17,13 +17,14 @@ type EmailContact={email:string};
 type DocumentEmailParticipants={
  aluno1:EmailContact;
  aluno2?:EmailContact|null;
+ aluno3?:EmailContact|null;
  orientador:EmailContact;
  coorientador?:EmailContact|null;
  banca?:ProcessData['banca'];
  avaliacao?:Pick<ProcessData['avaliacao'],'coadvisorPresent'>;
 };
 export function resolveEmailRecipientRoles(roles:readonly EmailRecipientRole[],process:DocumentEmailParticipants,responsible:string,president?:string):string[]{
- const selected=roles.flatMap(role=>role==='RESERVATION_RESPONSIBLE'?[responsible]:role==='AUTHORS'?[process.aluno1.email,process.aluno2?.email]:role==='ADVISOR'?[process.orientador.email]:role==='COADVISOR'?[process.coorientador?.email]:role==='EXAMINERS'?invitedExaminers(process).map(person=>person.email):role==='COMMISSION_PRESIDENT'?[president]:[]).filter((value):value is string=>Boolean(value));
+ const selected=roles.flatMap(role=>role==='RESERVATION_RESPONSIBLE'?[responsible]:role==='AUTHORS'?[process.aluno1.email,process.aluno2?.email,process.aluno3?.email]:role==='ADVISOR'?[process.orientador.email]:role==='COADVISOR'?[process.coorientador?.email]:role==='EXAMINERS'?invitedExaminers(process).map(person=>person.email):role==='COMMISSION_PRESIDENT'?[president]:[]).filter((value):value is string=>Boolean(value));
  const emails=selected.map(value=>{
   const email=value.trim().toLowerCase();
   if(/[\r\n\u0000-\u001f\u007f]/.test(value)||email.length>254||!/^([^\s@]+)@([^\s@]+)\.([^\s@]+)$/.test(email))throw new Error('Confira os e-mails dos papéis selecionados.');
@@ -35,7 +36,7 @@ export function resolveEmailRecipientRoles(roles:readonly EmailRecipientRole[],p
 export function documentEmailAudience(id:string,process:DocumentEmailParticipants):{to:string[];cc:string[]}|undefined{
  const selection=documentEmailRoleSelection(id);
  if(!selection)return;
- const present={...process,coorientador:process.avaliacao?.coadvisorPresent===true?process.coorientador:null};
+ const present=id==='email-conclusao'?process:{...process,coorientador:process.avaliacao?.coadvisorPresent===true?process.coorientador:null};
  if((id==='email-convite'||id==='CARTA_CONVITE')&&invitedExaminers(process).length!==2)throw new Error('Confira os e-mails dos dois convidados da banca antes de enviar o convite.');
  const to=resolveEmailRecipientRoles(selection.recipientRoles,present,'');
  if(!to.length)throw new Error('Confira os destinatários deste documento.');
@@ -66,7 +67,7 @@ const DEFAULT_ROLE_SELECTIONS:Record<string,{recipientRoles:EmailRecipientRole[]
  'email-entrega-repositorio':{recipientRoles:['AUTHORS','ADVISOR','EXAMINERS','COADVISOR'],ccRoles:[]},
  'email-assinatura-termo':{recipientRoles:['AUTHORS','ADVISOR'],ccRoles:[]},
  'email-termo-assinado':{recipientRoles:['AUTHORS','ADVISOR'],ccRoles:[]},
- 'email-conclusao':{recipientRoles:['ADVISOR','EXAMINERS','COADVISOR'],ccRoles:[]},
+ 'email-conclusao':{recipientRoles:['AUTHORS'],ccRoles:['ADVISOR','EXAMINERS','COADVISOR']},
 };
 export function documentEmailRoleSelection(id:string|undefined){
  if(id==='CARTA_CONVITE')id='email-convite';
@@ -77,7 +78,7 @@ export function getEmailRecipientSelection(template:{id?:unknown;recipient?:unkn
  if(fixed)return {recipientRoles:[...fixed.recipientRoles],ccRoles:[...fixed.ccRoles]};
  const defaults=DEFAULT_ROLE_SELECTIONS[String(template.id)]||{recipientRoles:[],ccRoles:[]};
  const raw=String(template.recipient||'').trim();
- const variables:Record<string,EmailRecipientRole>={DEPARTAMENTO_EMAIL:'RESERVATION_RESPONSIBLE',ALUNO_1_EMAIL:'AUTHORS',ALUNO_2_EMAIL:'AUTHORS',ORIENTADOR_EMAIL:'ADVISOR',COORIENTADOR_EMAIL:'COADVISOR',BANCA_EMAILS:'EXAMINERS',PRESIDENTE_EMAIL:'COMMISSION_PRESIDENT'};
+ const variables:Record<string,EmailRecipientRole>={DEPARTAMENTO_EMAIL:'RESERVATION_RESPONSIBLE',ALUNO_1_EMAIL:'AUTHORS',ALUNO_2_EMAIL:'AUTHORS',ALUNO_3_EMAIL:'AUTHORS',ORIENTADOR_EMAIL:'ADVISOR',COORIENTADOR_EMAIL:'COADVISOR',BANCA_EMAILS:'EXAMINERS',PRESIDENTE_EMAIL:'COMMISSION_PRESIDENT'};
  const tokens=raw.match(/\{\{\s*([A-Z_0-9]+)\s*\}\}|<<\s*([A-Z_0-9]+)\s*>>/g)||[];
  const inferred=tokens.map(token=>variables[token.replace(/[{}<>\s]/g,'')]).filter(Boolean);
  const residue=raw.replace(/\{\{\s*[A-Z_0-9]+\s*\}\}|<<\s*[A-Z_0-9]+\s*>>/g,'').replace(/[,;\s]/g,'');

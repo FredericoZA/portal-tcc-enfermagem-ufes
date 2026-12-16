@@ -23,12 +23,35 @@ test('HTTP público: protocolo abre ficha sanitizada e somente documentos expedi
  try{
   Object.assign(process.env,env);
   const p=structuredClone(DEMO_PROCESSES[0]);p.id='public-fixture';p.protocolo='TCC-2026-7777';p.status='CONCLUIDO';p.etapaAtual='CONCLUIDO';p.aluno1.email='secret-contact@example.invalid';p.aluno1.matricula='9988776655';p.registrationAnswers={PRIVATE_VALUE:'secret-internal'};
+  p.aluno2={...p.aluno1,nome:'Segunda Autora',email:'aluna.teste@edu.ufes.br'};
+  p.orientador.email='docente.teste@ufes.br';
   const bytes=await pdf('Carta convite da defesa de Ana Silva, Universidade Federal.');const file=storeReviewPdf({processId:p.id,artifactType:'CONVITE',fileName:'convite.pdf',pdf:bytes,sha256:createHash('sha256').update(bytes).digest('hex')});p.defesa={...p.defesa,localStatus:'CONFIRMADO',invitationDriveFileId:file.id,invitationSentAt:new Date().toISOString()};
+  const embargo={...structuredClone(p),id:'embargo-fixture',protocolo:'TCC-2026-9999',acervo:{
+    submittedAt:p.updatedAt,authorizationConfirmedAt:p.updatedAt,publishFullWork:true,
+    publicationState:'SCHEDULED',publicationNotBefore:'2099-01-01',
+    trabalhoCompletoFileId:'restricted-full-id',publicFullWorkFileUrl:'https://example.invalid/restricted-full-link',
+  }};
   const draft={...structuredClone(p),id:'draft-fixture',protocolo:'TCC-2026-8888',status:'EM_RASCUNHO'};
-  await writeFile(path.join(dir,'portal-state.json'),JSON.stringify({settings:{...INITIAL_SETTINGS,documentModels:{CONVITE:{type:'CONVITE',driveFileId:'fixture'}}},processes:[p,draft],signatureJobs:[],memberships:[]}));
+  await writeFile(path.join(dir,'portal-state.json'),JSON.stringify({settings:{...INITIAL_SETTINGS,documentModels:{CONVITE:{type:'CONVITE',driveFileId:'fixture'}}},processes:[p,draft,embargo],signatureJobs:[],memberships:[]}));
   child=spawn(process.execPath,['--import','tsx','server.ts'],{cwd:process.cwd(),env,stdio:'ignore'});
   const until=Date.now()+20000;while(true){try{if((await fetch(base+'/api/health')).ok)break;}catch{}if(Date.now()>until||child.exitCode!==null)throw Error('Fixture failed to start');await new Promise(r=>setTimeout(r,100));}
   const response=await fetch(base+'/api/public/processes/'+p.protocolo);assert.equal(response.status,200);const body=await response.json(),serialized=JSON.stringify(body);assert.equal(body.protocolo,p.protocolo);assert.equal(body.canAccessPrivate,false);assert.equal(body.documents.length,1);assert.doesNotMatch(serialized,/secret-contact|9988776655|secret-internal|driveFileId|matricula|siape|"email"|local_review_/i);
+  assert.deepEqual(body.institutionalContacts,{aluno2:p.aluno2.email,orientador:p.orientador.email});
+  assert.doesNotMatch(serialized,/roberto.lima@|carlos.rocha@|beatriz.mendes@|ana.santos@/);
+  const listing=await fetch(base+'/api/public/repository');
+  assert.equal(listing.status,200);
+  const catalog=await listing.text();
+  assert.doesNotMatch(catalog,/institutionalContacts|aluna.teste@|docente.teste@|secret-contact|restricted-full/);
+  assert.match(catalog,/31\/12\/2098/);
+  const detail=base+'/api/public/processes/'+embargo.protocolo;
+  assert.equal((await (await fetch(detail)).json()).acervo.publicationNotBefore,'2099-01-01');
+  for(const suffix of ['','?delivery=drive-links']){
+    const blocked=await fetch(detail+'/files/trabalho-completo/download'+suffix);
+    assert.equal(blocked.status,403);
+    const warning=await blocked.text();
+    assert.match(warning,/31\/12\/2098.*01\/01\/2099/);
+    assert.doesNotMatch(warning,/restricted-full/);
+  }
   const fileResponse=await fetch(base+body.documents[0].url);assert.equal(fileResponse.status,200);assert.deepEqual(Buffer.from(await fileResponse.arrayBuffer()),bytes);
   assert.equal((await fetch(base+'/api/public/processes/draft-fixture')).status,404);assert.equal((await fetch(base+'/api/public/processes/'+p.protocolo+'/documents/doc-ata/download')).status,404);assert.equal((await fetch(base+'/api/public/processes/'+p.protocolo+'/files/trabalho-completo/download')).status,404);
   assert.equal((await fetch(base+'/api/processes/'+p.id+'/documents')).status,401);assert.equal((await fetch(base+'/api/processes/'+p.id+'/signatures')).status,401);

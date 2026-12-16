@@ -128,7 +128,7 @@ export const AuditLogsPage: React.FC<{ embedded?: boolean; processId?:string; pr
 
   const renderCell = (log: AuditLog, key: string, timestamp: string) => {
     if (key === 'timestamp') return <>
-      <span className="portal-record-desktop-label font-mono text-[11px] whitespace-nowrap">{timestamp}</span>
+      <span className="portal-record-desktop-label font-mono text-[11px] whitespace-nowrap">{processId ? timestamp.replace(' (', '\n(') : timestamp}</span>
       <div className="portal-record-summary">
         <strong className="block">{auditActionLabel(log)}</strong>
         <span className="block text-slate-600">{timestamp}</span>
@@ -154,15 +154,18 @@ export const AuditLogsPage: React.FC<{ embedded?: boolean; processId?:string; pr
       const reference = auditReference(log);
       return <span className="block min-w-0 text-[11px] font-semibold">{reference.title}{reference.detail && <span className="mt-0.5 block break-words text-[10px] font-normal text-slate-600" title={reference.detail}>{reference.detail}</span>}</span>;
     }
+    const reviewEmail = processId && log.emailDeliveryId && isEmailAudit(log);
+    const canResend = reviewEmail && log.processId && emailAuditData(log).canRetry;
     return <div className="portal-record-actions flex justify-center gap-1.5 whitespace-nowrap">
       <button type="button" onClick={() => setSelectedLogSelection({key:queryKey, log})} className="rounded-md border border-slate-300 bg-white px-2 py-0.5 text-[9px] font-bold hover:bg-slate-50">
-        {processId && log.emailDeliveryId && log.processId && isEmailAudit(log) && emailAuditData(log).canRetry ? 'Reenviar e-mail' : 'Detalhes'}
+        {canResend ? 'Reenviar e-mail' : reviewEmail ? 'Revisar envio' : 'Detalhes'}
       </button>
       {processId && canRestoreAudit(log) && <button type="button" onClick={() => void rollback(log)} disabled={rollingBack === log.id} className="rounded-md border border-slate-300 bg-white px-2 py-0.5 text-[9px] font-bold hover:bg-slate-50 disabled:opacity-50">{rollingBack === log.id ? 'Restaurando…' : 'Restaurar'}</button>}
     </div>;
   };
 
   const toolbar = <div className="portal-audit-toolbar flex flex-wrap items-center justify-end gap-1.5">
+    {processRecovery}
     <label className="portal-settings-header-selector !h-8 !min-h-8 !gap-1 !px-2 !py-0 text-[10px]" title="Filtrar registro de logs">
       <ListFilter className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
       <select className="!w-[138px] !min-w-0 !text-[11px]" aria-label="Tipo de registro" value={kind} onChange={event => setKind(event.target.value as 'all' | 'activity' | 'email')}>
@@ -175,11 +178,11 @@ export const AuditLogsPage: React.FC<{ embedded?: boolean; processId?:string; pr
     <HeaderSettingsPopover recordsLimit={recordsLimit} setRecordsLimit={setRecordsLimit} allowedLimits={[25,50,100,'all']} startDate={startDate} setStartDate={setStartDate} endDate={endDate} setEndDate={setEndDate} allColumns={LOG_COLUMNS} visibleColumns={visibleColumns} setVisibleColumns={setVisibleColumns} columnOrder={columnOrder} setColumnOrder={setColumnOrder} storageKey="audit_logs" defaultColumnOrder={DEFAULT_ORDER} defaultVisibleColumns={DEFAULT_VISIBLE} defaultRecordsLimit={25} defaultTableTitle="Registro de logs"/>
   </div>;
 
-  return <div id="audit-logs-page" data-settings-sheet="true" data-embedded={embedded ? 'true' : 'false'} className={embedded ? 'flex min-h-0 flex-col' : 'space-y-0 overflow-hidden rounded-2xl border border-slate-300 shadow-sm'} style={{ backgroundColor: embedded ? 'var(--portal-surface-panel)' : 'var(--portal-surface-page)' }}>
+  return <div id="audit-logs-page" data-process-audit={processId ? true : undefined} data-settings-sheet="true" data-embedded={embedded ? 'true' : 'false'} className={embedded ? 'flex min-h-0 flex-col' : 'space-y-0 overflow-hidden rounded-2xl border border-slate-300 shadow-sm'} style={{ backgroundColor: embedded ? 'var(--portal-surface-panel)' : 'var(--portal-surface-page)' }}>
     {embedded&&!processId ? <SettingsWorkspaceHeaderPortal>{toolbar}</SettingsWorkspaceHeaderPortal> : <header className="flex flex-wrap items-center justify-between gap-3 border-b-[16px] border-white px-4 py-3 text-white" style={{ backgroundColor: 'var(--portal-brand-header)' }}><div className="flex items-center gap-2"><FileCheck2 className="h-5 w-5 shrink-0"/><h1 className="text-sm font-black normal-case tracking-wide">{processId?'Registro de logs deste TCC':'Registro de logs'}</h1></div>{toolbar}</header>}
 
     <div className="portal-audit-table-shell flex min-h-0 flex-1 flex-col">
-      {view.showCount && <p role="status" className="px-3 py-1 text-center text-[10px] font-semibold text-slate-700">{shown.length} de {total} registros</p>}
+      {view.showCount && <p role="status" className={processId ? 'sr-only' : 'px-3 py-1 text-center text-[10px] font-semibold text-slate-700'}>{shown.length} de {total} registros</p>}
       {loadError && <div role="alert" className="portal-error m-3 rounded-lg border p-3 text-center text-xs">
         <p>{loadError}</p>
         {shown.length > 0 && <p className="mt-1">Os registros abaixo pertencem à última consulta confirmada; a atualização não foi concluída.</p>}
@@ -187,12 +190,11 @@ export const AuditLogsPage: React.FC<{ embedded?: boolean; processId?:string; pr
       </div>}
       <TableScrollWrapper fillHeight>
         <table className="portal-spreadsheet-table portal-responsive-records portal-audit-table w-full min-w-[860px] border-collapse text-center text-xs">
-          <thead><tr>{activeColumns.map(key => <th key={key} data-portal-column-key={key} data-portal-mobile-cell={MOBILE_CELLS[key]} className={`px-3 py-1.5 text-[10px] font-black normal-case tracking-wide text-center`}>{LOG_COLUMNS.find(column => column.key === key)?.label || key}</th>)}{processRecovery&&<th scope="col" className="text-center">Acelerar processo</th>}</tr></thead>
-          <tbody className="divide-y divide-slate-200">{processRecovery&&<tr><td colSpan={activeColumns.length} className="text-center font-semibold">Ações para a etapa atual</td><td className="p-2 text-center">{processRecovery}</td></tr>}{((loading && !loadingOlder) || view.showEmpty) && <tr><td colSpan={activeColumns.length+(processRecovery?1:0)} className="portal-sheet-empty-cell" role="status">{loading ? 'Carregando histórico…' : 'Nenhum registro encontrado com os filtros atuais.'}</td></tr>}{shown.map(log => {
+          <thead><tr>{activeColumns.map(key => <th key={key} data-portal-column-key={key} data-portal-mobile-cell={MOBILE_CELLS[key]} className={`px-3 py-1.5 text-[10px] font-black normal-case tracking-wide text-center`}>{LOG_COLUMNS.find(column => column.key === key)?.label || key}</th>)}</tr></thead>
+          <tbody className="divide-y divide-slate-200">
+            {((loading && !loadingOlder) || view.showEmpty) && <tr><td colSpan={activeColumns.length} className="portal-sheet-empty-cell" role="status">{loading ? 'Carregando histórico…' : 'Nenhum registro encontrado com os filtros atuais.'}</td></tr>}{shown.map(log => {
             const timestamp = formatAuditTimestamp(log.timestamp);
-            return <tr key={log.id} data-portal-row-id={log.id}>{activeColumns.map(key => <td key={key} data-portal-mobile-cell={MOBILE_CELLS[key]} data-portal-filter-value={key === 'timestamp' ? timestamp : undefined} data-portal-sort-value={key === 'timestamp' ? String(Date.parse(log.timestamp) || 0) : undefined} className={`px-3 py-1 text-slate-950 text-center`}>{renderCell(log, key, timestamp)}</td>)}{processRecovery&&<td className="text-center">{log.emailDeliveryId&&isEmailAudit(log)
-              ?<button type="button" className="portal-action" onClick={()=>setSelectedLogSelection({key:queryKey,log})}>Revisar envio</button>
-              : '—'}</td>}</tr>;
+            return <tr key={log.id} data-portal-row-id={log.id}>{activeColumns.map(key => <td key={key} data-portal-mobile-cell={MOBILE_CELLS[key]} data-portal-filter-value={key === 'timestamp' ? timestamp : undefined} data-portal-sort-value={key === 'timestamp' ? String(Date.parse(log.timestamp) || 0) : undefined} className={`px-3 py-1 text-slate-950 text-center`}>{renderCell(log, key, timestamp)}</td>)}</tr>;
           })}</tbody>
         </table>
       </TableScrollWrapper>

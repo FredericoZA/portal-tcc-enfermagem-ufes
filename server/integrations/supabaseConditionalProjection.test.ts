@@ -221,6 +221,13 @@ test('warm lean and lite readers reuse only a current matching hash; audit-only 
   assert.ok(await refreshPortalRuntimeLiteState());
   const liteMetadata = calls.at(-1)!;
   assert.ok(liteMetadata.bytes < 160);
+  const beforeReuse=calls.length;
+  const leanCopy=await refreshPortalRuntimeLeanState<Record<string,any>>();
+  assert.equal(calls.length,beforeReuse+1);
+  assert.equal(calls.at(-1)?.path,'/rest/v1/portal_runtime_state');
+  assert.ok(leanCopy&&!('legacyAcademicRecords' in leanCopy)&&!('auditLogs' in leanCopy));
+  leanCopy.processes[0].id='local change';
+  assert.equal((await refreshPortalRuntimeLeanState<Record<string,any>>())?.processes[0].id,'one');
   revision++;
   state.authorizedStudents[0].active = false;
   state.revokedSessionIds.push('session-1');

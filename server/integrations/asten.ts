@@ -411,7 +411,7 @@ export function extractAstenEnvelopeIdentity(response: any) {
   if (!/^[1-9][0-9]{0,23}$/.test(id)) {
     throw new Error('A Asten não confirmou um ID numérico de envelope válido; reconciliação manual necessária.');
   }
-  const rawHash = data?.hashSHA256;
+  const rawHash = data?.hashSHA256 ?? data?.Envelope?.hashSHA256 ?? data?.envelope?.hashSHA256;
   const hash = rawHash == null ? undefined : String(rawHash).trim();
   return { id, ...(hash ? { hash } : {}) };
 }
@@ -427,6 +427,31 @@ export function assertAstenEnvelopeDestination(
   }
 }
 
+// Status 1 is the only state in which an existing envelope can be forwarded.
+type AstenEnvelopeInfo={status?:unknown;hashSHA256?:unknown};
+function envelopeDetails(response:unknown){
+  const data=(response as {data?:unknown}|null)?.data??response;
+  return data as (AstenEnvelopeInfo&{Envelope?:AstenEnvelopeInfo;envelope?:AstenEnvelopeInfo;statusEnvelope?:unknown})|null;
+}
+function astenEnvelopeStatus(response:unknown):number {
+  const data=envelopeDetails(response);
+  const value=data?.Envelope?.status??data?.envelope?.status??data?.statusEnvelope??data?.status;
+  return typeof value==='number'||typeof value==='string' ? Number(value) : NaN;
+}
+
+export function inspectAstenForward(response:unknown, job:SignatureJob):'DRAFT'|'SENT'|'SIGNED' {
+  const identity=extractAstenEnvelopeIdentity(response);
+  if(identity.id!==job.providerEnvelopeId||
+      (identity.hash && identity.hash.toLowerCase()!==job.providerEnvelopeHash?.toLowerCase())){
+    throw new Error('A Asten não confirmou a identidade do envelope. Confira a situação antes de retomar.');
+  }
+  const remote=astenEnvelopeStatus(response);
+  if(remote===1)return 'DRAFT';
+  if(remote===2)return 'SENT';
+  if((remote===3||remote===4)&&inferAstenJobStatus(response,'PROVIDER_ERROR',identity.id)==='SIGNED')return 'SIGNED';
+  throw new Error('A Asten não confirmou um envelope em construção ou encaminhado. Confira a situação antes de retomar.');
+}
+
 export function inferAstenJobStatus(response: unknown, current: SignatureJobStatus, envelopeId: string): SignatureJobStatus {
   if (extractAstenEnvelopeIdentity(response).id !== envelopeId) {
     throw new Error('A Asten retornou dados de outro envelope. A situação anterior foi preservada.');
@@ -437,7 +462,7 @@ export function inferAstenJobStatus(response: unknown, current: SignatureJobStat
     Envelope?: { status?: unknown; dataHoraConclusao?: unknown }; envelope?: { status?: unknown; dataHoraConclusao?: unknown };
     statusEnvelope?: unknown; status?: unknown; operacao?: unknown; evento?: unknown; dataHoraConclusao?: unknown;
   } | null;
-  const status = Number(data?.Envelope?.status ?? data?.envelope?.status ?? data?.statusEnvelope ?? data?.status);
+  const status = astenEnvelopeStatus(response);
   if (status === 3) return 'SIGNED';
   if (status === 4) {
     const completedAt = data?.Envelope?.dataHoraConclusao ?? data?.envelope?.dataHoraConclusao ?? data?.dataHoraConclusao;
@@ -506,7 +531,11 @@ export async function readAstenSignatureState(job: SignatureJob, token: string) 
   const idEnvelope=job.providerEnvelopeId;
   if(!idEnvelope)throw new Error('Envelope Asten não encontrado.');
   const envelope=await callAsten('getDadosEnvelope',{idEnvelope,getLobs:'N'},token);
+  if(job.status==='PROVIDER_ERROR'&&job.providerCreationState==='CONFIRMED')inspectAstenForward(envelope,job);
+  const remoteStatus=astenEnvelopeStatus(envelope);
+  if(![2,3,4,5,6].includes(remoteStatus))throw new Error('A Asten ainda não confirmou o encaminhamento deste envelope.');
   const status=inferAstenJobStatus(envelope,job.status,idEnvelope);
+  if(remoteStatus===4&&status!=='SIGNED')throw new Error('A Asten ainda não confirmou a conclusão do envelope arquivado.');
   if(status!=='SENT'&&status!=='PARTIALLY_SIGNED')return {status,signers:job.signers};
 
   const response=await callAsten('getSignatariosPorEnvelope',{idEnvelope},token);

@@ -30,7 +30,7 @@ test('modelo ativo exige conteúdo publicado e tolera mudança apenas nos metada
   }finally{globalThis.fetch=originalFetch;}
 });
 
-test('termo nativo usa a versão e o conteúdo do Docs revisados, sem depender de exportação',async()=>{
+for(const type of ['TERMO','DECLARACAO','ATA','CONVITE'])test(type+' usa a versão e o conteúdo do Docs revisados, sem depender de exportação',async()=>{
  const original=globalThis.fetch;
  const fileId='modelo123456',token='teste';
  let version='18',text='Autorizo',bold=true,uri='temporario',documentId=fileId;
@@ -38,12 +38,12 @@ test('termo nativo usa a versão e o conteúdo do Docs revisados, sem depender d
   const url=String(input);
   if(url.includes('fields='))return Response.json({id:fileId,mimeType:'application/vnd.google-apps.document',version});
   assert.equal(url,'https://docs.googleapis.com/v1/documents/modelo123456?includeTabsContent=true');
-  const body={content:[{text,bold}]};
+  const body={content:[{text,bold},{textRun:{content:'<<NOME>>'}}]};
   const imageProperties={contentUri:uri};
   return Response.json({documentId,revisionId:uri,tabs:[{documentTab:uri==='novo'?{imageProperties,body}:{body,imageProperties}}]});
  };
  try{
-  const source=await readDriveModelFingerprint(token,fileId,'TERMO');
+  const source=await readDriveModelFingerprint(token,fileId,type);
   const check=()=>verifyMasterDocumentModelFingerprint({accessToken:token,fileId,...source});
   const changed={code:'DOCUMENT_MODEL_CONTENT_CHANGED'};
   uri='novo';assert.deepEqual(await check(),source);
@@ -51,5 +51,24 @@ test('termo nativo usa a versão e o conteúdo do Docs revisados, sem depender d
   text='Autorizo';bold=false;await assert.rejects(check,changed);
   bold=true;version='19';await assert.rejects(check,changed);
   version='18';documentId='outro';await assert.rejects(check,changed);
+ }finally{globalThis.fetch=original;}
+});
+
+test('prova nativa exige exportação aprovada, mesma revisão e data',async()=>{
+ const {verifiedNativeProof}=await import('./googleWorkspace');
+ const old={contentSha256:'a'.repeat(64),driveRevisionId:'38',driveModifiedTime:'2026-11-16'};
+ const model={...old,driveFileId:'modelo123456'};
+ const original=globalThis.fetch;
+ let revision='38';
+ try{
+  globalThis.fetch=async url=>String(url).includes('fields=')?
+   Response.json({id:model.driveFileId,version:revision,modifiedTime:old.driveModifiedTime,mimeType:'application/vnd.google-apps.document'}):
+   Response.json({documentId:model.driveFileId,tabs:[{documentTab:{body:{content:[{textRun:{content:'<<NOME>>'}}]}}}]});
+  const check=(verified=old)=>verifiedNativeProof('test','DECLARACAO',model,verified);
+  assert.equal(await check({...old,contentSha256:'b'.repeat(64)}),undefined);
+  assert.equal(await check({...old,driveModifiedTime:'outra'}),undefined);
+  assert.equal((await check())?.driveRevisionId,'docs-declaracao-v1:38');
+  revision='39';
+  await assert.rejects(()=>check(),{code:'DOCUMENT_MODEL_CONTENT_CHANGED'});
  }finally{globalThis.fetch=original;}
 });

@@ -80,6 +80,7 @@ const RESERVED_PROCESS_VARIABLES = new Set([
   'PROCESS_ID', 'TCC_ID', 'TCC_CODIGO', 'PROTOCOLO',
   'ALUNO_1_NOME', 'ALUNO_1_EMAIL', 'ALUNO_1_MATRICULA', 'ALUNO_NOME', 'ALUNO_EMAIL',
   'ALUNO_2_NOME', 'ALUNO_2_EMAIL', 'ALUNO_2_MATRICULA',
+  'ALUNO_3_NOME', 'ALUNO_3_EMAIL', 'ALUNO_3_MATRICULA',
   'ORIENTADOR_NOME', 'ORIENTADOR_EMAIL', 'ORIENTADOR_SIAPE', 'ORIENTADOR_INSTITUICAO',
   'COORIENTADOR_NOME', 'COORIENTADOR_EMAIL', 'COORIENTADOR_SIAPE', 'COORIENTADOR_INSTITUICAO',
   'EXAMINADOR_2_NOME', 'EXAMINADOR_2_EMAIL', 'EXAMINADOR_2_SIAPE', 'EXAMINADOR_2_INSTITUICAO',
@@ -191,7 +192,7 @@ export function buildProcessVariables(context: WorkflowRuntimeContext): Record<s
   const bankEmails = process.banca.map((member) => member.email).filter(Boolean).join(', ');
   const examiner2 = process.banca.find((member) => member.funcao === 'EXAMINER_2') || process.banca[0];
   const examiner3 = process.banca.find((member) => member.funcao === 'EXAMINER_3') || process.banca[1];
-  const participantEmails = [process.aluno1.email, process.aluno2?.email, process.orientador.email, process.coorientador?.email, ...process.banca.map((member) => member.email)]
+  const participantEmails = [process.aluno1.email, process.aluno2?.email, process.aluno3?.email, process.orientador.email, process.coorientador?.email, ...process.banca.map((member) => member.email)]
     .filter(Boolean)
     .join(', ');
   const variables: Record<string, string> = {
@@ -208,6 +209,9 @@ export function buildProcessVariables(context: WorkflowRuntimeContext): Record<s
     ALUNO_2_NOME: process.aluno2?.nome || '',
     ALUNO_2_EMAIL: process.aluno2?.email || '',
     ALUNO_2_MATRICULA: process.aluno2?.matricula || '',
+    ALUNO_3_NOME: process.aluno3?.nome || '',
+    ALUNO_3_EMAIL: process.aluno3?.email || '',
+    ALUNO_3_MATRICULA: process.aluno3?.matricula || '',
     ORIENTADOR_NOME: process.orientador.nome,
     ORIENTADOR_EMAIL: process.orientador.email,
     ORIENTADOR_SIAPE: process.orientador.siape || '',

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {normalizeInstitutionInput,renderInstitutionName,institutionSearchText} from '../src/utils/institutionName';
+import {normalizeInstitutionInput,renderInstitutionName,institutionSearchText,displayParticipantInstitution,matchesParticipantInstitution} from '../src/utils/institutionName';
 import {normalizeRegistrationValue} from '../src/utils/registrationNormalization';
 
 test('instituições usam siglas automáticas e aceitam notação antiga sem emitir marcadores',()=>{
@@ -65,4 +65,36 @@ test('marcação antiga combinada ou colada em Markdown desaparece em uma passag
    assert.equal(format(format(raw)),expected);
   }
  }
+});
+
+test('tabelas abreviam a instituição com ou sem sufixo e preservam nomes desconhecidos', () => {
+  for (const [name, acronym] of [
+    ['Instituto Federal do Espírito Santo', 'IFES'],
+    ['Instituto Federal de Espírito Santo', 'IFES'],
+    ['Universidade Federal do Espírito Santo', 'UFES'],
+  ]) {
+    for (const raw of [name, acronym.toLowerCase(), '(' + acronym + ')', name + ' (' + acronym + ')',
+      name + ' (' + acronym, name + ' – ' + acronym, name + ' ( ' + acronym.toLowerCase() + ' )']) {
+      assert.equal(displayParticipantInstitution(raw), acronym, raw);
+      assert.equal(institutionSearchText(raw), institutionSearchText(acronym), raw);
+    }
+  }
+  assert.equal(displayParticipantInstitution('Hospital Regional (Unidade Norte)'), 'Hospital Regional (Unidade Norte)');
+  assert.equal(displayParticipantInstitution('Universidade de Brasília (UnB)'), 'UnB');
+  assert.equal(displayParticipantInstitution('HUCAM/UFES'), 'HUCAM');
+});
+
+test('busca por vínculo aceita nome ou sigla, sem confundir IFES com UNIFESP', () => {
+  const process = {
+    orientador: { instituicao: 'UFES' },
+    banca: [{ instituicao: 'Instituto Federal do Espírito Santo (IFES)' }],
+    coorientador: { instituicao: 'Universidade de Brasília' },
+  };
+  for (const query of [' IFES ', 'instituto federal de espirito santo', 'UFES', 'universidade federal do espírito santo', 'UnB']) {
+    assert.ok(matchesParticipantInstitution(process, query), query);
+  }
+  assert.equal(matchesParticipantInstitution({ banca: [{ instituicao: 'UNIFESP' }] }, 'IFES'), false);
+  assert.equal(matchesParticipantInstitution({ banca: [{ instituicao: 'UFES' }] }, 'IFES'), false);
+  assert.equal(matchesParticipantInstitution({ orientador: null }, 'UFES'), false);
+  assert.equal(process.banca[0].instituicao, 'Instituto Federal do Espírito Santo (IFES)');
 });

@@ -1,3 +1,4 @@
+import {joinAuthorNames} from '../../src/utils/personPresentation';
 import {renderBlankAttendanceReferencePdf} from './googleDocsRenderer';
 import type {PublicBlankPdfArtifact} from '../../src/types';
 import {defenseEndAt} from '../../src/utils/defenseSchedule';
@@ -441,7 +442,7 @@ export async function synchronizeDefenseCalendar(input:{accessToken:string;proce
   const sameLocation=(left:string|undefined,right:string)=>String(left||'').normalize('NFC').trim()===right.normalize('NFC').trim();
   let created=0,changed=false;
   for(const process of input.processes.filter(item=>item.defesa?.startAt&&item.defesa.localStatus==='CONFIRMADO')){
-    const students=[process.aluno1.nome,process.aluno2?.nome].filter(Boolean).join(' e ');
+    const students=joinAuthorNames([process.aluno1.nome,process.aluno2?.nome,process.aluno3?.nome].filter(Boolean));
     const payload={summary:`Defesa de TCC — ${students}`,description:[`Trabalho: ${process.titulo}`,`Orientador: ${process.orientador.nome}`,process.coorientador?`Coorientador: ${process.coorientador.nome}`:'',`Banca: ${process.banca.map(member=>member.nome).join(', ')}`,`Protocolo: ${process.protocolo}`].filter(Boolean).join('\n'),location:process.defesa.local,start:{dateTime:process.defesa.startAt},end:{dateTime:defenseEndAt(process.defesa.startAt)},extendedProperties:{private:{portalTccProtocol:process.protocolo,portalTccProcessId:process.id}}};
     const references=new Set([process.protocolo,...(process.previousProtocols||[]).filter(reference=>!protocolOwners.has(reference)||protocolOwners.get(reference)===process.id)]);
     const existing=eventsByProcessId.get(process.id)||(current.items||[]).find(event=>event.id&&event.status!=='cancelled'&&!event.extendedProperties?.private?.portalTccProcessId&&references.has(event.extendedProperties?.private?.portalTccProtocol||'')&&sameInstant(event.start?.dateTime,payload.start.dateTime)&&sameInstant(event.end?.dateTime,payload.end.dateTime)&&sameLocation(event.location,payload.location));
@@ -758,25 +759,34 @@ async function listChildren(accessToken:string,parentId:string):Promise<DriveFil
 }
 
 export interface DriveModelFingerprint {
+  variables?: string[];
   contentSha256: string;
   driveRevisionId: string;
   driveModifiedTime: string;
 }
 
-async function canonicalDocxSha256(bytes:Buffer):Promise<string>{
+async function canonicalDocxSha256(bytes:Buffer,markers?:string[]):Promise<string>{
   const JSZip=(await import('jszip')).default;
   const zip=await JSZip.loadAsync(bytes,{checkCRC32:true});
   if(!zip.file('word/document.xml'))throw new Error('O modelo não contém a estrutura obrigatória de um DOCX.');
   const digest=createHash('sha256');
   for(const name of Object.keys(zip.files).filter(name=>!zip.files[name].dir).sort()){
-    digest.update(name,'utf8');digest.update('\0');digest.update(await zip.files[name].async('nodebuffer'));digest.update('\0');
+    const part=await zip.files[name].async('nodebuffer');
+    if(markers&&/^word\/(document|header\d*|footer\d*)\.xml$/.test(name)){
+      const text=part.toString('utf8').replace(/<\/w:p>/g,'\n').replace(/<[^>]+>/g,'').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&amp;/g,'&');
+      markers.push(...extractModelVariables(text));
+    }
+    digest.update(name,'utf8');digest.update('\0');digest.update(part);digest.update('\0');
   }
   return digest.digest('hex');
 }
 
-// Native terms are rendered from Google Docs. Pin the reviewed Drive version
+// For native models pin the reviewed Drive version
 // and structured content instead of depending on Google's DOCX converter.
-const NATIVE_TERM_PREFIX='docs-term-v1:';
+const nativePrefixes=new Map([
+  ['TERMO','docs-term-v1:'],['DECLARACAO','docs-declaracao-v1:'],
+  ['ATA','docs-ata-v1:'],['CONVITE','docs-convite-v1:']
+]);
 
 function canonicalDocsValue(value:unknown):unknown {
   if(Array.isArray(value))return value.map(canonicalDocsValue);
@@ -796,17 +806,19 @@ function canonicalDocsValue(value:unknown):unknown {
 
 export async function readDriveModelFingerprint(accessToken:string,fileId:string,modelType?:string):Promise<DriveModelFingerprint>{
   const metadata=await driveJson<DriveFile>(accessToken,`${DRIVE_API}/files/${encodeURIComponent(fileId)}?fields=id,name,mimeType,modifiedTime,version,headRevisionId&supportsAllDrives=true`);
-  if(modelType==='TERMO'&&metadata.mimeType===GOOGLE_DOC_MIME){
+  const prefix=nativePrefixes.get(modelType||'');
+  if(prefix&&metadata.mimeType===GOOGLE_DOC_MIME){
     if(metadata.id!==fileId||!metadata.version)throw new DocumentModelError('DOCUMENT_MODEL_CONTENT_CHANGED');
     const response=await fetch(`https://docs.googleapis.com/v1/documents/${encodeURIComponent(fileId)}?includeTabsContent=true`,{
       headers:{Authorization:`Bearer ${accessToken}`},signal:AbortSignal.timeout(20_000)
     });
-    if(!response.ok)throw new Error(`Não foi possível conferir o termo no Google Docs (${response.status}).`);
+    if(!response.ok)throw new Error(`Não foi possível conferir o modelo no Google Docs (${response.status}).`);
     const {revisionId,...doc}=JSON.parse((await readBoundedResponse(response,12*1024*1024)).toString('utf8'));
     if(doc.documentId!==fileId||!Array.isArray(doc.tabs)||!doc.tabs[0]?.documentTab?.body?.content?.length)
       throw new DocumentModelError('DOCUMENT_MODEL_CONTENT_CHANGED');
-    const driveRevisionId=NATIVE_TERM_PREFIX+metadata.version;
+    const driveRevisionId=prefix+metadata.version;
     return {
+      variables:extractModelVariables(collectGoogleDocText(doc.tabs).join('')),
       contentSha256:createHash('sha256').update(driveRevisionId+'\0'+JSON.stringify(canonicalDocsValue(doc))).digest('hex'),
       driveRevisionId,driveModifiedTime:String(metadata.modifiedTime||'')
     };
@@ -818,22 +830,63 @@ export async function readDriveModelFingerprint(accessToken:string,fileId:string
   if(!response.ok)throw new Error(`Não foi possível fixar a versão do modelo no Drive (${response.status}).`);
   const bytes=await readBoundedResponse(response,12*1024*1024);
   if(!bytes.length||bytes.length>12*1024*1024||bytes.subarray(0,2).toString('hex')!=='504b')throw new Error('O modelo ativo não é um DOCX válido ou ultrapassa 12 MB.');
+  const markers=prefix?[] as string[]:undefined;
   return{
-    contentSha256:await canonicalDocxSha256(bytes),
+    contentSha256:await canonicalDocxSha256(bytes,markers),
+    ...(markers?{variables:[...new Set(markers)]}:{}),
     driveRevisionId:String(metadata.headRevisionId||metadata.version||''),
     driveModifiedTime:String(metadata.modifiedTime||'')
   };
 }
 
+// A proof supplements the original approval. Only bind an unchanged legacy
+// export to the very same native Drive revision, never a mismatched document.
+export async function verifiedNativeProof(token:string,type:string,model:{driveFileId:string;driveRevisionId?:string;driveModifiedTime?:string;contentSha256?:string},verified:DriveModelFingerprint){
+  if(!model.driveModifiedTime||!model.driveRevisionId||!/^\d+$/.test(model.driveRevisionId)
+    ||model.contentSha256!==verified.contentSha256||model.driveRevisionId!==verified.driveRevisionId
+    ||model.driveModifiedTime!==verified.driveModifiedTime||!nativePrefixes.has(type))return;
+  const source=await readDriveModelFingerprint(token,model.driveFileId,type);
+  if(source.driveRevisionId!==nativePrefixes.get(type)!+model.driveRevisionId||source.driveModifiedTime!==model.driveModifiedTime)
+    throw new DocumentModelError('DOCUMENT_MODEL_CONTENT_CHANGED');
+  return {fileId:model.driveFileId,approvedHash:verified.contentSha256,approvedRevision:verified.driveRevisionId,
+    driveRevisionId:source.driveRevisionId,contentSha256:source.contentSha256};
+}
+
 export async function verifyMasterDocumentModelFingerprint(input:{accessToken:string;fileId:string;contentSha256:string;driveRevisionId?:string;driveModifiedTime?:string}):Promise<DriveModelFingerprint>{
   if(!/^[a-f0-9]{64}$/.test(String(input.contentSha256||'')))throw new DocumentModelError('DOCUMENT_MODEL_UNPUBLISHED');
   // Never upgrade a legacy fingerprint without a reviewed publication.
-  const native=input.driveRevisionId?.startsWith(NATIVE_TERM_PREFIX);
-  const current=await readDriveModelFingerprint(input.accessToken,input.fileId,native?'TERMO':undefined);
-  if(current.contentSha256!==input.contentSha256){
+  const native=[...nativePrefixes].find(([,prefix])=>input.driveRevisionId?.startsWith(prefix))?.[0];
+  const current=await readDriveModelFingerprint(input.accessToken,input.fileId,native);
+  if((native&&input.driveRevisionId!==current.driveRevisionId)||current.contentSha256!==input.contentSha256){
     throw new DocumentModelError('DOCUMENT_MODEL_CONTENT_CHANGED');
   }
   return current;
+}
+
+// A snapshot is a separate, integrity-checked recovery file. The editable
+// template remains the active source, so edits still require a new approval.
+export async function preserveReviewedModel(token:string,type:string,fileId:string,version:number,approved:DriveModelFingerprint,rootFolderId?:string){
+  const root=rootFolderId||process.env.PORTAL_DRIVE_ROOT_FOLDER_ID;
+  if(!root)throw new Error('Configure a pasta privada dos modelos antes de publicar.');
+  const manifest=await bootstrapGoogleDriveStructure(token,{rootFolderId:root});
+  const {historyFolderId}=await ensureDocumentModelFolders(token,manifest,type);
+  await verifyPrivateDriveFolder(token,historyFolderId);
+  const native=approved.driveRevisionId.startsWith('docs-');
+  const name='Histórico - '+documentModelLabel(type)+' - v'+version+(native?'':'.docx');
+  const copy=await driveJson<DriveFile>(token,DRIVE_API+'/files/'+encodeURIComponent(fileId)+'/copy?fields=id,parents,mimeType&supportsAllDrives=true',{
+    method:'POST',body:JSON.stringify({name,parents:[historyFolderId],appProperties:{portal:'portal-tcc',documentType:type,lifecycle:'historical-model'}})
+  });
+  if(!copy.id||copy.id===fileId||!copy.parents?.includes(historyFolderId)||copy.mimeType!==(native?GOOGLE_DOC_MIME:DOCX_MIME))
+    throw new Error('O Drive não confirmou o histórico do modelo.');
+  await verifyPrivateDriveFolder(token,copy.id);
+  const saved=await readDriveModelFingerprint(token,copy.id,type);
+  // Copies of native documents get their own document ID and version.
+  if((!native&&saved.contentSha256!==approved.contentSha256)||JSON.stringify(saved.variables)!==JSON.stringify(approved.variables))
+    throw new DocumentModelError('DOCUMENT_MODEL_CONTENT_CHANGED');
+  const source=await readDriveModelFingerprint(token,fileId,type);
+  if(source.contentSha256!==approved.contentSha256||source.driveRevisionId!==approved.driveRevisionId)
+    throw new DocumentModelError('DOCUMENT_MODEL_CONTENT_CHANGED');
+  return {driveFileId:copy.id,driveFileUrl:'https://drive.google.com/open?id='+encodeURIComponent(copy.id),...saved};
 }
 
 export async function readReferenceDocumentModelVersion(input: {type: ReferenceDocumentModelType; rootFolderId?: string; fileId: string; contentSha256: string; accessToken?: string}): Promise<Buffer> {

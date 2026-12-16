@@ -126,11 +126,13 @@ export interface ExaminerInfo {
 export interface DefesaInfo {
   /** Read projection of the current generated minutes. */
   ataGenerated?: boolean;
-  departmentResponse?: {departmentEmail?:string;attribution?:'EMAIL_LINK'|'MASTER_ADMIN';receiptBody?:string;receiptPresentation?:{institution:string;course:string;color:string;timezone:string;participants:Array<{role:string;name:string}>};receiptDesign?:NonNullable<import('./integrationStudio').IntegrationStudioSettings['receiptDesign']>;revision:number;decision:'CONFIRMED'|'UNAVAILABLE';respondedAt:string;respondedBy:string;local?:string;startAt:string;endAt:string};
+  departmentResponse?: {departmentEmail?:string;attribution?:'EMAIL_LINK'|'MASTER_ADMIN'|'DEFENSE_WEEK';receiptBody?:string;receiptPresentation?:{institution:string;course:string;color:string;timezone:string;participants:Array<{role:string;name:string}>};receiptDesign?:NonNullable<import('./integrationStudio').IntegrationStudioSettings['receiptDesign']>;revision:number;decision:'CONFIRMED'|'UNAVAILABLE';respondedAt:string;respondedBy:string;local?:string;startAt:string;endAt:string};
+  /** Snapshot of the applicable rules when this booking was made. */
+  defenseWeek?: {weekStart:string;weekEnd:string;preapproved:boolean;justification?:string};
   /** Address fixed when the current reservation request is sent. */
   reservationRequestRecipient?: string;
   reservationRevision?: number;
-  reservationHistory?: Array<{reservationRevision?:number;receiptContext?:Pick<ProcessData,'titulo'|'aluno1'|'aluno2'|'orientador'|'coorientador'|'banca'>;invitationDriveFileId?:string;invitationSentAt?:string;invitationRecipients?:string[];startAt:string;endAt:string;local:string;alternateLocation?:string;locationProof?:import('./workflowOperations').LocationProof;departmentResponse?:DefesaInfo['departmentResponse'];localStatus?:DefesaInfo['localStatus'];localConfirmedAt?:string;localConfirmedBy?:string;localEvidenceUrl?:string;invalidatedAt:string;invalidatedBy:string}>;
+  reservationHistory?: Array<{defenseWeek?:DefesaInfo['defenseWeek'];reservationRevision?:number;receiptContext?:Pick<ProcessData,'titulo'|'aluno1'|'aluno2'|'aluno3'|'orientador'|'coorientador'|'banca'>;invitationDriveFileId?:string;invitationSentAt?:string;invitationRecipients?:string[];startAt:string;endAt:string;local:string;alternateLocation?:string;locationProof?:import('./workflowOperations').LocationProof;departmentResponse?:DefesaInfo['departmentResponse'];localStatus?:DefesaInfo['localStatus'];localConfirmedAt?:string;localConfirmedBy?:string;localEvidenceUrl?:string;invalidatedAt:string;invalidatedBy:string}>;
   locationProof?: import('./workflowOperations').LocationProof;
   alternateLocation?: string;
   startAt: string;
@@ -175,7 +177,9 @@ export interface EvaluationInfo {
   submissionSha256?: string;
   closingWording?:import('../utils/ataEditorialWording').AtaClosingWording;
   ataNarrative?:import('../utils/ataEditorialWording').AtaNarrative;
-  reviewedAta?: {fileId:string;version:number;verificationCode:string;signaturePolicySnapshot?:import('./signatures').SignaturePolicySnapshot};
+  /** Server timestamp of the preview accepted by the advisor. */
+  ataGeneratedAt?: string;
+  reviewedAta?: {fileId:string;driveVersion?:string;version:number;verificationCode:string;signaturePolicySnapshot?:import('./signatures').SignaturePolicySnapshot};
   documentText?: string;
   documentRevision?: number;
   answers?: Record<string, string | number | boolean>;
@@ -220,6 +224,7 @@ export interface ProcessAcervoInfo {
   repositoryFullWorkDriveUrl?: string;
   repositoryExpandedAbstractDriveUrl?: string;
   publishExpandedAbstract?: boolean;
+  publicationNotBefore?: string;
   publicationRequestedAt?: string;
   publicationWithdrawnAt?: string;
   publicationWithdrawnBy?: string;
@@ -229,7 +234,7 @@ export interface ProcessAcervoInfo {
   publicExpandedAbstractFileId?: string;
   publicExpandedAbstractFileUrl?: string;
   publicationSyncedAt?: string;
-  publicationState?: 'NOT_REQUESTED' | 'PENDING_SYNC' | 'PUBLIC' | 'WITHDRAWN';
+  publicationState?: 'NOT_REQUESTED' | 'PENDING_SYNC' | 'SCHEDULED' | 'PUBLIC' | 'WITHDRAWN';
   workType?: 'MONOGRAFIA' | 'ARTIGO' | 'OUTRO';
   authorizationConfirmedAt?: string;
   firstSubmittedAt?: string;
@@ -273,6 +278,12 @@ export interface ProcessData {
   protocolo: string;
   titulo: string;
   etapaAtual: ProcessEtapa;
+  displayPhase?:number;
+  /** Public detail only. Never used for authentication, notifications or signatures. */
+  institutionalContacts?: Partial<Record<'aluno1' | 'aluno2' | 'aluno3' | 'orientador', string>>;
+  /** Archived process awaiting acceptance of its closing email. Older records remain closed. */
+  closureEmailPending?:boolean;
+  termWaived?:boolean;
   status: ProcessStatus;
   createdByEmail: string;
   academicCycleId?: string;
@@ -285,6 +296,7 @@ export interface ProcessData {
   };
   aluno1: StudentInfo;
   aluno2: StudentInfo | null;
+  aluno3?: StudentInfo | null;
   orientador: AdvisorInfo;
   coorientador: AdvisorInfo | null;
   banca: ExaminerInfo[];
@@ -296,7 +308,7 @@ export interface ProcessData {
   driveSyncedAt?: string;
   driveDataSync?: {status:'PENDING'|'SYNCED';revision:number;updatedAt:string;fileId?:string;folderId?:string;sha256?:string;lastError?:string;attempts?:number;nextAttemptAt?:string};
   signatureProviderPreferences?: Partial<Record<'ATA'|'TERMO'|'DECLARACAO', 'ASTEN'|'GOV_BR'>>;
-  astenSignatureIntent?: { documentType: 'ATA'|'TERMO'|'DECLARACAO'; revision: number; queuedAt: string; attemptedAt?: string; lastError?: string; lastErrorCode?: string; studioRevision?: number };
+  astenSignatureIntent?: { documentType: 'ATA'|'TERMO'|'DECLARACAO'; revision: number; queuedAt: string; attemptedAt?: string; lastError?: string; lastErrorCode?: string; failedModelVersion?:number; studioRevision?: number };
   dataRevision: number;
   createdAt: string;
   updatedAt: string;
@@ -342,6 +354,7 @@ export interface DocumentVersion {
 }
 
 export interface ProcessDocument {
+  signatureChecklist?: ReadonlyArray<{name: string; signed: boolean}>;
   signatureProgress?: import('./signatures').DocumentSignatureProgress;
   id: string;
   type: DocumentType;
@@ -481,6 +494,7 @@ export interface GlobalSettings {
     driveModifiedTime?: string;
     publicPdf?: PublicBlankPdfArtifact;
     activeVersion?: number;
+    nativeProof?: {fileId:string;approvedHash:string;approvedRevision:string;contentSha256:string;driveRevisionId:string};
     versions?: Array<{
       version: number;
       fileName: string;
@@ -492,6 +506,7 @@ export interface GlobalSettings {
       contentSha256?: string;
       driveRevisionId?: string;
       driveModifiedTime?: string;
+      recoveryCopy?: {driveFileId:string;driveFileUrl:string;contentSha256:string;driveRevisionId:string;driveModifiedTime:string};
       publicPdf?: PublicBlankPdfArtifact;
     }>;
   }>;

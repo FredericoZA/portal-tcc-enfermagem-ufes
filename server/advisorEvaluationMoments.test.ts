@@ -19,3 +19,14 @@ test('the advisor sees the review action and the professor-portal notice before 
   assert.doesNotMatch(render(p,false),/Verificar dados do processo|professor.ufes.br/);
  }
 });
+
+test('completed evaluation labels the opinion and uses the same inner surface for all three values',()=>{
+ const p=ready();
+ p.avaliacao={status:'CONCLUIDO',resultadoLabel:'Aprovado',submittedBy:'docente@ufes.br',parecer:'Parecer de teste.'};
+ const html=render(p,false);
+ assert.match(html,/<dt>Conceito<\/dt><dd class="[^"]*portal-surface-inner[^"]*">Aprovado<\/dd>/);
+ assert.match(html,/<dt>Responsável pelo registro<\/dt><dd class="[^"]*portal-surface-inner[^"]*">docente@ufes\.br<\/dd>/);
+ assert.match(html,/<dt>Parecer<\/dt><dd class="[^"]*portal-surface-inner[^"]*">Parecer de teste\.<\/dd>/);
+ p.avaliacao.parecer=undefined;
+ assert.doesNotMatch(render(p,false),/<dt>Parecer<\/dt>/);
+});

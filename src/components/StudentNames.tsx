@@ -9,6 +9,7 @@ export interface StudentInfo {
 interface StudentNamesProps {
   aluno1?: StudentInfo | null;
   aluno2?: StudentInfo | null;
+  aluno3?: StudentInfo | null;
   align?: 'center' | 'left' | 'right';
   className?: string;
   itemClassName?: string;
@@ -19,6 +20,7 @@ interface StudentNamesProps {
 export const StudentNames: React.FC<StudentNamesProps> = ({
   aluno1,
   aluno2,
+  aluno3,
   align = 'center',
   className = '',
   itemClassName = 'text-xs font-normal text-slate-900',
@@ -38,6 +40,7 @@ export const StudentNames: React.FC<StudentNamesProps> = ({
   const sortedStudents: StudentInfo[] = [];
   if (aluno1 && aluno1.nome) sortedStudents.push(aluno1);
   if (aluno2 && aluno2.nome) sortedStudents.push(aluno2);
+  if (aluno3?.nome) sortedStudents.push(aluno3);
   sortedStudents.sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR', { sensitivity: 'base' }));
 
   return (

@@ -4,7 +4,7 @@ import test from 'node:test';
 import {DEMO_PROCESSES} from '../../src/services/demoSeed';
 import {adaptDocumentLanguage} from '../../src/utils/documentLanguage';
 
-const closing = 'Nada mais havendo a tratar, às 15:00 foi encerrada a sessão e lavrada a presente ata, que segue para ser assinada.';
+const closing = 'Nada mais havendo a tratar, às quinze horas e trinta minutos foi encerrada a sessão e lavrada a presente ata, que segue para ser assinada.';
 const prefix = 'Nada mais havendo a tratar,';
 const body = 'foi encerrada a sessão e lavrada a presente ata';
 const processFixture = () => {
@@ -23,6 +23,11 @@ function legacyReplacement(source: string): string {
 
 test('ata closing preserves optional time grammar, casing, punctuation and global replacement', () => {
   const process = processFixture();
+  // A clock split by a tab is also a session time and must follow the schedule.
+  const tabbed = prefix + 'às\tquinze horas ' + body + ' que será assinada.';
+  for (const source of [tabbed, tabbed.toUpperCase(), tabbed.toLowerCase()]) {
+    assert.equal(adaptDocumentLanguage(source, process, 'ATA'), closing);
+  }
   const inputs = [
     prefix + ' ' + body + ' que será assinada por quem de direito.',
     prefix + 'às  ' + body + 'que segue para ser assinada',
@@ -30,7 +35,6 @@ test('ata closing preserves optional time grammar, casing, punctuation and globa
     prefix + 'às quinze horas ' + body + ' que segue para ser assinada.',
     prefix + 'às ' + body + ' incompleta ' + body + ' que será assinada.',
     prefix + 'às quinze, ' + body + ' que será assinada.',
-    prefix + 'às\tquinze horas ' + body + ' que será assinada.',
     prefix + 'às \u00a0\ufeff ' + body + 'que será assinadaXYZ',
     prefix + 'às +' + ' '.repeat(80),
     prefix + 'às +' + ' '.repeat(80) + body + ' que será assinada.',

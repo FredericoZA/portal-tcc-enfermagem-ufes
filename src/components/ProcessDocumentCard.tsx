@@ -4,21 +4,27 @@ import {PortalModalShell} from './PortalModalShell';
 import {apiClient} from '../services/apiClient';
 import {portalNotice} from '../services/portalDialogs';
 import type {ReservationReceiptSummary} from '../types/workflowOperations';
-import type {SignatureSignerSnapshot} from '../types/signatures';
+import type {ProcessDocument} from '../types';
 import {formatDateNumericWithWeekday, formatTime24h} from '../utils/formatters';
+import {documentCountLabel} from '../utils/finalDeliveryPresentation';
 import {openDriveDocument} from '../utils/driveDocumentAccess';
 
-export function ProcessDocumentActions({available, working = false, onView, onDownload, viewRef}: {available: boolean; working?: boolean; onView: () => void; onDownload: () => void; viewRef?: React.Ref<HTMLButtonElement>}) {
+type DocumentActionsProps = { working?: boolean; viewRef?: React.Ref<HTMLButtonElement> } & (
+  | { available: boolean; onView: () => void; onDownload: () => void; disabledReason?: never }
+  | { available: false; disabledReason: string; onView?: never; onDownload?: never }
+);
+
+export function ProcessDocumentActions({available, working = false, onView, onDownload, viewRef, disabledReason}: DocumentActionsProps) {
   return <div className="portal-document-actions flex flex-wrap items-stretch gap-2 pt-2.5 border-t border-slate-100">
-    <button ref={viewRef} type="button" onClick={onView} disabled={!available || working} className="portal-document-view basis-20 flex-1 inline-flex items-center justify-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-lg border border-slate-200 transition-colors cursor-pointer disabled:cursor-not-allowed" title="Abrir arquivo no Google Drive"><Eye className="w-3.5 h-3.5"/><span>Ver</span></button>
-    <button type="button" onClick={onDownload} disabled={!available || working} className={`portal-document-download basis-20 flex-1 inline-flex items-center justify-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-lg transition-all shadow-2xs ${available ? 'text-white bg-[var(--portal-brand-header)] hover:bg-[#004827] cursor-pointer' : 'bg-slate-200 text-[var(--portal-text-muted)] cursor-not-allowed'}`} title="Baixar PDF do documento"><Download className="w-3.5 h-3.5"/><span>{working ? 'Baixando…' : 'Baixar PDF'}</span></button>
+    <button ref={viewRef} type="button" onClick={onView} disabled={!available || working} className="portal-document-view basis-20 flex-1 inline-flex items-center justify-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-lg border border-slate-200 transition-colors cursor-pointer disabled:cursor-not-allowed" title={disabledReason ?? 'Abrir arquivo no Google Drive'}><Eye className="w-3.5 h-3.5"/><span>Ver</span></button>
+    <button type="button" onClick={onDownload} disabled={!available || working} className={`portal-document-download basis-20 flex-1 inline-flex items-center justify-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-lg transition-all shadow-2xs ${available ? 'text-white bg-[var(--portal-brand-header)] hover:bg-[#004827] cursor-pointer' : 'bg-slate-200 text-[var(--portal-text-muted)] cursor-not-allowed'}`} title={disabledReason ?? 'Baixar PDF do documento'}><Download className="w-3.5 h-3.5"/><span>{working ? 'Baixando…' : 'Baixar PDF'}</span></button>
   </div>;
 }
 
 /** Shared presentation for current process documents and imported originals. */
 export function ProcessDocumentCard({title, signerLabel = 'Assinatura', signerNote, signers, status, statusDescription, tone = 'pending', available, unavailable = !available, working = false, onView, onDownload, viewRef, children}: {
   key?: string; title: React.ReactNode; signerLabel?: string; signerNote: string;
-  signers?: readonly Pick<SignatureSignerSnapshot,'id'|'name'|'status'>[];
+  signers?: ProcessDocument['signatureChecklist'];
   status: string; statusDescription?: string; tone?: 'available' | 'pending' | 'progress' | 'error' | 'denied';
   available: boolean; unavailable?: boolean; working?: boolean;
   onView: () => void; onDownload: () => void; viewRef?: React.Ref<HTMLButtonElement>; children?: React.ReactNode;
@@ -37,11 +43,11 @@ export function ProcessDocumentCard({title, signerLabel = 'Assinatura', signerNo
       {signers && signers.length > 0 && <section aria-labelledby={`${titleId}-signers`} className="rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs">
         <h4 id={`${titleId}-signers`} className="font-semibold">Quem assinou?</h4>
         <ul className="mt-1 divide-y divide-slate-100">
-          {signers.map(signer => {
-            const signed = signer.status === 'SIGNED';
-            return <li key={signer.id} className="flex items-center justify-between gap-2 py-1">
+          {signers.map((signer,index) => {
+            const signed = signer.signed;
+            return <li key={index} className="flex items-center justify-between gap-2 py-1">
               <span className="min-w-0 break-words font-medium">{signer.name}</span>
-              <span role="checkbox" aria-label={signer.name} aria-checked={signed} aria-disabled="true"
+              <span role="checkbox" aria-label={signer.name + (signed ? ', assinou' : ', assinatura pendente')} aria-checked={signed} aria-disabled="true"
                 className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-sm border ${signed ? 'border-[var(--portal-brand-header)] bg-[var(--portal-brand-header)] text-white' : 'border-slate-500 bg-white'}`}>
                 {signed && <Check aria-hidden="true" className="h-3 w-3" />}
               </span>
@@ -200,9 +206,10 @@ export function ReservationReceiptCard({protocol, currentStatus, revision, downl
   </>;
 }
 
-export function ProcessDocumentsPanel({id = 'documents-panel-section', count, columns = 5, toolbar, notices, children}: {id?: string; count: number; columns?: 5 | 6; toolbar?: React.ReactNode; notices?: React.ReactNode; children: React.ReactNode}) {
-  return <div id={id} className="portal-card overflow-hidden space-y-0">
-    <div className="px-4 pt-3 flex items-center justify-end gap-2"><div className="flex items-center gap-2">{toolbar}<span className="text-[11px] text-slate-500 font-medium">{count} documento(s)</span></div></div>
-    <div className="p-3 sm:p-4 space-y-3">{notices}<div className="portal-process-documents-grid" data-columns={columns}>{children}</div></div>
+export function ProcessDocumentsPanel({id = 'documents-panel-section', count, columns = 5, notices, children}: {id?: string; count?: number; columns?: 5 | 6; notices?: React.ReactNode; children: React.ReactNode}) {
+  return <div id={id} className="space-y-3">
+    {count !== undefined && <div className="text-right text-[11px] text-slate-600 font-medium">{documentCountLabel(count)} {count === 1 ? 'disponível' : 'disponíveis'}</div>}
+    {notices}
+    <div className="portal-process-documents-grid" data-columns={columns}>{children}</div>
   </div>;
 }

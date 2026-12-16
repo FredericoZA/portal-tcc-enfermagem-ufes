@@ -57,6 +57,8 @@ function clearDraft(processId: string) {
   try { sessionStorage.removeItem(draftKey(processId)); } catch { /* noop */ }
 }
 
+const evaluationValueClass = 'rounded-lg border border-[var(--portal-border)] bg-[var(--portal-surface-inner)] p-3';
+
 export function AdvisorEvaluationPanel({ publicReadOnly = false, process, canEvaluate, canReviewData=false, canChangeAdvisorEmail=false, onDataReviewed, onEditingChange, canReopen, reopening=false, onReopen, unsignedAtaUrl, onUpdated }: {
   publicReadOnly?: boolean; process: ProcessData; canEvaluate: boolean; canReviewData?:boolean; canChangeAdvisorEmail?:boolean; onDataReviewed?:(updated:ProcessData)=>void; onEditingChange?:(editing:boolean)=>void; canReopen: boolean; reopening?:boolean; onReopen: () => void; unsignedAtaUrl?:string; onUpdated: (recorded: ProcessData, documents?: ProcessDocument[], recovered?:boolean) => void;
 }) {
@@ -260,9 +262,24 @@ export function AdvisorEvaluationPanel({ publicReadOnly = false, process, canEva
       {publicReadOnly && !process.legacyRecord && process.avaliacao?.status === 'CONCLUIDO' && !process.avaliacao.resultadoCode
         ? <p role="status" className="text-center text-sm">Conceito e ata ainda não disponíveis.</p>
         : process.avaliacao?.status === 'CONCLUIDO' || process.legacyRecord ? <>
-        <dl className="grid gap-4 sm:grid-cols-2"><div><dt>Conceito</dt><dd className="font-semibold">{process.avaliacao.resultadoLabel || process.avaliacao.resultadoCode || 'Não informado'}</dd></div>{!publicReadOnly&&<div><dt>Responsável pelo registro</dt><dd>{process.avaliacao.submittedBy}</dd></div>}</dl>
-        <p className="whitespace-pre-wrap">{process.avaliacao.parecer || (process.legacyRecord ? 'Parecer não informado no acervo importado.' : '')}</p>
-
+        <dl className="grid gap-4 sm:grid-cols-2">
+          <div className="space-y-1">
+            <dt>Conceito</dt>
+            <dd className={`${evaluationValueClass} font-semibold`}>
+              {process.avaliacao.resultadoLabel || process.avaliacao.resultadoCode || 'Não informado'}
+            </dd>
+          </div>
+          {!publicReadOnly&&<div className="min-w-0 space-y-1">
+            <dt>Responsável pelo registro</dt>
+            <dd className={`${evaluationValueClass} [overflow-wrap:anywhere]`}>{process.avaliacao.submittedBy || 'Não informado'}</dd>
+          </div>}
+          {(process.avaliacao.parecer || process.legacyRecord) && <div className="space-y-1 sm:col-span-2">
+            <dt>Parecer</dt>
+            <dd className={`${evaluationValueClass} whitespace-pre-wrap`}>
+              {process.avaliacao.parecer || 'Parecer não informado no acervo importado.'}
+            </dd>
+          </div>}
+        </dl>
       </> : !canFillConcept ? !released && canEvaluate
         ? <p role="status" className="mx-auto w-fit max-w-full text-center text-sm">{releaseBlocker}</p>
         : <p role="status" className="text-center text-sm">{released ? 'Conceito e ata ainda não registrados.' : 'Conceito e ata ainda não disponíveis.'}</p>

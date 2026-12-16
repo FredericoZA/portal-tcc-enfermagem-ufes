@@ -19,7 +19,7 @@ export function validateReservationChange(
   publishedLocations: string[],
   slotDurationMinutes: number,
   venues?: DefenseVenue[],
-): { startAt: string; endAt: string; local: string; custom: boolean } {
+): { startAt: string; endAt: string; local: string; custom: boolean; booking?:ProcessData["defesa"]["defenseWeek"] } {
   const date = String(input.date ?? '').trim();
   const time = String(input.time ?? '').trim();
   const choice = String(input.locationChoice ?? '').trim();

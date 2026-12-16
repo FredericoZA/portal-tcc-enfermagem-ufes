@@ -1,4 +1,4 @@
-import {displayParticipantInstitution} from '../utils/institutionName';
+import { displayParticipantInstitution, matchesParticipantInstitution } from '../utils/institutionName';
 import {ASTEN_AUTOMATIC_GUIDANCE, ASTEN_SIGNATURE_GUIDANCE, GOV_BR_FALLBACK_LABEL} from '../utils/signatureGuidance';
 import {documentSignatureCompleted} from '../utils/documentSignatureState';
 import React, { useState, useEffect, useRef } from 'react';
@@ -8,7 +8,8 @@ import { apiClient } from '../services/apiClient';
 import { useSignatureUpdates } from '../hooks/useSignatureUpdates';
 import { ProcessData, SignatureJob, AstenIntegrationStatus } from '../types';
 import { TableScrollWrapper } from '../components/TableScrollWrapper';
-import { cleanPersonName, formatProfessorName, formatTccTitle, formatDateNumericWithWeekday, formatTime24h } from '../utils/formatters';
+import { cleanPersonName, formatProfessorName, formatDateNumericWithWeekday, formatTime24h } from '../utils/formatters';
+import {correctUppercaseTitlePassages} from '../utils/reviewedTccTitle';
 import {academicName} from '../utils/personPresentation';
 import { loadTableConfig, ColumnDef } from '../components/TableColumnSelectorPanel';
 import { HeaderSettingsPopover } from '../components/HeaderSettingsPopover';
@@ -255,7 +256,7 @@ export const CoordenadorPage: React.FC<CoordenadorPageProps> = ({ onSelectProces
     if (endDate && (!defenseDate || defenseDate > endDate)) return false;
     const term = searchFilter.toLowerCase();
     return [proc.protocolo, proc.titulo, proc.aluno1?.nome, proc.orientador?.nome]
-      .some(value => (value || '').toLowerCase().includes(term));
+      .some(value => (value || '').toLowerCase().includes(term)) || matchesParticipantInstitution(proc, term);
   };
   const pendingItems = queue.filter(item => matchesFilters(item.process));
   const pendingIds = new Set(queue.map(item => item.process.id));
@@ -436,11 +437,6 @@ export const CoordenadorPage: React.FC<CoordenadorPageProps> = ({ onSelectProces
     const defaultWidth = COORDINATOR_DEFAULT_COLUMN_WIDTHS[colKey] || 'min-w-[140px]';
     const cellClass = `${styles.cellPadClass} ${getColWidthClass(colKey, columnWidths, defaultWidth)} ${getColumnWeightClass(colKey, coordTextFormat)} ${styles.borderClass} align-middle ${styles.cellAlignClass}`;
 
-    const cleanInst = (str?: string) => {
-      if (!str) return '';
-      return displayParticipantInstitution(str.replace(/^\s*\(\s*/, '').replace(/\s*\)\s*$/, '').trim());
-    };
-
     switch (colKey) {
       case 'protocolo': {
         const job = getLatestDeclarationJob(proc.id);
@@ -482,15 +478,16 @@ export const CoordenadorPage: React.FC<CoordenadorPageProps> = ({ onSelectProces
           </td>
         );
 
-      case 'titulo':
+      case 'titulo': {
+        const displayTitle = correctUppercaseTitlePassages(proc.titulo || '');
         return (
           <td key={colKey} className={`${cellClass} ${styles.cellWeightClass} ${styles.cellTextColorClass}`}>
-            <div className={`${styles.cellWrapClass} ${styles.cellFontSizeClass} max-w-sm mx-auto`} title={formatTccTitle(proc.titulo)}>
-              {formatCellText('titulo', formatTccTitle(proc.titulo), coordTextFormat)}
+            <div className={`${styles.cellWrapClass} ${styles.cellFontSizeClass} max-w-sm mx-auto`} title={displayTitle}>
+              {formatCellText('titulo', displayTitle, coordTextFormat)}
             </div>
           </td>
         );
-
+      }
       case 'aluno1':
         return (
           <td key={colKey} className={cellClass}>
@@ -510,6 +507,7 @@ export const CoordenadorPage: React.FC<CoordenadorPageProps> = ({ onSelectProces
                 <>
                   <div className={`${styles.cellWeightClass} ${styles.cellTextColorClass} ${styles.cellFontSizeClass} ${styles.cellWrapClass}`}>
                     {formatCellText('aluno2', cleanPersonName(proc.aluno2.nome), coordTextFormat)}
+                    {proc.aluno3?.nome && <div className="mt-1"><strong>Aluno 3 · </strong>{formatCellText('aluno2', cleanPersonName(proc.aluno3.nome), coordTextFormat)}</div>}
                   </div>
                 </>
               ) : (
@@ -526,8 +524,8 @@ export const CoordenadorPage: React.FC<CoordenadorPageProps> = ({ onSelectProces
               <div className={`${styles.cellWeightClass} ${styles.cellTextColorClass} ${styles.cellFontSizeClass} ${styles.cellWrapClass}`}>
                 {formatCellText('orientador', academicName(proc.orientador, 'abbreviated'), coordTextFormat)}
               </div>
-              <div className="text-[9px] text-slate-600 font-mono font-medium mt-0.5 leading-tight break-words">
-                {cleanInst(proc.orientador?.instituicao || installationProfile.defaultInstitutionName)}
+              <div data-portal-institution="" className="text-[9px] text-slate-600 font-mono font-medium mt-0.5 leading-tight break-words">
+                {displayParticipantInstitution(proc.orientador?.instituicao || installationProfile.defaultInstitutionName)}
               </div>
             </div>
           </td>
@@ -544,8 +542,8 @@ export const CoordenadorPage: React.FC<CoordenadorPageProps> = ({ onSelectProces
                   <div className={`${styles.cellWeightClass} ${styles.cellTextColorClass} ${styles.cellFontSizeClass} ${styles.cellWrapClass}`}>
                     {formatCellText('membro1', academicName(memb, 'abbreviated'), coordTextFormat)}
                   </div>
-                  <div className="text-[9px] text-slate-600 font-mono font-medium mt-0.5 leading-tight break-words">
-                    {cleanInst(memb.instituicao || installationProfile.defaultInstitutionName)}
+                  <div data-portal-institution="" className="text-[9px] text-slate-600 font-mono font-medium mt-0.5 leading-tight break-words">
+                    {displayParticipantInstitution(memb.instituicao || installationProfile.defaultInstitutionName)}
                   </div>
                 </>
               ) : (
@@ -567,8 +565,8 @@ export const CoordenadorPage: React.FC<CoordenadorPageProps> = ({ onSelectProces
                   <div className={`${styles.cellWeightClass} ${styles.cellTextColorClass} ${styles.cellFontSizeClass} ${styles.cellWrapClass}`}>
                     {formatCellText('membro2', academicName(memb, 'abbreviated'), coordTextFormat)}
                   </div>
-                  <div className="text-[9px] text-slate-600 font-mono font-medium mt-0.5 leading-tight break-words">
-                    {cleanInst(memb.instituicao || installationProfile.defaultInstitutionName)}
+                  <div data-portal-institution="" className="text-[9px] text-slate-600 font-mono font-medium mt-0.5 leading-tight break-words">
+                    {displayParticipantInstitution(memb.instituicao || installationProfile.defaultInstitutionName)}
                   </div>
                 </>
               ) : (
@@ -588,8 +586,8 @@ export const CoordenadorPage: React.FC<CoordenadorPageProps> = ({ onSelectProces
                   <div className={`${styles.cellWeightClass} ${styles.cellTextColorClass} ${styles.cellFontSizeClass} ${styles.cellWrapClass}`}>
                     {formatCellText('coorientador', academicName(proc.coorientador, 'abbreviated'), coordTextFormat)}
                   </div>
-                  <div className="text-[9px] text-slate-600 font-mono font-medium mt-0.5 leading-tight break-words">
-                    {cleanInst(proc.coorientador.instituicao || installationProfile.defaultInstitutionName)}
+                  <div data-portal-institution="" className="text-[9px] text-slate-600 font-mono font-medium mt-0.5 leading-tight break-words">
+                    {displayParticipantInstitution(proc.coorientador.instituicao || installationProfile.defaultInstitutionName)}
                   </div>
                 </>
               ) : (

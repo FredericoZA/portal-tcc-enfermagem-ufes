@@ -30,7 +30,10 @@ export function documentSignatureArchived(jobs:SignatureJob[],processId:string,d
  return matching.some(job=>job.sourceDataRevision===revision&&job.status==='ARCHIVED'&&Boolean(job.driveSignedFileId));
 }
 
-type AtaProcess=Pick<ProcessData,'id'|'avaliacao'>&Partial<Pick<ProcessData,'aluno1'|'aluno2'|'orientador'|'coorientador'|'banca'>>;
+type AtaProcess=Pick<ProcessData,'id'|'avaliacao'>&Partial<Pick<ProcessData,'aluno1'|'aluno2'|'aluno3'|'orientador'|'coorientador'|'banca'>>;
+export function ataSignerLimit(process:Pick<AtaProcess,'aluno2'|'aluno3'|'coorientador'|'avaliacao'>):6|7{
+ return process.aluno2&&process.aluno3&&process.coorientador&&process.avaliacao?.coadvisorPresent===true ? 7 : 6;
+}
 function ataSignerSetComplete(process:AtaProcess,job:SignatureJob):boolean{
  const signers=job.signers||[];
  if(!signers.every(signer=>signer.status==='SIGNED'))return false;
@@ -39,15 +42,15 @@ function ataSignerSetComplete(process:AtaProcess,job:SignatureJob):boolean{
  if(process.coorientador&&typeof process.avaliacao?.coadvisorPresent!=='boolean')return false;
  const examiners=process.banca.filter(person=>person.funcao==='EXAMINER_2'||person.funcao==='EXAMINER_3');
  if(examiners.filter(person=>person.funcao==='EXAMINER_2').length!==1||examiners.filter(person=>person.funcao==='EXAMINER_3').length!==1)return false;
- const expected=[{role:'ADVISOR',email:process.orientador.email},...examiners.map(person=>({role:'EXAMINER',email:person.email})),{role:'STUDENT',email:process.aluno1.email},...(process.aluno2?[{role:'STUDENT',email:process.aluno2.email}]:[]),...(process.coorientador&&process.avaliacao.coadvisorPresent===true?[{role:'CO_ADVISOR',email:process.coorientador.email}]:[])];
+ const expected=[{role:'ADVISOR',email:process.orientador.email},...examiners.map(person=>({role:'EXAMINER',email:person.email})),{role:'STUDENT',email:process.aluno1.email},...(process.aluno2?[{role:'STUDENT',email:process.aluno2.email}]:[]),...(process.aluno3?[{role:'STUDENT',email:process.aluno3.email}]:[]),...(process.coorientador&&process.avaliacao.coadvisorPresent===true?[{role:'CO_ADVISOR',email:process.coorientador.email}]:[])];
  const normalized=(email:string)=>email.trim().toLowerCase();
  const emails=expected.map(s=>normalized(s.email));
- if(expected.length<4||expected.length>6||emails.some(email=>!email)||new Set(emails).size!==emails.length)return false;
+ if(expected.length<4||expected.length>ataSignerLimit(process)||emails.some(email=>!email)||new Set(emails).size!==emails.length)return false;
  const key=(people:Array<{role:string;email:string}>)=>people.map(person=>`${person.role}:${normalized(person.email)}`).sort().join('|');
  if(job.signerPolicySnapshot){
   const snapshot=job.signerPolicySnapshot;
   try{validateSignatureRecipientRoles({type:'ATA',signatureRecipientRoles:snapshot.roles});}catch{return false;}
-  if(snapshot.version!==1||snapshot.documentType!=='ATA'||!/^[a-f0-9]{64}$/.test(snapshot.digest)||!Array.isArray(snapshot.signers)||snapshot.signers.length!==signers.length||signers.length>6||key(snapshot.signers)!==key(signers))return false;
+  if(snapshot.version!==1||snapshot.documentType!=='ATA'||!/^[a-f0-9]{64}$/.test(snapshot.digest)||!Array.isArray(snapshot.signers)||snapshot.signers.length!==signers.length||signers.length>ataSignerLimit(process)||key(snapshot.signers)!==key(signers))return false;
   const frozenKey=new Set(snapshot.signers.map(s=>`${s.role}:${normalized(s.email)}`));
   return expected.every(s=>frozenKey.has(`${s.role}:${normalized(s.email)}`))&&new Set(signers.map(s=>normalized(s.email))).size===signers.length;
  }
@@ -73,4 +76,34 @@ export function currentAtaArchived(process: AtaProcess, jobs: SignatureJob[]): b
 export function processWithPendingAtaStage(process:ProcessData,jobs:SignatureJob[]):ProcessData{
  if(process.etapaAtual==='REPOSITORIO'&&process.avaliacao?.status==='CONCLUIDO'&&!process.acervo?.submittedAt&&!currentAtaArchived(process,jobs))return {...process,etapaAtual:'ASSINATURA',status:'AGUARDANDO_ASSINATURA'};
  return process;
+}
+
+/** Only the phase number is exposed to the calendar. Never expose provider details. */
+export function processPhase(p:ProcessData,jobs:readonly SignatureJob[]):number {
+ if(p.status==='CONCLUIDO'||p.etapaAtual==='CONCLUIDO')return 12;
+ const early={CADASTRO:1,AGENDAMENTO:2,CONFIRMACAO_LOCAL:2,CONVITE:3,DEFESA:4,AVALIACAO:5};
+ if(Object.hasOwn(early,p.etapaAtual))return early[p.etapaAtual as keyof typeof early];
+ const current=(type:'TERMO'|'DECLARACAO')=>jobs.filter(j=>j.processId===p.id&&j.documentType===type&&j.status!=='CANCELED'
+   &&j.sourceDataRevision===signatureDocumentRevision(p,type));
+ const signing=(list:SignatureJob[])=>list.some(j=>['SENT','PARTIALLY_SIGNED','SIGNED','DRIVE_SYNC_PENDING','ARCHIVED'].includes(j.status)
+   ||(j.provider==='GOV_BR'&&j.driveUnsignedFileId&&['APPROVED','READY_FOR_REVIEW'].includes(j.status)));
+ if(!p.acervo?.submittedAt)return currentAtaArchived(p,[...jobs])?7:6;
+ const declaration=current('DECLARACAO');
+ if(documentSignatureCompleted(declaration,p.id,'DECLARACAO'))return 12;
+ if(signing(declaration))return 11;
+ if(p.acervo.publishFullWork||p.acervo.publishExpandedAbstract){
+   const term=current('TERMO');
+   if(!documentSignatureArchived(term,p.id,'TERMO'))return signing(term)?9:8;
+ }
+ return 10;
+}
+
+export function processWithDisplayPhase(p:ProcessData,jobs:SignatureJob[]):ProcessData {
+ const process=processWithPendingAtaStage(p,jobs);
+ const a=process.acervo;
+ const requested=Boolean(a?.publishFullWork||a?.publishExpandedAbstract);
+ // Reconcile legacy display values without modifying authorizations on unrelated writes.
+ const acervo=a?.submittedAt&&!a.publicationWithdrawnAt&&(!a.publicationState||a.publicationState==='NOT_REQUESTED')
+   ? {...a,publicationState:requested?'PENDING_SYNC' as const:'NOT_REQUESTED' as const}:a;
+ return {...process,acervo,displayPhase:processPhase(process,jobs),termWaived:Boolean(a?.submittedAt&&!requested)};
 }

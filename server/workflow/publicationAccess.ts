@@ -1,3 +1,4 @@
+import {publicationReleased} from '../../src/utils/publicationDate';
 import type { ProcessData, SignatureJob } from '../../src/types';
 import { declarationReady } from './gates';
 
@@ -10,8 +11,7 @@ export function publicFileAuthorized(process: ProcessData | undefined, jobs: Sig
   if (!process || process.status !== 'CONCLUIDO' || !declarationReady(process, jobs)) return false;
   const acervo = process.acervo;
   if (!acervo?.submittedAt || !acervo.authorizationConfirmedAt || acervo.publicationWithdrawnAt ||
-      (acervo.publicationChange&&acervo.publicationChange.status!=='COMPLETED') ||
-      acervo.publicationState !== 'PUBLIC' || !acervo.publicationSyncedAt) return false;
+      !publicationReleased(acervo,kind) || !acervo.publicationSyncedAt) return false;
   if (kind === 'trabalho-completo') {
     return acervo.publishFullWork === true && Boolean(acervo.trabalhoCompletoFileId && acervo.publicFullWorkFileId) &&
       /^[a-f0-9]{64}$/i.test(acervo.trabalhoCompletoSha256 || '');

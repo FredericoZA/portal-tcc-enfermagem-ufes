@@ -67,3 +67,46 @@ test('old callers cannot create from a new PREPARED reservation and mismatched i
   assert.equal((await prepare(db)).outcome,'UNCERTAIN');
  }finally{await db.close();}
 });
+
+test('a reserva de envio valida revisão, PDF e envelope sem regravar o estado global',async()=>{
+ const db=await fixture();
+ try{
+  await db.exec(`
+    create table portal_runtime_state(id text primary key,revision bigint,payload jsonb);
+    insert into portal_runtime_state values ('global',8,jsonb_build_object('sample',repeat('x',6500000)));
+    create table portal_files(id int primary key,sha256 text);
+    insert into portal_files values(1,repeat('b',64));
+    create table portal_signature_jobs(external_id text,idempotency_key text,source_file_id int,provider_envelope_id text,status text,sent_at timestamptz,completed_at timestamptz);
+    insert into portal_signature_jobs values('job-fixture',repeat('a',64),1,'12345','PENDING',null,null);
+    grant select,update on portal_runtime_state to service_role;
+    grant select on portal_files,portal_signature_jobs to service_role;
+  `);
+  await db.exec(await readFile('supabase/migrations/20261216193000_asten_forward_receipt.sql','utf8'));
+  await prepare(db);await start(db);
+  await db.query('select portal_update_asten_dispatch($1,$2,$3,$4,$5,$6)',[key,'ENVELOPE_CREATED',tokenA,'12345','envelope-hash',null]);
+  const a='00000000-0000-4000-8000-000000000001',b='00000000-0000-4000-8000-000000000002';
+  const reserve=async(owner:string|null,rev=8,env='12345',sha=hash)=>(await db.query<{result:string}>(
+    'select portal_start_asten_forward($1,$2,$3,$4,$5,$6,$7) as result',[rev,key,'job-fixture',sha,env,'envelope-hash',owner])).rows[0].result;
+  for(const role of ['anon','authenticated']){
+    await db.exec('set role '+role);await assert.rejects(reserve(a),/permission denied/);await db.exec('reset role');
+  }
+  const before=(await db.query("select revision,xmin::text as version from portal_runtime_state")).rows;
+  await db.exec('set role service_role');
+  await assert.rejects(reserve(null),/inválida/);
+  assert.equal(await reserve(a,7),'STALE');
+  assert.equal(await reserve(a,8,'12346'),'MISMATCH');
+  assert.equal(await reserve(a,8,'12345','c'.repeat(64)),'MISMATCH');
+  await db.exec("reset role;update portal_signature_jobs set status='CANCELLED';set role service_role");
+  assert.equal(await reserve(a),'MISMATCH');
+  await db.exec("reset role;update portal_signature_jobs set status='PENDING';set role service_role");
+  const results=await Promise.all([reserve(a),reserve(b)]);
+  assert.deepEqual([...results].sort(),['STARTED','UNCERTAIN']);
+  const [winner,other]=results[0]==='STARTED'?[a,b]:[b,a];
+  assert.equal(await reserve(winner),'STARTED');
+  await db.exec("update portal_asten_dispatch_claims set forward_started_at=now()-interval '1 day'");
+  assert.equal(await reserve(other),'UNCERTAIN');
+  await db.query('select portal_update_asten_dispatch($1,$2,$3,$4,$5,$6)',[key,'DISPATCHED',null,'12345','envelope-hash',null]);
+  assert.equal(await reserve(winner),'DISPATCHED');
+  assert.deepEqual((await db.query("select revision,xmin::text as version from portal_runtime_state")).rows,before);
+ }finally{await db.close();}
+});

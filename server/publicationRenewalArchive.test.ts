@@ -1,3 +1,6 @@
+import {releaseScheduledPublications} from './workflow/scheduledPublication';
+import {randomBytes} from 'node:crypto';
+import {publicationDue,validPublicationDate} from '../src/utils/publicationDate';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
@@ -82,7 +85,7 @@ function harness() {
     legacyAcademicRecordsStore: [],
     assertRenewedPublicationSigners: ()=>{},
     signatureJobsStore: jobs,
-    declarationReady,
+    declarationReady,publicationDue,validPublicationDate,releaseScheduledPublications,randomBytes,
     publicationRequested: (v: any) => Boolean(v.acervo.publishFullWork || v.acervo.publishExpandedAbstract),
     getGoogleWorkspaceAccessToken: async () => 'fixture-only',
     preparePublicationSource: async (input: any) => {
@@ -108,7 +111,7 @@ function harness() {
     updateProcessCompletion: () => {},
   };
   runInNewContext(
-    ts.transpileModule(fn('syncAuthorizedPublication') + '\n' + fn('finishArchivedSignature'), {
+    ts.transpileModule(fn('releaseDuePublications')+'\n'+fn('syncAuthorizedPublication') + '\n' + fn('finishArchivedSignature'), {
       compilerOptions: { target: ts.ScriptTarget.ES2022 },
     }).outputText,
     context,
@@ -181,4 +184,51 @@ test('late signature callback cannot undo a newer author restriction', async () 
   assert.equal(h.p.acervo.publicationChange!.id, 'withdraw-renewal');
   assert.equal(h.published.length, 0);
   assert.equal(publicFileAuthorized(h.p, h.jobs, 'trabalho-completo'), false);
+});
+
+test('termo renovado com data futura conclui a alteração sem liberar o Drive',async()=>{
+  const h=harness();
+  h.p.acervo.publicationNotBefore=h.p.acervo.publicationChange!.publicationNotBefore='2099-01-01';
+  await h.finish();
+  assert.equal(h.p.acervo.publicationChange!.status,'COMPLETED');
+  assert.equal(h.p.acervo.publicationState,'SCHEDULED');
+  assert.equal(h.p.acervo.isPublic,false);
+  assert.equal(h.p.acervo.publicationSyncedAt,undefined);
+  assert.deepEqual(h.published,[]);
+  assert.equal(h.job.postArchivePending,undefined);
+  assert.equal(publicFileAuthorized(h.p,h.jobs,'trabalho-completo'),false);
+});
+
+test('última assinatura posterior à data libera no arquivamento sem aguardar outra madrugada',async()=>{
+  const h=harness();
+  h.p.acervo.publicationNotBefore=h.p.acervo.publicationChange!.publicationNotBefore='2026-11-17';
+  h.jobs.push({id:'original-declaration',processId:h.p.id,documentType:'DECLARACAO',status:'ARCHIVED',
+    documentVersion:1,sourceDataRevision:7,driveSignedFileId:'original-declaration-signed'});
+  await h.finish();
+  assert.equal(h.p.acervo.publicationState,'PUBLIC');
+  assert.equal(h.job.postArchivePending,undefined);
+  assert.deepEqual(h.published,['original-full-fixture']);
+  assert.ok(publicFileAuthorized(h.p,h.jobs,'trabalho-completo'));
+  assert.equal(publicFileAuthorized(h.p,h.jobs,'resumo-expandido'),false);
+  await h.finish();
+  assert.equal(h.published.length,1);
+});
+
+test('com ambos autorizados, o termo arquivado prepara apenas o resumo enquanto vigora o embargo',async()=>{
+  const h=harness();
+  const a=h.p.acervo!;
+  a.publicationNotBefore=a.publicationChange!.publicationNotBefore='2099-01-01';
+  a.publishExpandedAbstract=a.publicationChange!.publishExpandedAbstract=true;
+  a.resumoExpandidoFileId='abstract-fixture';
+  a.resumoExpandidoSha256='b'.repeat(64);
+  await h.finish();
+  assert.equal(h.job.postArchivePending,undefined);
+  assert.equal(a.publicationChange!.status,'COMPLETED');
+  assert.equal(h.p.status,'CONCLUIDO');
+  assert.equal(h.p.acervo!.publicationState,'SCHEDULED');
+  assert.deepEqual(h.published,['abstract-fixture']);
+  assert.equal(h.p.acervo!.publicFullWorkFileId,undefined);
+  assert.equal(h.p.acervo!.publicFullWorkFileUrl,undefined);
+  assert.equal(publicFileAuthorized(h.p,h.jobs,'trabalho-completo'),false);
+  assert.equal(publicFileAuthorized(h.p,h.jobs,'resumo-expandido'),true);
 });

@@ -1,8 +1,9 @@
-import {documentVariables} from './documentVariables';
+import {ataClosingForProcess} from './ataClosingTime';
+import {documentVariables,documentDefenseDateTime} from './documentVariables';
 import {authorNames,academicName} from './personPresentation';
 import {adaptDocumentLanguage} from './documentLanguage';
 import { ProcessData } from '../types';
-import { formatDateExtensoWithWeekday, formatTime24h, formatStudentsString } from './formatters';
+import { formatDateExtensoWithWeekday, formatStudentsString } from './formatters';
 import {isRegistrationIdentifierField} from './operationalConfig';
 
 export interface BaseDocumentTemplate {
@@ -67,9 +68,9 @@ export function generateOfficialDocumentText(
   customTemplateText?: string
 ): string {
   const baseTmpl = runtimeTemplateStore[docType];
-  if (!baseTmpl && !customTemplateText) return `${docType} • ${process.protocolo} • ${formatStudentsString(process.aluno1, process.aluno2)} • ${process.titulo}. A aparência final será gerada exclusivamente a partir do modelo ativo no Google Drive do usuário Master.`;
+  if (!baseTmpl && !customTemplateText) return `${docType} • ${process.protocolo} • ${formatStudentsString(process.aluno1, process.aluno2,process.aluno3)} • ${process.titulo}. A aparência final será gerada exclusivamente a partir do modelo ativo no Google Drive do usuário Master.`;
   let text = customTemplateText || baseTmpl?.templateContentText || '';
-  if (!text.trim()) return `${docType} • ${process.protocolo} • ${formatStudentsString(process.aluno1, process.aluno2)} • ${process.titulo}. A aparência final será gerada exclusivamente a partir do modelo ativo no Google Drive do usuário Master.`;
+  if (!text.trim()) return `${docType} • ${process.protocolo} • ${formatStudentsString(process.aluno1, process.aluno2,process.aluno3)} • ${process.titulo}. A aparência final será gerada exclusivamente a partir do modelo ativo no Google Drive do usuário Master.`;
 
   const hasTwoStudents = Boolean(process.aluno2 && process.aluno2.nome && process.aluno2.nome.trim() !== '');
   const hasCoorientador = Boolean(process.coorientador && process.coorientador.nome && process.coorientador.nome.trim() !== '');
@@ -80,14 +81,12 @@ export function generateOfficialDocumentText(
   const isHibrido = formatoStr.includes('HIBRIDO') || localStr.includes('HÍBRIDO') || localStr.includes('HIBRIDO');
   const isPresencial = !isOnline && !isHibrido;
 
-  // 1. Conditionals: {{SE_UNICO}} ... {{FIM_UNICO}} vs {{SE_DUPLA}} ... {{FIM_DUPLA}}
-  if (!hasTwoStudents) {
-    text = text.replace(/\{\{SE_DUPLA\}\}[\s\S]*?\{\{FIM_DUPLA\}\}/gi, '');
-    text = text.replace(/\{\{SE_UNICO\}\}([\s\S]*?)\{\{FIM_UNICO\}\}/gi, '$1');
-  } else {
-    text = text.replace(/\{\{SE_UNICO\}\}[\s\S]*?\{\{FIM_UNICO\}\}/gi, '');
-    text = text.replace(/\{\{SE_DUPLA\}\}([\s\S]*?)\{\{FIM_DUPLA\}\}/gi, '$1');
-  }
+  // Older models use one plural block. Prefer the dedicated block when supplied.
+  const trio = Boolean(process.aluno3?.nome.trim());
+  const hasTrioBlock = /\{\{SE_TRIO\}\}[\s\S]*?\{\{FIM_TRIO\}\}/i.test(text);
+  const variant = trio && hasTrioBlock ? 'TRIO' : hasTwoStudents ? 'DUPLA' : 'UNICO';
+  text = text.replace(/\{\{SE_(UNICO|DUPLA|TRIO)\}\}([\s\S]*?)\{\{FIM_\1\}\}/gi,
+    (_, key, content) => key.toUpperCase() === variant ? content : '');
 
   // 2. Conditionals: {{SE_COORIENTADOR}} ... {{FIM_COORIENTADOR}}
   if (!hasCoorientador) {
@@ -118,10 +117,8 @@ export function generateOfficialDocumentText(
     .map((b) => `${academicName(b)}${b.instituicao ? ` (${b.instituicao})` : ''}`)
     .join(', ') || 'Professores Examinadores Designados';
 
-  const defenseTime = formatTime24h(process.defesa?.startAt);
-  const dataHoraStr = process.defesa?.startAt
-    ? [formatDateExtensoWithWeekday(process.defesa.startAt), defenseTime && `às ${defenseTime}`].filter(Boolean).join(' ')
-    : 'Data a ser agendada';
+  const {time:defenseTime,dateTime}=documentDefenseDateTime(process.defesa?.startAt,docType);
+  const dataHoraStr = dateTime || 'Data a ser agendada';
 
   const localFormatText = process.defesa?.local || (isOnline ? 'Defesa on-line — link ainda não informado' : 'Local da defesa ainda não informado');
 
@@ -158,6 +155,7 @@ export function generateOfficialDocumentText(
     ALUNO_NOME: process.aluno1.nome,
     NOME_ALUNO: process.aluno1.nome,
     ALUNO_2_NOME: process.aluno2?.nome || '',
+    ALUNO_3_NOME: process.aluno3?.nome || '',
     ALUNO_MATRICULA: '',
     ALUNO_EMAIL: process.aluno1.email,
     EMAIL_ALUNO: process.aluno1.email,
@@ -167,6 +165,8 @@ export function generateOfficialDocumentText(
     NOME_ORIENTADOR: academicName(process.orientador),
     COORIENTADOR_NOME: coorientadorName,
     DEFESA_DATA_HORA_EXTENSO: dataHoraStr,
+    DEFESA_HORA: defenseTime,
+    ...(docType==='ATA' ? {ATA_ENCERRAMENTO_DATA_HORA:ataClosingForProcess(process).label} : {}),
     DEFESA_DATA: process.defesa?.startAt ? formatDateExtensoWithWeekday(process.defesa.startAt) : '',
     DATA_DEFESA: process.defesa?.startAt ? formatDateExtensoWithWeekday(process.defesa.startAt) : '',
     DEFESA_LOCAL: localFormatText,
@@ -184,6 +184,7 @@ export function generateOfficialDocumentText(
     ,'Examinador (3)': academicName(process.banca?.find(item=>item.funcao==='EXAMINER_3') || process.banca?.filter(item=>item.funcao!=='ORIENTADOR')[1])
     ,'Data do Preenchimento': formatDateExtensoWithWeekday(new Date().toISOString())
     ,'Data da Defesa (por extenso total)': process.defesa?.startAt ? formatDateExtensoWithWeekday(process.defesa.startAt) : ''
+    ,'Hora de inicio da defesa (extenso)': defenseTime
     ,'Hora de Início da Defesa': defenseTime
     ,'Hora de Início da Defesa (por extenso)': defenseTime
     ,'Local da Defesa': localFormatText

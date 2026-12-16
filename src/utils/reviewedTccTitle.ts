@@ -1,6 +1,6 @@
 import {academicAcronym} from './academicTextCase';
 
-export const UPPERCASE_TCC_TITLE_MESSAGE = 'Escreva o título em caixa normal. Use maiúsculas nas siglas, como SUS, UFES e HIV.';
+export const UPPERCASE_TCC_TITLE_MESSAGE = 'Escreva o título em caixa normal. Evite trechos inteiros em maiúsculas, inclusive no subtítulo. Mantenha siglas como SUS, UFES e IFES.';
 
 /** Preserve the spelling explicitly reviewed by the advisor. */
 export const normalizeReviewedTccTitle = (title: string): string =>
@@ -23,6 +23,11 @@ function titleAcronym(title: string, word: RegExpMatchArray, previous?: RegExpMa
 /** Identify uppercase prose while leaving acronyms and codes in their original case. */
 export function correctUppercaseTitlePassages(title: string): string {
   const clean = normalizeReviewedTccTitle(title);
+  // Review each part independently. A mixed-case subtitle can hide an uppercase heading.
+  return clean.split(':').map(correctTitlePart).join(':');
+}
+
+function correctTitlePart(clean: string): string {
   const words = [...clean.matchAll(titleWords)];
   const entirelyUppercase = clean === clean.toLocaleUpperCase('pt-BR');
   const corrections = new Set<number>();

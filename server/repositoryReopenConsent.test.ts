@@ -1,3 +1,4 @@
+import {publicationDateError} from '../src/utils/publicationDate';
 import {processOperator} from './processOperator';
 import {normalizeAcademicKeyword} from '../src/utils/academicTextCase';
 import {finalDeliveryBlocker} from '../src/utils/finalDeliveryGate';
@@ -39,7 +40,7 @@ function harness(p:any,jobs:any[],persist:()=>Promise<void>,options:{durable?:bo
  const background:Promise<unknown>[]=[];
  const calls={automatic:0,queued:0,external:0};
  let role='STUDENT',access=true;
- const context:any={processOperator,normalizeAcademicKeyword,Date,Set,Error,structuredClone,setImmediate,process:{env:{VERCEL:'fixture'}},waitUntil:(task:Promise<unknown>)=>background.push(task),beginRuntimeRequestTask:()=>()=>{},finalDeliveryBlocker,processesStore:[p],signatureJobsStore:jobs,auditLogsStore:[],requireAuthenticated:'authenticated',remotePersistenceQueue:Promise.resolve(),settlePreviousRuntimeWrites,
+ const context:any={publicationDateError,processOperator,normalizeAcademicKeyword,Date,Set,Error,structuredClone,setImmediate,process:{env:{VERCEL:'fixture'}},waitUntil:(task:Promise<unknown>)=>background.push(task),beginRuntimeRequestTask:()=>()=>{},finalDeliveryBlocker,processesStore:[p],signatureJobsStore:jobs,auditLogsStore:[],requireAuthenticated:'authenticated',remotePersistenceQueue:Promise.resolve(),settlePreviousRuntimeWrites,
   getSupabaseRuntimeStatus:()=>({durablePersistenceReady:options.durable===true}),loadPortalRuntimeState:options.read||(async()=>{throw Error('Read not configured');}),applyPersistedState:(remote:any)=>{context.processesStore=structuredClone(remote.processes);context.signatureJobsStore=structuredClone(remote.signatureJobs||[]);context.auditLogsStore=structuredClone(remote.auditLogs||[]);if(remote.access===false)access=false;},inferAstenJobStatus,
   app:{post:(path:string,auth:unknown,handler:any)=>{assert.equal(auth,'authenticated');handlers.set(path,handler);}},getPortalIdentity:()=>({email:p.aluno1.email}),canAccessProcess:()=>access,getActiveProcessRoles:()=>[role],getUserRolesForEmail:()=>({globalRoles:[],memberships:[{roles:[role]}]}),documentSignatureCompleted,ataArchived,declarationReady,publicationRequested,localReviewFilesEnabled:()=>false,
   getGoogleWorkspaceAccessToken:async()=>{calls.external++;return 'fixture-only';},withdrawManyPublicDriveFiles:async()=>{calls.external++;},
@@ -166,4 +167,39 @@ test('local review reopening keeps fictional originals isolated from Google with
  assert.equal((await h.request('/api/processes/:id/repository/reopen')).code,200);assert.equal(h.calls.external,0);
  const second=fixture();Object.assign(second.jobs[1],{status:'ARCHIVED',driveSignedFileId:'signed-term-fixture'});const remote=harness(second.p,second.jobs,async()=>{});remote.context.localReviewFilesEnabled=()=>true;
  assert.equal((await remote.request('/api/processes/:id/repository/reopen')).code,200);assert.equal(remote.calls.external,2);
+});
+
+test('projeções de publicação e arquivos respeitam o prazo mesmo após o encerramento',async()=>{
+ const {p,jobs}=fixture(),db=new PGlite({extensions:{pgcrypto}});
+ try{
+  await db.exec('create role anon; create role authenticated; create role service_role; create schema auth; create function auth.uid() returns uuid language sql as $$select null::uuid$$;');
+  const sql=(file:string)=>readFile('supabase/migrations/'+file+'.sql','utf8');
+  for(const migration of ['202608270001_portal_producao','202608290001_portal_normalized_core','202608310001_portal_transactional_runtime','202609010001_portal_governance_v4','20260911102237_portal_author_access_trigger_fix','20260911183500_portal_publication_security_v8','202609190001_portal_publication_projection_requested_at_fix_v12'])await db.exec(await sql(migration));
+  const selective=await sql('20261115162608_selective_runtime_projection');
+  await db.exec(selective.slice(0,selective.indexOf('do $guard$'))+'commit;');
+  for(const name of ['portal_project_runtime_state','portal_project_publications_v8']){
+    const source=selective.slice(selective.indexOf('CREATE OR REPLACE FUNCTION public.'+name+'('));
+    await db.exec(source.slice(0,source.indexOf('$function$;')+'$function$;'.length));
+  }
+  for(const file of ['20261125155300_repository_legacy_faculty_evidence','20261214194553_optional_third_author','20261216111342_scheduled_publication','20261216183000_embargo_full_work_only'])await db.exec(await sql(file));
+  Object.assign(p,{status:'CONCLUIDO',etapaAtual:'CONCLUIDO',completedAt:'2025-05-01T11:00:00Z'});
+  Object.assign(jobs[1],{status:'ARCHIVED',driveSignedFileId:'signed-term'});
+  jobs[0].signers=[];
+  let revision=0;
+  for(const [date,state,expected] of [
+   ['2099-01-01','SCHEDULED',false],['2099-01-01','PUBLIC',false],
+   ['2025-06-01','SCHEDULED',false],['2025-06-01','PUBLIC',true],
+  ] as const){
+   Object.assign(p.acervo,{publicationNotBefore:date,publicationState:state,publicationSyncedAt:'2025-06-01T12:00:00Z',publicExpandedAbstractFileId:p.acervo.resumoExpandidoFileId});
+   const payload=JSON.stringify({processes:[p],signatureJobs:jobs,settings:{masterEmail:'master@example.invalid'}});
+   await db.query('select portal_commit_runtime_state($1,$2::jsonb)',[revision++,payload]);
+   const publication=(await db.query<any>('select status,published_at from portal_publications')).rows[0];
+   assert.equal(publication.status,expected?'PUBLISHED':'PENDING_AUTHORIZATION');
+   assert.equal(publication.published_at?.toISOString(),expected?'2025-06-01T12:00:00.000Z':undefined);
+   const files=await db.query<any>("select file_kind,visibility from portal_files where file_kind in ('FULL_WORK','EXPANDED_ABSTRACT') order by file_kind");
+   assert.deepEqual(files.rows.map(x=>x.visibility),['PUBLIC_PORTAL',expected?'PUBLIC_PORTAL':'PRIVATE']);
+   const view=await db.query<any>("select payload#>>'{processes,0,acervo,publicationNotBefore}' as day from portal_read_repository_v1()");
+   assert.equal(view.rows[0].day,date);
+  }
+ }finally{await db.close();}
 });

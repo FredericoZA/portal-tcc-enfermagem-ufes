@@ -96,6 +96,22 @@ test('HTTP: novo cadastro não coleta registros; edição preserva apenas identi
   const pairedDetail=await (await fetch(base+`/api/processes/${paired.id}`,{headers:{'x-demo-user-email':'paired-second@edu.ufes.br'}})).json();
   assert.equal(pairedDetail.id,paired.id,'second author receives only their own normal process access');
   const foreign=await fetch(base+`/api/processes/${historical.id}`,{headers:{'x-demo-user-email':'paired-second@edu.ufes.br'}});assert.equal(foreign.status,404,'foreign process stays undisclosed');
+  const first='trio-first@edu.ufes.br', third='trio-third@edu.ufes.br';
+  assert.equal((await send('/api/admin/access-list',{nome:'Primeira Autora',email:first})).status,201);
+  const responseTrio=await send('/api/processes',{registrationAnswers:{
+    ...paired.registrationAnswers,
+    ALUNO_1_NOME:'Primeira Autora',ALUNO_1_EMAIL:first,
+    ALUNO_2_NOME:'Segunda Autora',ALUNO_2_EMAIL:'trio-second@edu.ufes.br',
+    TEM_ALUNO_3:'Sim',ALUNO_3_NOME:'Terceira Autora',ALUNO_3_EMAIL:third,
+    AUTORIA_REFERENCIA:'as alunas',TITULO:'Cuidado em equipe',DEFESA_DATA_HORA:'2026-12-16T14:00',
+  }});
+  assert.ok([201,202].includes(responseTrio.status),await responseTrio.clone().text());
+  const trio=await responseTrio.json();
+  const thirdHeaders={'x-demo-user-email':third};
+  const own=await fetch(base+'/api/processes/'+trio.id,{headers:thirdHeaders});
+  assert.equal(own.status,200);
+  assert.equal((await own.json()).aluno3.email,third);
+  assert.equal((await fetch(base+'/api/processes/'+paired.id,{headers:thirdHeaders})).status,404);
   const edit=await send(`/api/processes/${created.id}`,{aluno1:{...created.aluno1,nome:'Ana Silva de Costa',matricula:'NOVO-DESCARTAR',cpf:'NOVO-DESCARTAR',registro:'NOVO-DESCARTAR',ra:'NOVO-DESCARTAR',dados:{cpf:'NOVO-DESCARTAR'}},orientador:{...created.orientador,siape:'NOVO-DESCARTAR'}},'PATCH');
   assert.equal(edit.status,200,await edit.clone().text());assert.doesNotMatch(JSON.stringify(await edit.json()),/NOVO-DESCARTAR/);
   const oldEdit=await send(`/api/processes/${historical.id}`,{aluno1:{...historical.aluno1,nome:'Nome Histórico Atualizado',matricula:'NOVO-DESCARTAR'},orientador:{...historical.orientador,siape:'NOVO-DESCARTAR'}},'PATCH');

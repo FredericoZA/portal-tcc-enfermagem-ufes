@@ -52,7 +52,7 @@ function containsPrivateParticipantData(text:string,process:ProcessData):boolean
    || /\b(?:matricula|siape|ciap|registro\s+academico)\b(?:\s+no?\.?\s*o?|\s*[:=])?\s*[a-z-]*\d/.test(normalized)) return true;
  const tokens=new Set(normalized.match(/[a-z0-9]+(?:[-._/][a-z0-9]+)*/g));
  const identifiers=[
-  process.aluno1?.matricula,process.aluno2?.matricula,process.orientador?.siape,process.coorientador?.siape,
+  process.aluno1?.matricula,process.aluno2?.matricula,process.aluno3?.matricula,process.orientador?.siape,process.coorientador?.siape,
   ...(process.banca||[]).map(member=>member.siape),
  ];
  return identifiers.some(value=>{

@@ -56,6 +56,10 @@
   },
   "crons": [
     {
+      "path": "/api/cron/scheduled-publications",
+      "schedule": "0 3 * * *"
+    },
+    {
       "path": "/api/cron/storage-cleanup",
       "schedule": "17 3 * * *"
     },

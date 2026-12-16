@@ -64,3 +64,74 @@ test('the receipt event accepts only a durable archived receipt linked to that p
  const guarded=actual(['publishReservationArchive'],{processesStore:[p],formArchiveJobsStore:[job],reservationReceipts:()=>[{summary:{revision:2}}],publishIssuedAdministrativeOriginal:async(_p:any,input:any)=>{assert.equal(input.assertCurrent(),false);throw Error('not archived');}});
  await assert.rejects(guarded.publishReservationArchive(p,job,'fixture',pdf),/not archived/);
 });
+
+import {randomBytes} from 'node:crypto';
+import {publicationDue,validPublicationDate} from '../src/utils/publicationDate';
+import {ataArchived,declarationReady,latestSignature} from './workflow/gates';
+import {repositoryDataComplete,publicationRequested} from './workflow/signaturePolicy';
+import {releaseScheduledPublications} from './workflow/scheduledPublication';
+import {beginProcessClosure} from './workflow/processClosure';
+
+for(const expanded of [false,true]){
+ test('encerra agora e libera apenas o TCC na data de Brasília, '+(expanded?'com resumo autorizado':'sem resumo autorizado'),async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-16T14:00:00Z')});
+  const {p,jobs}=fixture();
+  p.status='AGUARDANDO_ASSINATURA';
+  p.driveFolderId='private_process_folder';
+  Object.assign(p.acervo,{
+   publicationNotBefore:'2029-01-01',publicationState:'PENDING_SYNC',publicationSyncedAt:undefined,
+   publishExpandedAbstract:expanded,palavrasChave:['a','b','c','d','e'],resumoSintese:'Resumo',
+   trabalhoCompletoFileUrl:'/private/full',
+  });
+  const trace:string[]=[];
+  const {finishArchivedSignature,releaseDuePublications}=actual([
+   'finishArchivedSignature','syncAuthorizedPublication','updateProcessCompletion',
+   'publishAuthorizedAcademicOriginals','releaseDuePublications',
+  ],{
+   randomBytes,publicationDue,validPublicationDate,ataArchived,declarationReady,latestSignature,
+   repositoryDataComplete,publicationRequested,releaseScheduledPublications,beginProcessClosure,
+   processesStore:[p],signatureJobsStore:jobs,legacyAcademicRecordsStore:[],auditLogsStore:[],
+   processEmailApplicable:()=>false,persistPortalStateDurably:async()=>{},localReviewFilesEnabled:()=>false,
+   publishArchivedAdministrativeOriginal:async()=>{},getUserRolesForEmail:()=>({globalRoles:[]}),
+   executeConfiguredWorkflowEvent:async(_:unknown,event:string)=>{trace.push(event);return {status:'COMPLETED'};},
+   executeAutomaticAsten:async(_:unknown,type:string)=>{trace.push(type);},
+   getGoogleWorkspaceAccessToken:async()=> 'fixture',
+   preparePublicationSource:async(input:any)=>{
+    trace.push('prepare '+input.artifactType);
+    return {id:input.sourceFileId,webViewLink:'/public/'+input.artifactType};
+   },
+   publicRepositoryDriveLinks:async(input:any)=>{
+    assert.ok(await input.assertAuthorized());
+    trace.push('share '+input.artifactType);
+   },
+  });
+  const term=jobs[1];
+  term.postArchivePending=true;
+  await finishArchivedSignature(term,'fixture');
+  assert.deepEqual(trace,['PUBLICATION_CLEARED','DECLARACAO']);
+  assert.equal(p.acervo.publicationState,'SCHEDULED');
+  assert.equal(p.acervo.publicFullWorkFileId,undefined);
+  assert.notEqual(p.status,'CONCLUIDO');
+  const declaration={...term,id:'decl',documentType:'DECLARACAO',driveSignedFileId:'signed-decl',postArchivePending:true};
+  jobs.push(declaration);
+  await finishArchivedSignature(declaration,'fixture');
+  const completedAt=p.completedAt;
+  assert.equal(completedAt,'2026-12-16T14:00:00.000Z');
+  assert.equal(p.status,'CONCLUIDO');
+  assert.equal(declaration.postArchivePending,undefined);
+  assert.deepEqual(trace.slice(2),['PROCESS_COMPLETED',...(expanded?['prepare RESUMO_EXPANDIDO','share RESUMO_EXPANDIDO']:[])]);
+  assert.equal(publicFileAuthorized(p,jobs,'resumo-expandido'),expanded);
+  trace.length=0;
+  t.mock.timers.setTime(Date.parse('2029-01-01T02:59:59.999Z'));
+  assert.equal((await releaseDuePublications()).released,0);
+  assert.equal(publicFileAuthorized(p,jobs,'trabalho-completo'),false);
+  assert.deepEqual(trace,[]);
+  t.mock.timers.tick(1);
+  assert.equal((await releaseDuePublications()).released,1);
+  assert.equal((await releaseDuePublications()).released,0);
+  assert.deepEqual(trace,['prepare TRABALHO_COMPLETO','share TRABALHO_COMPLETO']);
+  assert.equal(publicFileAuthorized(p,jobs,'trabalho-completo'),true);
+  assert.equal(publicFileAuthorized(p,jobs,'resumo-expandido'),expanded);
+  assert.equal(p.completedAt,completedAt);
+ });
+}

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {claimAstenEnvelopeDispatch,startPreparedAstenEnvelopeDispatch} from './supabase';
+import {claimAstenEnvelopeDispatch,startPreparedAstenEnvelopeDispatch,startAstenForward} from './supabase';
 
 test('prepared dispatch requires the new RPCs, binds one token to the exact job and never falls back or replays ambiguous writes',async()=>{
  const originalFetch=globalThis.fetch;
@@ -33,6 +33,35 @@ test('prepared dispatch requires the new RPCs, binds one token to the exact job 
   response=async()=>{throw Object.assign(new Error('response lost'),{name:'TimeoutError'});};
   let count=calls.length;await assert.rejects(claimAstenEnvelopeDispatch(input),/response lost/);assert.equal(calls.length,count+1);
   count=calls.length;await assert.rejects(startPreparedAstenEnvelopeDispatch({...input,claimToken:prepared.claimToken}),/response lost/);assert.equal(calls.length,count+1);
+  const job={id:input.jobId,idempotencyKey:input.idempotencyKey,contentSha256:input.contentSha256,providerEnvelopeId:'12345',providerEnvelopeHash:'envelope-hash'} as Parameters<typeof startAstenForward>[0];
+  let lost=true;
+  response=async()=>{
+    if(lost){lost=false;throw new DOMException('ack lost','TimeoutError');}
+    return Response.json('STARTED');
+  };
+  count=calls.length;
+  assert.equal(await startAstenForward(job,8),'STARTED');
+  assert.equal(calls.length,count+2);
+  assert.match(calls[count].url,/\/rpc\/portal_start_asten_forward$/);
+  assert.deepEqual(calls[count].body,calls[count+1].body);
+  const owner=calls[count].body.p_attempt_id;
+  assert.match(owner,/^[a-f0-9-]{36}$/);
+  assert.deepEqual(calls[count].body,{p_expected_revision:8,p_job_external_id:input.jobId,p_content_sha256:input.contentSha256,
+    p_idempotency_key:input.idempotencyKey,p_attempt_id:owner,p_envelope_id:'12345',p_envelope_hash:'envelope-hash'});
+  response=async()=>Response.json('UNCERTAIN');
+  assert.equal(await startAstenForward(job,8),'UNCERTAIN');
+  assert.notEqual(calls.at(-1)!.body.p_attempt_id,owner);
+  for(const code of [403,404,500,503]){
+    response=async()=>new Response(null,{status:code});
+    count=calls.length;await assert.rejects(startAstenForward(job,8));
+    assert.equal(calls.length,count+(code>=500?2:1));
+    assert.deepEqual(calls.at(-1)!.body,calls[count].body);
+  }
+  for(const value of ['STALE','MISMATCH',null,{outcome:'STARTED'}]){
+    response=async()=>Response.json(value);count=calls.length;
+    await assert.rejects(startAstenForward(job,8));assert.equal(calls.length,count+1);
+  }
+  await assert.rejects(startAstenForward(job,null),/revisão/);
   assert.ok(calls.every(call=>!call.url.endsWith('/portal_claim_asten_dispatch')),'old one-phase RPC is never a fallback');
  }finally{
   globalThis.fetch=originalFetch;

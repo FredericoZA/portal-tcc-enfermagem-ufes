@@ -1,4 +1,4 @@
-import {ETAPAS_CONFIG,ETAPA_PROGRESS_ALIAS,ETAPA_CURRENT_LABEL} from './processStagePresentation';
+import {CLOSING_LABEL,PROCESS_PHASES,ETAPAS_CONFIG,ETAPA_PROGRESS_ALIAS,ETAPA_CURRENT_LABEL} from './processStagePresentation';
 import {academicAcronym,normalizeCapsLevel,stripAcademicCaseMarkers} from './academicTextCase';
 // Formatadores de data, hora e texto para o fluxo acadêmico configurável.
 import type { ProcessData } from '../types';
@@ -318,19 +318,22 @@ export function formatTimeExtenso(timeStrOrIso: string): string {
 /**
  * Sorts student list alphabetically by name, ensuring equal importance (no primary/secondary distinction).
  */
-export function getSortedStudents<T extends { nome: string; matricula?: string }>(aluno1?: T | null, aluno2?: T | null): T[] {
+export function getSortedStudents<T extends { nome: string; matricula?: string }>(aluno1?: T | null, aluno2?: T | null, aluno3?: T | null): T[] {
   const list: T[] = [];
   if (aluno1 && aluno1.nome && aluno1.nome.trim()) list.push(aluno1);
   if (aluno2 && aluno2.nome && aluno2.nome.trim()) list.push(aluno2);
+  if (aluno3?.nome.trim()) list.push(aluno3);
   return list.sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR', { sensitivity: 'base' }));
 }
 
 /** Format student names in alphabetical order for document headers and tables. */
 export function formatStudentsString(
   aluno1: { nome: string },
-  aluno2?: { nome: string } | null
+  aluno2?: { nome: string } | null,
+  aluno3?: { nome: string } | null
 ): string {
-  const names = getSortedStudents(aluno1, aluno2).map(student => formatNameTitleCase(student.nome));
+  const names = getSortedStudents(aluno1, aluno2, aluno3).map(student => formatNameTitleCase(student.nome));
+  if (names.length===3) return names[0]+', '+names[1]+' e '+names[2];
   return names.join(' e ') || 'Discente não informado';
 }
 
@@ -368,12 +371,21 @@ export function getWorkflowStagesCount(storage?: Pick<Storage, 'getItem'>): numb
  * Calculates process progress percentage and step label
  */
 export function getProcessProgress(
-  proc: Pick<ProcessData, 'status' | 'etapaAtual'>,
+  proc: Pick<ProcessData, 'status' | 'etapaAtual' | 'displayPhase' | 'closureEmailPending'>,
   totalStages?: number
 ) {
   // Default UI progress follows the same real phases as the detail sheet,
   // rather than an unrelated, possibly stale browser preference.
   if (totalStages === undefined) {
+    const phase=proc.displayPhase;
+    if(phase && !proc.closureEmailPending && (proc.status==='CONCLUIDO'||proc.etapaAtual==='CONCLUIDO'))
+      return {percent:100,label:'Processo concluído',color:'bg-emerald-600'};
+    if(proc.closureEmailPending || (phase && phase >= PROCESS_PHASES.length))
+      return {percent:99,label:CLOSING_LABEL,color:'bg-emerald-600'};
+    if(phase&&PROCESS_PHASES[phase-1])return {
+      percent:Math.min(99,Math.round(phase/PROCESS_PHASES.length*100)),
+      label:'Etapa '+phase+'/'+PROCESS_PHASES.length+': '+PROCESS_PHASES[phase-1].label,color:'bg-emerald-600'
+    };
     const etapa = proc.status === 'CONCLUIDO' ? 'CONCLUIDO' : proc.etapaAtual;
     const code = ETAPA_PROGRESS_ALIAS[etapa] || etapa;
     const index = ETAPAS_CONFIG.findIndex(item => item.code === code);

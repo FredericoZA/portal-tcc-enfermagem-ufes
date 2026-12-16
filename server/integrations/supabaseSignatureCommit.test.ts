@@ -311,3 +311,27 @@ test('historical consent jobs use the canonical runtime journal without a fake l
  const before:any=state();before.signatureJobs[0].processId='legado-0091';const after=structuredClone(before);after.signatureJobs[0].status='SENDING';
  assert.equal(existingSignatureJobPatch(before,after),null);
 });
+
+test('o encaminhamento usa o PDF e o envelope projetados pelo commit real, sem mudar a revisão seguinte',async()=>{
+ const db=await fixture();
+ try{
+  for(const path of ['202609060001_asten_transactional_outbox_v6','20261107223734_asten_prepared_dispatch','20261216193000_asten_forward_receipt']){
+   await db.exec(await readFile('supabase/migrations/'+path+'.sql','utf8'));
+  }
+  const token='fixture-owner-'.repeat(3),binding=[job.idempotencyKey,job.id,job.contentSha256];
+  await db.query('select portal_prepare_asten_dispatch($1,$2,$3,$4,120)',[...binding,token]);
+  await db.query('select portal_start_prepared_asten_dispatch($1,$2,$3,$4)',[...binding,token]);
+  await db.query("select portal_update_asten_dispatch($1,'ENVELOPE_CREATED',$2,'12345','fixture-hash',null)",[job.idempotencyKey,token]);
+  const draft={...job,status:'SENDING',providerCreationState:'CONFIRMED',providerDispatchState:'PENDING',providerEnvelopeId:'12345',providerEnvelopeHash:'fixture-hash'};
+  const reserve=async(revision:number)=>(await db.query<{result:string}>(
+    "select portal_start_asten_forward($1,$2,$3,$4,'12345','fixture-hash',gen_random_uuid()) as result",[revision,...binding])).rows[0].result;
+  assert.equal(await reserve(1),'MISMATCH');
+  await db.query('select portal_commit_signature_jobs(1,$1::jsonb)',[JSON.stringify([draft])]);
+  assert.equal(await reserve(1),'STALE');
+  assert.equal(await reserve(2),'STARTED');
+  assert.equal(await reserve(2),'UNCERTAIN');
+  await db.query("select portal_update_asten_dispatch($1,'DISPATCHED',null,'12345','fixture-hash',null)",[job.idempotencyKey]);
+  await db.query('select portal_commit_signature_jobs(2,$1::jsonb)',[JSON.stringify([{...draft,status:'SENT',providerDispatchState:'SENT',sentAt:'2026-12-16T11:04:05Z'}])]);
+  assert.equal(await reserve(3),'DISPATCHED');
+ }finally{await db.close();}
+});

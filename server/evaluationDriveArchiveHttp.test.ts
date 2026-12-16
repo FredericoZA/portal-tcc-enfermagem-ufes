@@ -92,7 +92,7 @@ test('HTTP: arquiva a prévia privada e reabre após confirmar o cancelamento na
             if(persisted.avaliacao.status!=='PENDENTE'||JSON.parse(init.body).trashed!==true||new Headers(init.headers).get('Content-Type')!=='application/json')throw Error('Limpeza antes da reabertura confirmada.');
             await writeFile(${JSON.stringify(retiredMarker)},ids.saved);
           }
-          return Response.json({id:ids.saved,mimeType:'application/vnd.google-apps.document',appProperties:{portal:'portal-tcc',lifecycle:'ata-reviewed',portalProcessId:fixtureId,nativeEdited:'true'}});
+          return Response.json({id:ids.saved,version:'22',mimeType:'application/vnd.google-apps.document',appProperties:{portal:'portal-tcc',lifecycle:'ata-reviewed',portalProcessId:fixtureId,nativeEdited:'true'}});
         }
         if(url.searchParams.get('q')?.includes('portalProcessData')){
           const persisted=JSON.parse(await readFile(${JSON.stringify(statePath)},'utf8')).processes[0];
@@ -152,6 +152,7 @@ test('HTTP: arquiva a prévia privada e reabre após confirmar o cancelamento na
     const saved=JSON.parse(await readFile(statePath,'utf8')).processes[0];
     assert.equal(saved.dataRevision,fixture.dataRevision+1);
     assert.equal(saved.avaliacao.reviewedAta.fileId,ids.saved);
+    assert.equal(saved.avaliacao.reviewedAta.driveVersion,'22');
     assert.equal(saved.driveDataSync.fileId,ids.markdown);
     assert.equal(saved.driveDataSync.revision,saved.dataRevision);
     assert.equal(saved.driveDataSync.status,'PENDING');

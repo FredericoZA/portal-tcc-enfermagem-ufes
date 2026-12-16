@@ -3,7 +3,7 @@ import { useAuth } from '../context/AuthContext';
 import { apiClient } from '../services/apiClient';
 
 export { PORTAL_LIVE_UPDATE_EVENT, PORTAL_LIVE_POLL_INTERVAL_MS } from '../utils/portalLiveEvents';
-import { PORTAL_LIVE_UPDATE_EVENT, PORTAL_LIVE_POLL_INTERVAL_MS, PORTAL_PUBLIC_POLL_INTERVAL_MS, type PortalLiveUpdate } from '../utils/portalLiveEvents';
+import { noteSuccessfulSync, PORTAL_LIVE_UPDATE_EVENT, PORTAL_LIVE_POLL_INTERVAL_MS, PORTAL_PUBLIC_POLL_INTERVAL_MS, type PortalLiveUpdate } from '../utils/portalLiveEvents';
 
 /**
  * Consulta somente a revisão transacional (não carrega todos os processos).
@@ -40,6 +40,7 @@ export const PortalLiveSync:React.FC<{viewingPublicData: boolean; pauseAnonymous
           }));
         }
         lastRevision.current = revision;
+        noteSuccessfulSync();
       } catch {
         // Uma falha de conexão não equivale a exclusão de TCC.
         // Mantém a última revisão até a próxima consulta bem-sucedida.

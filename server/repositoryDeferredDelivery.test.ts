@@ -1,3 +1,4 @@
+import {publicationDateError} from '../src/utils/publicationDate';
 import {processOperator} from './processOperator';
 import {normalizeAcademicKeyword} from '../src/utils/academicTextCase';
 import {finalDeliveryBlocker} from '../src/utils/finalDeliveryGate';
@@ -28,7 +29,7 @@ function harness(){
  const context:any={processOperator,normalizeAcademicKeyword,Date,Promise,Error,console:{error:()=>{}},process:{env:{VERCEL:'fixture'}},setImmediate:(callback:()=>void)=>scheduled.push(callback),waitUntil:(task:Promise<void>)=>background.push(task),beginRuntimeRequestTask,
   app:{post:(path:string,auth:unknown,callback:any)=>{assert.equal(path,'/api/processes/:id/final-data');assert.equal(auth,'authenticated');handler=callback;}},requireAuthenticated:'authenticated',finalDeliveryBlocker,processesStore:[p],signatureJobsStore:jobs,auditLogsStore:[],
   getPortalIdentity:()=>({email:p.aluno1.email}),canAccessProcess:()=>true,getActiveProcessRoles:()=>['STUDENT'],getUserRolesForEmail:()=>({memberships:[{roles:['STUDENT']}]}),missingDocumentModels:()=>[],ataArchived,declarationReady,
-  safeRepositorySignatureError,queueAutomaticAsten:(process:any,type:string)=>{if(process.signatureProviderPreferences?.[type]!=='GOV_BR')process.astenSignatureIntent={documentType:type,revision:signatureDocumentRevision(process,type),queuedAt:'2026-11-07T12:00:00Z'};},
+  publicationDateError,currentSettings:{documentModels:{}},safeRepositorySignatureError,queueAutomaticAsten:(process:any,type:string)=>{if(process.signatureProviderPreferences?.[type]!=='GOV_BR')process.astenSignatureIntent={documentType:type,revision:signatureDocumentRevision(process,type),queuedAt:'2026-11-07T12:00:00Z'};},
   persistPortalStateDurably:async()=>{calls.persist++;if(calls.persist===1)await firstPersist();},executeConfiguredWorkflowEvent:async(process:any,name:string)=>{calls.events.push(name);return event(process,name);},executeAutomaticAsten:async(_process:any,type:string)=>{calls.automatic.push(type);},updateProcessCompletion:()=>{},};
  runInNewContext(ts.transpileModule(route,{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText,context);
  return {context,calls,scheduled,background,p,jobs,setPersist:(value:()=>Promise<void>)=>{firstPersist=value;},setEvent:(value:typeof event)=>{event=value;},request:async(body:Record<string,unknown>={})=>{
@@ -81,4 +82,22 @@ test('sem publicação usa declaração apenas apósgates; GOVpermanece caminho 
 });
 test('primeira barreira durável falha sem202nemagendamento',async()=>{
  const h=harness();h.setPersist(async()=>{throw Error('durable save failed');});await assert.rejects(h.request(),/durable save failed/);assert.equal(h.scheduled.length,0);assert.equal(h.background.length,0);assert.deepEqual(h.calls.events,[]);assert.equal(h.calls.released,1);
+});
+
+test('entrega valida a data, salva o prazo e solicita o termo imediatamente',async()=>{
+ for(const body of [{publicationNotBefore:'2020-01-01'},{publicationNotBefore:'2099-02-29'},
+   {publicationNotBefore:'2099-01-01',publishFullWork:false},
+   {publicationNotBefore:'2099-01-01',publishFullWork:false,publishExpandedAbstract:true},{publicationNotBefore:null}]){
+   const h=harness();
+   assert.equal((await h.request(body)).code,400);
+   assert.equal(h.calls.persist,0);
+   assert.equal(h.scheduled.length,0);
+ }
+ const h=harness();
+ assert.equal((await h.request({publicationNotBefore:'2099-01-01'})).code,202);
+ const a=h.context.processesStore[0].acervo;
+ assert.equal(a.publicationNotBefore,'2099-01-01');
+ assert.equal(a.isPublic,false);
+ await h.run();
+ assert.deepEqual(h.calls.automatic,['TERMO']);
 });

@@ -2,7 +2,7 @@ import type { ProcessData } from '../types';
 import { formatTccTitle } from './formatters';
 import { academicName } from './personPresentation';
 
-type WorkParticipants = Pick<ProcessData, 'titulo'|'aluno1'|'aluno2'|'orientador'|'banca'|'coorientador'|'registrationAnswers'>;
+type WorkParticipants = Pick<ProcessData, 'titulo'|'aluno1'|'aluno2'|'aluno3'|'orientador'|'banca'|'coorientador'|'registrationAnswers'>;
 
 export interface OfficialParticipantLine {
   role: 'Aluno autor'|'Aluna autora'|'Orientador'|'Orientadora'|'Examinador'|'Examinadora'|'Coorientador'|'Coorientadora';
@@ -84,6 +84,7 @@ export function officialParticipantLines(process: WorkParticipants): OfficialPar
     add('ALUNO_1','student',process.aluno1);
     add('ALUNO_2','student',process.aluno2);
   }
+  if(process.aluno2)add('ALUNO_3','student',process.aluno3);
   add('ORIENTADOR','advisor',process.orientador);
   const examiners = (process.banca || []).filter(item=>item.funcao !== 'ORIENTADOR');
   for(const [index, examiner] of examiners.entries()) {

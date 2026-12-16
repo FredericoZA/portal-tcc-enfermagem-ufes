@@ -37,7 +37,7 @@ export async function createReservationReceiptPdf(process:ProcessData,settings:G
  const green=rgb(...[1,3,5].map(i=>parseInt(color.slice(i,i+2),16)/255) as [number,number,number]);
  const snapshot=new Map((response.receiptBody||'').split('\n').map(row=>{const i=row.indexOf(':');return [row.slice(0,i),row.slice(i+1).trim()];}));
  let authors=snapshot.get('Autoria')||authorNames(process);
- for(const person of [process.aluno1,process.aluno2].filter(Boolean)){if(person!.matricula){authors=authors.replaceAll(`${person!.matricula} - `,'').replaceAll(` (${person!.matricula})`,'');}}
+ for(const person of [process.aluno1,process.aluno2,process.aluno3].filter(Boolean)){if(person!.matricula){authors=authors.replaceAll(`${person!.matricula} - `,'').replaceAll(` (${person!.matricula})`,'');}}
  const title=formatTccTitle(snapshot.get('Título')||process.titulo);
  const confirmed=response.decision==='CONFIRMED';
  const design=receiptDesign(process.defesa.departmentResponse?.receiptDesign

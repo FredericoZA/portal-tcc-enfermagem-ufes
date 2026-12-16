@@ -16,6 +16,7 @@ const INSTITUTION_ACRONYMS: ReadonlyMap<string, string> = new Map([
   ['ufes', 'UFES'],
   ['universidade federal do espirito santo', 'UFES'],
   ['ifes', 'IFES'],
+  ['instituto federal de espirito santo', 'IFES'],
   ['instituto federal do espirito santo', 'IFES'],
   ['unb', 'UnB'],
   ['universidade de brasilia', 'UnB'],
@@ -48,21 +49,51 @@ const INSTITUTION_ACRONYMS: ReadonlyMap<string, string> = new Map([
   ['sms - sao mateus', 'SMS – São Mateus'],
 ]);
 
-/** Abbreviate known institutions in participant tables, without changing the saved name. */
-export function displayParticipantInstitution(raw: string): string {
+function institutionKey(value: string): string {
+  return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('pt-BR').trim().replace(/\s+/g, ' ');
+}
+
+/** Preserve acronym parentheses. Only unwrap a pair surrounding the whole value. */
+export function displayParticipantInstitution(raw = ''): string {
   const name = renderInstitutionName(raw).replace(/^\(\s*(.*?)\s*\)$/u, '$1');
-  const key = name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('pt-BR').replace(/\s+/g, ' ');
-  const base = key.replace(/\s*(?:\((?:ufes|ifes|unb|ufpel|ucam|hucam|heinsg|hinsg|hrdm|sms|es)\)|[-–—]\s*(?:ufes|ifes|unb|ufpel|ucam|hucam|heinsg|hinsg|hrdm|sms|es))$/u, '').trim();
+  const key = institutionKey(name);
+  // Some historical values lost the closing parenthesis. Only shorten a known base.
+  const base = key.replace(/\s*(?:\(\s*(?:ufes|ifes|unb|ufpel|ucam|hucam|heinsg|hinsg|hrdm|sms|es)\s*\)?|[-–—]\s*(?:ufes|ifes|unb|ufpel|ucam|hucam|heinsg|hinsg|hrdm|sms|es))$/u, '').trim();
   const explicitAcronym = /^universidade\b/u.test(key)
     ? name.match(/(?:\(([\p{Lu}][\p{Lu}\p{N}]{1,11})\)|\s[-–—]\s([\p{Lu}][\p{Lu}\p{N}]{1,11}))$/u)
     : null;
   return INSTITUTION_ACRONYMS.get(base) ?? explicitAcronym?.[1] ?? explicitAcronym?.[2] ?? name;
 }
 
-/** Search alias only: never rewrites the stored or displayed institution. */
+const institutionAliases = new Map<string, Set<string>>();
+for (const [name, acronym] of INSTITUTION_ACRONYMS) {
+  const key = institutionKey(acronym);
+  const aliases = institutionAliases.get(key) ?? new Set([key]);
+  aliases.add(name);
+  institutionAliases.set(key, aliases);
+}
+
+/** Search equivalents never replace the institution stored in the registration. */
 export function institutionSearchText(raw: string): string {
-  const text=renderInstitutionName(raw).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('pt-BR');
-  return /^(?:ufes|universidade federal do espirito santo)$/.test(text.trim())
-    ? 'ufes universidade federal do espirito santo'
-    : text;
+  const key = institutionKey(displayParticipantInstitution(raw));
+  const aliases = institutionAliases.get(key);
+  return aliases ? [...aliases].join(' ') : institutionKey(renderInstitutionName(raw));
+}
+
+export function matchesInstitution(raw: string, search: string): boolean {
+  const term = institutionKey(search);
+  if (!raw || !term) return false;
+  // Do not match IFES inside UNIFESP.
+  const acronym = INSTITUTION_ACRONYMS.get(term);
+  if (acronym) return displayParticipantInstitution(raw) === acronym;
+  return institutionSearchText(raw).includes(term) || institutionKey(raw).includes(term);
+}
+
+type Affiliation = { instituicao?: string } | null;
+export function matchesParticipantInstitution(
+  process: { orientador?: Affiliation; coorientador?: Affiliation; banca?: Affiliation[] },
+  search: string
+): boolean {
+  return [process.orientador, process.coorientador, ...(process.banca || [])]
+    .some(person => matchesInstitution(person?.instituicao || '', search));
 }
