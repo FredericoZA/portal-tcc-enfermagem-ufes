@@ -77,3 +77,33 @@ export function processWithPendingAtaStage(process:ProcessData,jobs:SignatureJob
  if(process.etapaAtual==='REPOSITORIO'&&process.avaliacao?.status==='CONCLUIDO'&&!process.acervo?.submittedAt&&!currentAtaArchived(process,jobs))return {...process,etapaAtual:'ASSINATURA',status:'AGUARDANDO_ASSINATURA'};
  return process;
 }
+
+/** Only the phase number is exposed to the calendar. Never expose provider details. */
+export function processPhase(p:ProcessData,jobs:readonly SignatureJob[]):number {
+ if(p.status==='CONCLUIDO'||p.etapaAtual==='CONCLUIDO')return 13;
+ const early={CADASTRO:1,AGENDAMENTO:2,CONFIRMACAO_LOCAL:2,CONVITE:3,DEFESA:4,AVALIACAO:5};
+ if(Object.hasOwn(early,p.etapaAtual))return early[p.etapaAtual as keyof typeof early];
+ const current=(type:'TERMO'|'DECLARACAO')=>jobs.filter(j=>j.processId===p.id&&j.documentType===type&&j.status!=='CANCELED'
+   &&j.sourceDataRevision===signatureDocumentRevision(p,type));
+ const signing=(list:SignatureJob[])=>list.some(j=>['SENT','PARTIALLY_SIGNED','SIGNED','DRIVE_SYNC_PENDING','ARCHIVED'].includes(j.status)
+   ||(j.provider==='GOV_BR'&&j.driveUnsignedFileId&&['APPROVED','READY_FOR_REVIEW'].includes(j.status)));
+ if(!p.acervo?.submittedAt)return currentAtaArchived(p,[...jobs])?7:6;
+ const declaration=current('DECLARACAO');
+ if(documentSignatureCompleted(declaration,p.id,'DECLARACAO'))return 12;
+ if(signing(declaration))return 11;
+ if(p.acervo.publishFullWork||p.acervo.publishExpandedAbstract){
+   const term=current('TERMO');
+   if(!documentSignatureArchived(term,p.id,'TERMO'))return signing(term)?9:8;
+ }
+ return 10;
+}
+
+export function processWithDisplayPhase(p:ProcessData,jobs:SignatureJob[]):ProcessData {
+ const process=processWithPendingAtaStage(p,jobs);
+ const a=process.acervo;
+ const requested=Boolean(a?.publishFullWork||a?.publishExpandedAbstract);
+ // Reconcile legacy display values without modifying authorizations on unrelated writes.
+ const acervo=a?.submittedAt&&!a.publicationWithdrawnAt&&(!a.publicationState||a.publicationState==='NOT_REQUESTED')
+   ? {...a,publicationState:requested?'PENDING_SYNC' as const:'NOT_REQUESTED' as const}:a;
+ return {...process,acervo,displayPhase:processPhase(process,jobs),termWaived:Boolean(a?.submittedAt&&!requested)};
+}

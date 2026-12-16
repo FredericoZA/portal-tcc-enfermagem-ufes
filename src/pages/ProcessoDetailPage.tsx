@@ -1529,7 +1529,7 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
 
       </div>
       {localFormat.showStateMachine !== false && (
-        <EtapaProgressBar currentEtapa={process.etapaAtual} historical={process.legacyRecord} />
+        <EtapaProgressBar currentEtapa={process.etapaAtual} phase={process.displayPhase} termWaived={process.termWaived} historical={process.legacyRecord} />
       )}
       </section>
 

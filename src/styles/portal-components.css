@@ -2166,7 +2166,7 @@ button:has(svg[class*="lucide-trash"]) svg[class*="lucide-trash"] {
 .portal-process-progress-heading strong { color: var(--portal-brand-header); }
 .portal-process-progress-list {
   display: grid;
-  grid-template-columns: repeat(8, minmax(0, 1fr));
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 6px;
   margin: 8px 0 0;
   padding: 0;

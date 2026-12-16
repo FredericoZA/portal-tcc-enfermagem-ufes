@@ -59,13 +59,13 @@ import {
 import { resolveInstallationProfile } from '../utils/installationProfile';
 import { getPortalToneStyle, PORTAL_SEMANTIC_COLORS } from '../utils/portalSemanticTokens';
 
-function getTableStage(proc: Pick<ProcessData, 'status' | 'etapaAtual'>) {
+function getTableStage(proc: Pick<ProcessData, 'status' | 'etapaAtual' | 'displayPhase'>) {
   if (proc.status === 'CONCLUIDO' || proc.etapaAtual === 'CONCLUIDO') {
     return { text: 'Concluído', title: 'Processo concluído', completed: true };
   }
   const progress = getProcessProgress(proc);
   const stageNumber = getStepNumberLabel(progress.label).replace('Fase ', '');
-  return { text: stageNumber, title: progress.label, completed: false };
+  return { text: proc.displayPhase ? stageNumber+' · '+progress.label.split(': ')[1] : stageNumber, title: progress.label, completed: false };
 }
 
 interface MeusProcessosPageProps {

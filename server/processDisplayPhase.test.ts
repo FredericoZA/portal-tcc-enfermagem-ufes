@@ -1,0 +1,31 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {processPhase,processWithDisplayPhase} from '../src/utils/documentSignatureState';
+import {getProcessProgress} from '../src/utils/formatters';
+
+test('andamento acompanha os arquivos da revisão corrente e dispensa o termo sem publicação',()=>{
+ const process:any={id:'p',etapaAtual:'ASSINATURA',dataRevision:3,avaliacao:{status:'CONCLUIDO'}};
+ const jobs:any[]=[];
+ const phase=()=>processPhase(process,jobs);
+ assert.equal(phase(),6);
+ jobs.push({processId:'p',documentType:'ATA',sourceDataRevision:2,status:'ARCHIVED',driveSignedFileId:'arquivo'});
+ assert.equal(phase(),7);
+ process.acervo={submittedAt:'2026-12-15',publishFullWork:true};
+ jobs.push({processId:'p',documentType:'TERMO',sourceDataRevision:2,status:'SENT'});
+ assert.equal(phase(),8);
+ jobs[1].sourceDataRevision=3;
+ assert.equal(phase(),9);
+ Object.assign(jobs[1],{status:'ARCHIVED',driveSignedFileId:'arquivo'});
+ assert.equal(phase(),10);
+ process.acervo.publishFullWork=false;
+ jobs.pop();
+ assert.equal(phase(),10);
+ assert.equal(processWithDisplayPhase(process,jobs).termWaived,true);
+ jobs.push({processId:'p',documentType:'DECLARACAO',sourceDataRevision:3,status:'SENT'});
+ assert.equal(phase(),11);
+ assert.match(getProcessProgress(processWithDisplayPhase(process,jobs)).label,/11\/13: Assinatura da declaração/);
+ jobs[1].status='SIGNED';
+ assert.equal(phase(),12);
+ process.status='CONCLUIDO';
+ assert.equal(phase(),13);
+});

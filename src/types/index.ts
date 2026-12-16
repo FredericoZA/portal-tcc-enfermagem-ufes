@@ -179,7 +179,7 @@ export interface EvaluationInfo {
   ataNarrative?:import('../utils/ataEditorialWording').AtaNarrative;
   /** Server timestamp of the preview accepted by the advisor. */
   ataGeneratedAt?: string;
-  reviewedAta?: {fileId:string;version:number;verificationCode:string;signaturePolicySnapshot?:import('./signatures').SignaturePolicySnapshot};
+  reviewedAta?: {fileId:string;driveVersion?:string;version:number;verificationCode:string;signaturePolicySnapshot?:import('./signatures').SignaturePolicySnapshot};
   documentText?: string;
   documentRevision?: number;
   answers?: Record<string, string | number | boolean>;
@@ -277,6 +277,8 @@ export interface ProcessData {
   protocolo: string;
   titulo: string;
   etapaAtual: ProcessEtapa;
+  displayPhase?:number;
+  termWaived?:boolean;
   status: ProcessStatus;
   createdByEmail: string;
   academicCycleId?: string;
@@ -301,7 +303,7 @@ export interface ProcessData {
   driveSyncedAt?: string;
   driveDataSync?: {status:'PENDING'|'SYNCED';revision:number;updatedAt:string;fileId?:string;folderId?:string;sha256?:string;lastError?:string;attempts?:number;nextAttemptAt?:string};
   signatureProviderPreferences?: Partial<Record<'ATA'|'TERMO'|'DECLARACAO', 'ASTEN'|'GOV_BR'>>;
-  astenSignatureIntent?: { documentType: 'ATA'|'TERMO'|'DECLARACAO'; revision: number; queuedAt: string; attemptedAt?: string; lastError?: string; lastErrorCode?: string; studioRevision?: number };
+  astenSignatureIntent?: { documentType: 'ATA'|'TERMO'|'DECLARACAO'; revision: number; queuedAt: string; attemptedAt?: string; lastError?: string; lastErrorCode?: string; failedModelVersion?:number; studioRevision?: number };
   dataRevision: number;
   createdAt: string;
   updatedAt: string;
@@ -487,6 +489,7 @@ export interface GlobalSettings {
     driveModifiedTime?: string;
     publicPdf?: PublicBlankPdfArtifact;
     activeVersion?: number;
+    nativeProof?: {fileId:string;approvedHash:string;approvedRevision:string;contentSha256:string;driveRevisionId:string};
     versions?: Array<{
       version: number;
       fileName: string;
@@ -498,6 +501,7 @@ export interface GlobalSettings {
       contentSha256?: string;
       driveRevisionId?: string;
       driveModifiedTime?: string;
+      recoveryCopy?: {driveFileId:string;driveFileUrl:string;contentSha256:string;driveRevisionId:string;driveModifiedTime:string};
       publicPdf?: PublicBlankPdfArtifact;
     }>;
   }>;

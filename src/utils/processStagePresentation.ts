@@ -19,3 +19,16 @@ export const ETAPA_CURRENT_LABEL: Partial<Record<ProcessEtapa, string>> = {
   CONFIRMACAO_LOCAL: 'Confirmação dos dados e local',
   REPOSITORIO: 'Repositório',
 };
+
+/** Presentation only. Persisted workflow codes continue to control permissions and actions. */
+export const PROCESS_PHASES = [
+  ...ETAPAS_CONFIG.slice(0,5),
+  {code:'ATA_SIGN',label:'Assinatura da ata',description:'Coleta das assinaturas da ata e conferência do PDF.'},
+  {code:'REPOSITORIO',label:'Repositório acadêmico',description:'Entrega do resumo, das palavras-chave e do trabalho.'},
+  {code:'TERM',label:'Emissão do termo',description:'Preparação do termo de autorização para envio.'},
+  {code:'TERM_SIGN',label:'Assinatura do termo',description:'Assinaturas dos autores e da orientação.'},
+  {code:'DECLARATION',label:'Emissão da declaração',description:'Preparação da declaração de participação na banca.'},
+  {code:'DECLARATION_SIGN',label:'Assinatura da declaração',description:'Assinatura da presidência da comissão.'},
+  {code:'ARCHIVE',label:'Arquivamento',description:'Conferência dos documentos assinados e encerramento.'},
+  ETAPAS_CONFIG[7]
+];

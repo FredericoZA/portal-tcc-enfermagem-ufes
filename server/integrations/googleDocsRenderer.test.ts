@@ -194,13 +194,14 @@ test('salva a cópia já formatada e exporta dela o PDF numerado, sem carregar o
     if(url.includes(`/documents/${previewId}?`))return jsonResponse({documentId:previewId,revisionId:'revisao-1'});
     if(url.includes(`/files/${savedId}/export?`))return new Response(Buffer.from(pdfBytes));
     if(url.includes(`/files/${savedId}?`)){
-      return jsonResponse({id:savedId,mimeType:'application/vnd.google-apps.document',appProperties:{portal:'portal-tcc',lifecycle:'ata-reviewed',portalProcessId:processId}});
+      return jsonResponse({id:savedId,version:'18',mimeType:'application/vnd.google-apps.document',appProperties:{portal:'portal-tcc',lifecycle:'ata-reviewed',portalProcessId:processId}});
     }
     throw new Error(`Requisição inesperada: ${method} ${url}`);
   }) as typeof fetch;
 
   assert.equal(await saveReviewedAta({accessToken:'test-only',previewFileId:previewId,folderId,processId,fileName:'TCC - 00002 - ATA.pdf',nativeRevision:'revisao-1',fetchImpl}),savedId);
-  const exported=await exportReviewedAta('test-only',savedId,processId,fetchImpl);
+  await assert.rejects(()=>exportReviewedAta('test-only',savedId,processId,fetchImpl,'17'));
+  const exported=await exportReviewedAta('test-only',savedId,processId,fetchImpl,'18');
   const {getDocument}=await import('pdfjs-dist/legacy/build/pdf.mjs');
   const task=getDocument({data:new Uint8Array(exported),useSystemFonts:true,verbosity:0});
   try{

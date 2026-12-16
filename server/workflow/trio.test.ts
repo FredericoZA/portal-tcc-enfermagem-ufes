@@ -32,8 +32,8 @@ for(const count of [1,2,3])for(const present of [false,true])test('Autoria e des
  for(const id of ['email-comprovante-reserva','email-convite','email-entrega-repositorio','email-termo-assinado','email-conclusao']){
   const audience=documentEmailAudience(id,p)!;
   const emails=[...audience.to,...audience.cc];
-  for(const student of authors)assert.equal(emails.includes(student.email),id!=='email-conclusao');
-  assert.equal(emails.includes(p.coorientador!.email),present&&['email-entrega-repositorio','email-conclusao'].includes(id));
+  for(const student of authors)assert.equal(emails.includes(student.email),true);
+  assert.equal(emails.includes(p.coorientador!.email),id==='email-conclusao'||(present&&id==='email-entrega-repositorio'));
   assert.equal(new Set(emails).size,emails.length);
  }
 });

@@ -55,3 +55,12 @@ test('actual scheduler keeps missing or invalid configured workflow pending with
   assert.equal(w.calls.actions,1);assert.equal(w.calls.dispatch,0);assert.equal(state.process.astenSignatureIntent.lastErrorCode,'WORKFLOW_PENDING');
  }
 });
+
+test('bloqueio de modelo não repete o envio até a revisão mudar',()=>{
+ const {process,jobs}=fixture();
+ Object.assign(process.astenSignatureIntent,safeRepositorySignatureError({code:'DOCUMENT_MODEL_CONTENT_CHANGED'},false,undefined,4));
+ assert.equal(canRecoverRepositorySignature(process,jobs,true,Date.now(),4),false);
+ assert.equal(canRecoverRepositorySignature(process,jobs,true,Date.now(),5),true);
+ delete process.astenSignatureIntent.failedModelVersion;
+ assert.equal(canRecoverRepositorySignature(process,jobs,true,Date.now(),5),false);
+});

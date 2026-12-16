@@ -569,7 +569,15 @@ async function readAtaPreviewFile(fetchImpl:FetchLike,accessToken:string,fileId:
   return file;
 }
 
+async function checkedAtaVersion(fetchImpl:FetchLike,accessToken:string,fileId:string,expected?:string):Promise<string>{
+  const path=DRIVE_API+'/files/'+extractGoogleDriveFileId(fileId)+'?supportsAllDrives=true&fields=id,version,trashed';
+  const meta=await (await googleRequest(fetchImpl,accessToken,path,{},'Falha ao conferir a versão da ata')).json();
+  if(meta.id!==fileId||meta.trashed||!meta.version||(expected&&expected!==String(meta.version)))throw new AtaDocsChangedError();
+  return String(meta.version);
+}
+
 export async function saveReviewedAta(input:{
+  onSavedVersion?:(version:string)=>void;
   accessToken:string;previewFileId:string;folderId:string;processId:string;fileName:string;
   nativeRevision:string;fetchImpl?:FetchLike;
 }){
@@ -583,7 +591,9 @@ export async function saveReviewedAta(input:{
   if(!fileId)throw new Error('O Drive não confirmou o salvamento da ata.');
   try{
     if(await readAtaRevision(fetchImpl,accessToken,preview.id)!==nativeRevision)throw new AtaDocsChangedError();
+    const saved=input.onSavedVersion&&await checkedAtaVersion(fetchImpl,accessToken,fileId);
     await exportNativePdf(fetchImpl,accessToken,fileId,true);
+    if(saved)input.onSavedVersion!(await checkedAtaVersion(fetchImpl,accessToken,fileId,saved));
     return fileId;
   }catch(error){
     await removeTemporaryFile(fetchImpl,accessToken,fileId).catch(()=>undefined);
@@ -611,11 +621,14 @@ export async function trashReopenedAta(accessToken: string, fileId: string, proc
   }, 'Falha ao mover a ata anterior para a lixeira');
 }
 
-export async function exportReviewedAta(accessToken:string,fileId:string,processId:string,fetchImpl:FetchLike=fetch){
+export async function exportReviewedAta(accessToken:string,fileId:string,processId:string,fetchImpl:FetchLike=fetch,expectedVersion?:string){
   const path=`${DRIVE_API}/files/${extractGoogleDriveFileId(fileId)}`;
   const metadata=await (await googleRequest(fetchImpl,accessToken,`${path}?supportsAllDrives=true&fields=id,mimeType,appProperties,trashed`,{},'Falha ao conferir a ata salva')).json();
   if(metadata.id!==fileId||metadata.trashed||metadata.mimeType!==GOOGLE_DOC_MIME||metadata.appProperties?.portal!=='portal-tcc'||metadata.appProperties.lifecycle!=='ata-reviewed'||metadata.appProperties.portalProcessId!==processId)throw new Error('O documento salvo no Drive não pertence a esta ata.');
-  return exportNativePdf(fetchImpl,accessToken,fileId,metadata.appProperties.nativeEdited!=='true');
+  if(expectedVersion)await checkedAtaVersion(fetchImpl,accessToken,fileId,expectedVersion);
+  const pdf=await exportNativePdf(fetchImpl,accessToken,fileId,metadata.appProperties.nativeEdited!=='true');
+  if(expectedVersion)await checkedAtaVersion(fetchImpl,accessToken,fileId,expectedVersion);
+  return pdf;
 }
 
 async function exportNativePdf(fetchImpl:FetchLike,accessToken:string,fileId:string,numberLines:boolean){

@@ -68,8 +68,10 @@ test('o cartão da declaração dispensa a lista mesmo com a assinatura da presi
  assert.ok(condition);
  for(const type of ['ATA','TERMO','DECLARACAO']){
   const signingJob={...job(),documentType:type,provider:'ASTEN',status:'SENT',signers:[{status:'WAITING'}]};
-  const context={type,signingJob,signatureOpen:true,signatureAccessConfirmed:true,isDownloadable:false,hasPendingSigners,progress:{signed:0,total:1}};
+  const context={doc:{type,status:'AGUARDANDO_ASSINATURA'},termDeclined:false,isDownloadable:false,progress:{signed:0,total:1}};
   assert.equal(hasPendingSigners(signingJob),true);
   assert.equal(runInNewContext(condition,context),type!=='DECLARACAO',type);
+  context.progress.signed=1;
+  assert.equal(runInNewContext(condition,context),false);
  }
 });

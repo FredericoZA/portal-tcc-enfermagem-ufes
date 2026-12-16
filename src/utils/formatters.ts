@@ -1,4 +1,4 @@
-import {ETAPAS_CONFIG,ETAPA_PROGRESS_ALIAS,ETAPA_CURRENT_LABEL} from './processStagePresentation';
+import {PROCESS_PHASES,ETAPAS_CONFIG,ETAPA_PROGRESS_ALIAS,ETAPA_CURRENT_LABEL} from './processStagePresentation';
 import {academicAcronym,normalizeCapsLevel,stripAcademicCaseMarkers} from './academicTextCase';
 // Formatadores de data, hora e texto para o fluxo acadêmico configurável.
 import type { ProcessData } from '../types';
@@ -371,12 +371,17 @@ export function getWorkflowStagesCount(storage?: Pick<Storage, 'getItem'>): numb
  * Calculates process progress percentage and step label
  */
 export function getProcessProgress(
-  proc: Pick<ProcessData, 'status' | 'etapaAtual'>,
+  proc: Pick<ProcessData, 'status' | 'etapaAtual' | 'displayPhase'>,
   totalStages?: number
 ) {
   // Default UI progress follows the same real phases as the detail sheet,
   // rather than an unrelated, possibly stale browser preference.
   if (totalStages === undefined) {
+    const phase=proc.displayPhase;
+    if(phase&&PROCESS_PHASES[phase-1])return {
+      percent:Math.round(phase/PROCESS_PHASES.length*100),
+      label:'Etapa '+phase+'/'+PROCESS_PHASES.length+': '+PROCESS_PHASES[phase-1].label,color:'bg-emerald-600'
+    };
     const etapa = proc.status === 'CONCLUIDO' ? 'CONCLUIDO' : proc.etapaAtual;
     const code = ETAPA_PROGRESS_ALIAS[etapa] || etapa;
     const index = ETAPAS_CONFIG.findIndex(item => item.code === code);

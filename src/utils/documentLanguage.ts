@@ -116,6 +116,7 @@ export function adaptDocumentLanguage(text:string,p:ProcessData,type:string):str
    out=out.replace(new RegExp(`Participou também\\s+(?:a|o)\\s+coorientador(?:a)?\\s+${escape(coName)}\\.\\s*`,'giu'),'');
   }
   out=applyAtaSchedule(removeAtaLocationTime(out),p);
+  out=out.replace(/^(Vitória[ \t]*[-–—][ \t]*ES,[^\r\n.]*?\d{4})[ \t]+às?[ \t]+[^.\r\n]*horas?(?: e [^.\r\n]+)?\.?[ \t]*$/gmi,'$1.');
   out=out.replace(/Nada mais havendo a tratar,\s*(?:às? [^,]+?\s)?foi encerrada a sessão e lavrada a presente ata,?\s*que (?:será assinada(?: por quem de direito)?|segue para ser assinada)\.?/gi,()=>ataClosingSentence(p));
   out=out.replace(/(?<=[.!?])\.?[ \t\r\n\u000b]+(?=Nada mais havendo a tratar,)/giu,' ');
  }

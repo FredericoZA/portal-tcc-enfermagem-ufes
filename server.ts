@@ -34,7 +34,7 @@ import {documentSignatureProgress} from './src/utils/documentSignatureProgress';
 import {afterReservationChangeResponse} from './server/workflow/reservationChangeFollowup';
 import {hasPersonalEmailAccess} from './server/integrations/emailAuditCopy';
 import {ATTENDANCE_MODEL,attendancePublication,publishedAttendanceBytes,attendanceBootstrap,sameAttendancePublication} from './server/documents/publicAttendanceDeclaration';
-import {prepareAttendanceReferencePdf} from './server/integrations/googleWorkspace';
+import {verifiedNativeProof,preserveReviewedModel,prepareAttendanceReferencePdf} from './server/integrations/googleWorkspace';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import {sanitizeTablePreference,validTableKey,type TablePreference} from './src/utils/tablePreferences';
@@ -61,7 +61,7 @@ import {accessImportIssues} from './src/utils/accessImportValidation';
 import {displayDefenseLocation,isManagedDefenseLocation,knownDefenseLocation,processWithDefenseLocationNames} from './src/utils/reservationLocation';
 import {changeDefenseVenueCatalog,readDefenseVenueCatalog} from './server/workflow/defenseVenueCatalog';
 import {prepareRegistrationSnapshot,renderRegistrationSnapshot,registrationSnapshotWithVenueNames,createBrandedTextPdf} from './server/documents/registrationSnapshot';
-import {processWithPendingAtaStage,documentSignatureCompleted,defenseAtaGenerated} from './src/utils/documentSignatureState';
+import {processWithDisplayPhase,documentSignatureCompleted,defenseAtaGenerated} from './src/utils/documentSignatureState';
 import {createReservationReceiptPdf,reservationReceiptPresentation} from './server/documents/reservationReceipt';
 import {renderReservationArchivePdf,renderReservationReceiptTemplate,reservationReceiptTemplate,type ReservationReceiptTemplate} from './server/documents/reservationReceiptTemplate';
 import {receiptDesign} from './src/utils/receiptDesign';
@@ -325,6 +325,7 @@ interface FormArchiveJob {
   workflowStudioRevision?: number;
   receiptUpload?: {reservedFileId:string;candidates:Array<{sha256:string;source:'DOCX'|'CANONICAL'}>};
   receiptSource?: 'DOCX'|'CANONICAL';
+  receiptFallbackReason?:string;
   status:'PENDING'|'ARCHIVED'|'FAILED';reservationRevision?:number;driveFileId?:string;fileName?:string;lastError?:string;createdAt:string;updatedAt:string;
 }
 
@@ -1215,7 +1216,7 @@ function buildOfficialTemplateReplacements(p:ProcessData,verificationCode?:strin
 }
 async function renderOfficialTemplatePdf(p:ProcessData,type:'CONVITE'|'ATA'|'TERMO'|'DECLARACAO',verificationCode?:string,extraVariables?:Record<string,unknown>,studioOverride=currentSettings.integrationStudio,onDocumentText?:(text:string)=>void,previewSource?:DriveModelFingerprint,onAtaPreview?:(result:Awaited<ReturnType<typeof renderGoogleDriveTemplateToPdf>>)=>void,signatureSignersOverride?:SignatureJob['signers']):Promise<Buffer>{
   if(type==='ATA'&&p.avaliacao.status==='CONCLUIDO'&&p.avaliacao.reviewedAta){
-    return exportReviewedAta(await getGoogleWorkspaceAccessToken(),p.avaliacao.reviewedAta.fileId,p.id);
+    return exportReviewedAta(await getGoogleWorkspaceAccessToken(),p.avaliacao.reviewedAta.fileId,p.id,undefined,p.avaliacao.reviewedAta.driveVersion);
   }
   const originalVenue = p.defesa.local;
   const venueCatalog = currentSettings.defenseLocationCatalog;
@@ -1242,14 +1243,20 @@ async function renderOfficialTemplatePdf(p:ProcessData,type:'CONVITE'|'ATA'|'TER
   }
   if(!model.contentSha256)throw new DocumentModelError('DOCUMENT_MODEL_UNPUBLISHED');
   const accessToken=await getGoogleWorkspaceAccessToken();const outputName=buildPortalDriveFileName({protocol:p.protocolo,title:p.titulo,studentNames:[p.aluno1.nome,p.aluno2?.nome,p.aluno3?.nome].filter(Boolean) as string[],documentType:type,version:p.dataRevision,lifecycle:'GERADO'});
-  await verifyMasterDocumentModelFingerprint({accessToken,fileId:model.driveFileId,contentSha256:model.contentSha256,driveRevisionId:model.driveRevisionId,driveModifiedTime:model.driveModifiedTime});
+  const proof=!previewSource&&model.nativeProof;
+  const pinned=proof&&proof.fileId===model.driveFileId&&proof.approvedHash===model.contentSha256&&proof.approvedRevision===model.driveRevisionId?proof:undefined;
+  const binding={accessToken,fileId:model.driveFileId,contentSha256:pinned?.contentSha256??model.contentSha256,driveRevisionId:pinned?.driveRevisionId??model.driveRevisionId,driveModifiedTime:model.driveModifiedTime};
+  const verified=await verifyMasterDocumentModelFingerprint(binding);
+  const candidate=!previewSource&&!pinned&&await verifiedNativeProof(accessToken,type,model,verified);
   const artifactId=String(studioOverride?.docTemplates.find(item=>String(item.type).toUpperCase()===type)?.id||`tmpl-${type.toLowerCase()}`);
   const crest=institutionalDocumentLogo(studioOverride);
   const ataClosingPhrase=type==='ATA'?p.avaliacao.ataNarrative?.closingPhrase:undefined;
   const closingReplacement=type==='ATA'&&!ataClosingPhrase?ataClosingReplacement(p.avaliacao?.closingWording):undefined;
   const rendered=await renderGoogleDriveTemplateToPdf({retainAtaPreview:Boolean(onAtaPreview),ataClosingPhrase,institutionalCrestUrl:crest&&publicPortalBaseUrl()?new URL(crest,publicPortalBaseUrl()).href:undefined,presentation:{process:p,documentType:type,...(type!=='CONVITE'&&(signatureSignersOverride||studioOverride?.docTemplates.some(item=>resolveSignatureTemplateType(item)===type&&item.signatureRecipientRoles!==undefined))?{signatureSigners:signatureSignersOverride||registeredSignatureSigners(p,type,{...currentSettings,integrationStudio:studioOverride})}:{})},accessToken,templateUrlOrId:model.driveFileId,documentText:type==='ATA'?ataDocumentText:undefined,legacyDefenseLocations:{selected:p.defesa.local,alternatives:[originalVenue,...operationalConfig(studioOverride).reservation.locations,resolveInstallationProfile(currentSettings).defaultDefenseLocation].filter(value=>value&&!p.defesa.local.includes(value))},replacements:presentVariables(buildOfficialTemplateReplacements(p,verificationCode,extraVariables,type),artifactId,studioOverride),boldMarkers:(operationalConfig(studioOverride).presentations[artifactId]||[]).filter(rule=>rule.bold).map(rule=>rule.marker),temporaryParentId:await ensurePortalRenderFolder(accessToken,currentSettings.driveRootFolderId||''),outputName,...(type==='CONVITE'?{literalReplacements:invitationTemplateCorrections(p),invitationLayout:true}:closingReplacement?{literalReplacements:[closingReplacement]}:{})});
   try{
-    await verifyMasterDocumentModelFingerprint({accessToken,fileId:model.driveFileId,contentSha256:model.contentSha256,driveRevisionId:model.driveRevisionId,driveModifiedTime:model.driveModifiedTime});
+    const finalCheck=await verifyMasterDocumentModelFingerprint(binding);
+    if(candidate&&finalCheck.driveRevisionId===verified.driveRevisionId&&finalCheck.driveModifiedTime===verified.driveModifiedTime
+      &&currentSettings.documentModels?.[type]===model)model.nativeProof=candidate;
   }catch(error){
     if(rendered.previewFileId)await discardAtaCopy(accessToken,rendered.previewFileId).catch(()=>undefined);
     throw error;
@@ -1341,7 +1348,8 @@ async function uploadTemplatedReservationArchive(job:FormArchiveJob, process:Pro
       publicationPdf=archived.pdf;
     }else{
       await ensureStoredProcessFolder(process,accessToken,rootFolderId);
-      const {source,pdf}=await renderReservationArchivePdf(snapshot,model,currentSettings,accessToken,rootFolderId);
+      const {source,pdf,fallbackReason}=await renderReservationArchivePdf(snapshot,model,currentSettings,accessToken,rootFolderId);
+      job.receiptFallbackReason=fallbackReason;
       const sha256=createHash('sha256').update(pdf).digest('hex');
       if(!candidates.some(item=>item.sha256===sha256)){
         if(candidates.length>=8)throw new Error('O comprovante aguarda conferência após tentativas repetidas de arquivamento.');
@@ -2270,7 +2278,15 @@ async function runWorkflowMaintenance(processId?:string){
     if(job.postArchivePending)result.archivedWorkflows.pending++;
   }
   {
-    const pendingSignatures=selectedProcesses.filter(process=>process.astenSignatureIntent&&automaticAstenEnabled(process.astenSignatureIntent.documentType)).sort((a,b)=>{
+    const pendingSignatures=selectedProcesses.filter(process=>{
+      const intent=process.astenSignatureIntent;
+      if(!intent||!automaticAstenEnabled(intent.documentType))return false;
+      if(intent.documentType==='ATA')return true;
+      if(!canRecoverRepositorySignature(process,signatureJobsStore,true,Date.now(),currentSettings.documentModels?.[intent.documentType]?.activeVersion??0))return false;
+      const revision=studio?.revision||0;
+      if(intent.studioRevision!==undefined&&intent.studioRevision!==revision)return false;
+      try{assertSignatureEligibility(process,intent.documentType);return true;}catch{return false;}
+    }).sort((a,b)=>{
       const left=a.astenSignatureIntent!,right=b.astenSignatureIntent!;
       return (left.attemptedAt||left.queuedAt).localeCompare(right.attemptedAt||right.queuedAt);
     });
@@ -2279,21 +2295,21 @@ async function runWorkflowMaintenance(processId?:string){
       const intent=process.astenSignatureIntent!;
       try{
         if(intent.documentType!=='ATA'){
-          if(!canRecoverRepositorySignature(process,signatureJobsStore,automaticAstenEnabled(intent.documentType)))continue;
+          if(!canRecoverRepositorySignature(process,signatureJobsStore,automaticAstenEnabled(intent.documentType),Date.now(),currentSettings.documentModels?.[intent.documentType||'']?.activeVersion??0))continue;
           const event=repositorySignatureEvent(intent.documentType);
           const recorded=workflowRunsStore.filter(run=>run.processId===process.id&&run.eventCode===event&&run.sourceDataRevision===process.dataRevision)
             .slice().sort((a,b)=>b.startedAt.localeCompare(a.startedAt))[0];
           const studioRevision=studio?.revision||0;
           if((intent.studioRevision!==undefined&&intent.studioRevision!==studioRevision)||(recorded&&recorded.studioRevision!==studioRevision))continue;
           try{assertSignatureEligibility(process,intent.documentType);}catch{continue;}
-          intent.attemptedAt=new Date().toISOString();delete intent.lastError;delete intent.lastErrorCode;
+          intent.attemptedAt=new Date().toISOString();delete intent.lastError;delete intent.lastErrorCode;delete intent.failedModelVersion;
           await persistPortalStateDurably();
           if(!processesStore.includes(process)||process.astenSignatureIntent!==intent||process.dataRevision!==intent.revision)continue;
           const actor=recorded?.actorEmail||process.acervo?.submittedBy||'system@portal.local';
           const run=await executeConfiguredWorkflowEvent(process,event,actor,recorded?.eventVariables,recorded);
           if(!processesStore.includes(process)||process.astenSignatureIntent!==intent||process.dataRevision!==intent.revision)continue;
           if(!run||run.status!=='COMPLETED'){
-            Object.assign(intent,safeRepositorySignatureError(undefined,true,run));
+            Object.assign(intent,safeRepositorySignatureError(undefined,true,run,currentSettings.documentModels?.[intent.documentType]?.activeVersion??0));
             await persistPortalStateDurably();
             result.configurationErrors.push(`${process.protocolo}: uma ação do fluxo publicado permanece pendente antes da assinatura.`);
             continue;
@@ -2304,7 +2320,7 @@ async function runWorkflowMaintenance(processId?:string){
       catch(error){
         if(process.astenSignatureIntent!==intent||!processesStore.includes(process))continue;
         intent.attemptedAt=new Date().toISOString();
-        if(intent.documentType!=='ATA')Object.assign(intent,safeRepositorySignatureError(error));
+        if(intent.documentType!=='ATA')Object.assign(intent,safeRepositorySignatureError(error,false,undefined,currentSettings.documentModels?.[intent.documentType]?.activeVersion??0));
         result.configurationErrors.push(`${process.protocolo}: ${error instanceof Error?error.message:'A assinatura Asten aguarda nova tentativa.'}`);
         await persistPortalStateDurably();
       }
@@ -3663,7 +3679,7 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
   const scheduledRepositorySignatureRecoveries=new Set<string>();
   function scheduleRepositorySignatureRecovery(portalProcess:ProcessData,actorEmail:string):void{
     if(scheduledRepositorySignatureRecoveries.has(portalProcess.id)||scheduledRepositorySignatureRecoveries.size>=2
-      ||!canRecoverRepositorySignature(portalProcess,signatureJobsStore,automaticAstenEnabled(portalProcess.astenSignatureIntent?.documentType)))return;
+      ||!canRecoverRepositorySignature(portalProcess,signatureJobsStore,automaticAstenEnabled(portalProcess.astenSignatureIntent?.documentType),Date.now(),currentSettings.documentModels?.[portalProcess.astenSignatureIntent?.documentType||'']?.activeVersion??0))return;
     const processId=portalProcess.id;
     scheduledRepositorySignatureRecoveries.add(processId);
     // A separate lease starts after this GET releases its own lease. Attaching
@@ -3676,7 +3692,7 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
         if(getSupabaseRuntimeStatus().durablePersistenceReady){const remote=await refreshPortalRuntimeState<PersistedPortalState>();if(!remote)return;applyPersistedState(remote);}
         const current=processesStore.find(item=>item.id===processId);
         if(!current||!canAccessProcess(actorEmail,current.id)
-          ||!canRecoverRepositorySignature(current,signatureJobsStore,automaticAstenEnabled(current.astenSignatureIntent?.documentType)))return;
+          ||!canRecoverRepositorySignature(current,signatureJobsStore,automaticAstenEnabled(current.astenSignatureIntent?.documentType),Date.now(),currentSettings.documentModels?.[current.astenSignatureIntent?.documentType||'']?.activeVersion??0))return;
         const intent=current.astenSignatureIntent!;
         const event=repositorySignatureEvent(intent.documentType);
         const recorded=workflowRunsStore.filter(run=>run.processId===current.id&&run.eventCode===event&&run.sourceDataRevision===current.dataRevision)
@@ -3686,7 +3702,7 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
         if((intent.studioRevision!==undefined&&intent.studioRevision!==studioRevision)||(recorded&&recorded.studioRevision!==studioRevision))return;
         assertSignatureEligibility(current,intent.documentType);
         const stillCurrent=()=>processesStore.includes(current)&&current.astenSignatureIntent===intent&&current.dataRevision===intent.revision;
-        intent.attemptedAt=new Date().toISOString();delete intent.lastError;delete intent.lastErrorCode;
+        intent.attemptedAt=new Date().toISOString();delete intent.lastError;delete intent.lastErrorCode;delete intent.failedModelVersion;
         // Cross-worker cooldown claim: a CAS conflict stops before any action.
         await persistPortalStateDurably();
         if(!stillCurrent())return;
@@ -3695,11 +3711,11 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
           const run=await executeConfiguredWorkflowEvent(current,event,eventActor,recorded?.eventVariables,recorded);
           if(!stillCurrent())return;
           if(!run||run.status!=='COMPLETED'){
-            Object.assign(intent,safeRepositorySignatureError(undefined,true,run));await persistPortalStateDurably();return;
+            Object.assign(intent,safeRepositorySignatureError(undefined,true,run,currentSettings.documentModels?.[intent.documentType]?.activeVersion??0));await persistPortalStateDurably();return;
           }
           await executeAutomaticAsten(current,intent.documentType,eventActor);
         }catch(error){
-          if(stillCurrent()){Object.assign(intent,safeRepositorySignatureError(error));await persistPortalStateDurably();}
+          if(stillCurrent()){Object.assign(intent,safeRepositorySignatureError(error,false,undefined,currentSettings.documentModels?.[intent.documentType]?.activeVersion??0));await persistPortalStateDurably();}
         }
       }finally{release();}
     })().catch(()=>{console.error('[ASTEN] Retomada automática do repositório pendente; intenção preservada.');})
@@ -4656,7 +4672,7 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
   async function persistModelPublication(type:string,active:any,previous:any){
     try{await persistPortalStateDurably();}
     catch(error){
-      if(type===ATTENDANCE_MODEL&&getSupabaseRuntimeStatus().durablePersistenceReady){
+      if(getSupabaseRuntimeStatus().durablePersistenceReady){
         const failedQueue=remotePersistenceQueue;
         // The global writer already reads/applies authoritative state for conflicts.
         if(error instanceof Error&&error.message.includes('Conflito de concorrência'))throw error;
@@ -4664,7 +4680,10 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
         try{remote=await loadPortalRuntimeState<PersistedPortalState>();}
         catch{throw new Error('Não foi possível confirmar a publicação no banco. O resultado é incerto; atualize o catálogo antes de tentar novamente.');}
         if(!remote)throw new Error('Não foi possível confirmar a publicação no banco. O resultado é incerto; atualize o catálogo antes de tentar novamente.');
-        const confirmed=sameAttendancePublication(active,remote.settings?.documentModels?.[type]);
+        const stored=remote.settings?.documentModels?.[type];
+        const confirmed=type===ATTENDANCE_MODEL?sameAttendancePublication(active,stored):
+          Boolean(stored&&active.contentSha256&&active.driveFileId===stored.driveFileId&&active.activeVersion===stored.activeVersion
+            &&active.contentSha256===stored.contentSha256&&active.driveRevisionId===stored.driveRevisionId);
         applyPersistedState(remote);
         if(confirmed){
           if(remotePersistenceQueue===failedQueue)remotePersistenceQueue=Promise.resolve();
@@ -4672,7 +4691,7 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
         }
         throw error;
       }
-      if(type===ATTENDANCE_MODEL&&currentSettings.documentModels?.[type]===active){
+      if(currentSettings.documentModels?.[type]===active){
         const restored={...currentSettings.documentModels};if(previous)restored[type]=previous;else delete restored[type];
         currentSettings={...currentSettings,documentModels:restored};publishRuntimeTemplatesFromSettings();
         // A failed publication must not later be persisted as a successful audit event.
@@ -4734,15 +4753,19 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
     if(!['CONVITE','ATA','TERMO','DECLARACAO'].includes(type))return res.status(404).json({error:'Modelo inválido.'});
     try{
       const before=currentSettings.documentModels?.[type];if(!before?.driveFileId)throw new DocumentModelError('DOCUMENT_MODEL_REQUIRED');
-      const current=await readDriveModelFingerprint(await getGoogleWorkspaceAccessToken(),before.driveFileId,type);
+      const token=await getGoogleWorkspaceAccessToken();
+      const current=await readDriveModelFingerprint(token,before.driveFileId,type);
       // Reload after the Google read: a concurrent publication must invalidate this review.
       const latest=currentSettings.documentModels?.[type];if(!latest)throw new DocumentModelError('DOCUMENT_MODEL_REQUIRED');
       if(latest.driveFileId!==before.driveFileId)throw new Error('O modelo mudou durante a revisão. Abra uma nova prévia.');
       const now=new Date().toISOString();
       const model=publishReviewedModel(latest,current,{fileId:String(req.body?.fileId||''),version:Number(req.body?.version),sha256:String(req.body?.sha256||'')},identity.email,now);
+      const entry=model.versions!.at(-1)!;
+      entry.recoveryCopy=await preserveReviewedModel(token,type,model.driveFileId,entry.version,current,currentSettings.driveRootFolderId);
+      if(currentSettings.documentModels?.[type]!==latest)throw new Error('O modelo mudou durante a publicação. Abra uma nova prévia.');
       currentSettings={...currentSettings,documentModels:{...currentSettings.documentModels,[type]:model},updatedAt:now};publishRuntimeTemplatesFromSettings();
       auditLogsStore.push({id:`log-${randomBytes(12).toString('hex')}`,actorEmail:identity.email,actorRoles:getUserRolesForEmail(identity.email).globalRoles,action:'MODELO_DOCUMENTAL_REVISADO_NO_FLUXO_GOVBR',entityType:'document_model',entityId:type,before:{contentSha256:latest.contentSha256,activeVersion:latest.activeVersion},after:{contentSha256:model.contentSha256,activeVersion:model.activeVersion,driveFileId:model.driveFileId},timestamp:now});
-      await persistPortalStateDurably();res.json({type,activeVersion:model.activeVersion});
+      await persistModelPublication(type,model,latest);res.json({type,activeVersion:model.activeVersion});
     }catch(error){res.status(409).json({error:error instanceof Error?error.message:'Não foi possível publicar o modelo revisado.'});}
   });
 
@@ -4769,7 +4792,8 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
     const identity=getPortalIdentity(req)!;
     const type=String(req.params.type||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/[^A-Z0-9]+/g,'_').replace(/^_+|_+$/g,'').slice(0,48);
     const model=currentSettings.documentModels?.[type];
-    const selected=model?.versions?.find(item=>item.version===Number(req.params.version));
+    const entry=model?.versions?.find(item=>item.version===Number(req.params.version));
+    const selected=entry?.recoveryCopy?{...entry,...entry.recoveryCopy}:entry;
     if(!model||!selected)return res.status(404).json({error:'Versão do modelo não encontrada.'});
     if(!selected.contentSha256)return res.status(409).json({error:'Esta versão antiga não possui hash de integridade. Importe ou envie novamente o modelo para publicá-la com segurança.'});
     try{
@@ -5493,7 +5517,7 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
   app.get('/api/processes', (req, res) => {
     const identity=getPortalIdentity(req);if(!identity)return res.json(processesStore.filter(p=>p.status!=='EM_RASCUNHO').map(p=>publicLegacyProcessView(p,signatureJobsStore)));const email=identity.email;
     const { memberships } = getUserRolesForEmail(email);
-    const project = (process: ProcessData) => processWithPendingAtaStage({
+    const project = (process: ProcessData) => processWithDisplayPhase({
       ...process, defesa:{...process.defesa, ataGenerated:defenseAtaGenerated(process,signatureJobsStore)},
     },signatureJobsStore);
 
@@ -6124,7 +6148,7 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
     if (!proc) {
       return res.status(404).json({ error: 'Processo não encontrado.' });
     }
-    const identity=getPortalIdentity(req);if(!identity){if(proc.status==='EM_RASCUNHO')return res.status(404).json({error:'Processo não encontrado.'});return res.json(publicLegacyProcessView(proc,signatureJobsStore));}if(!canAccessProcess(identity.email,proc.id))return res.status(404).json({error:'Processo não encontrado.'});res.json(processWithPendingAtaStage(processWithDefenseLocationNames(advisorInstitutionResolver(processesStore)(proc),currentSettings.defenseLocationCatalog),signatureJobsStore));
+    const identity=getPortalIdentity(req);if(!identity){if(proc.status==='EM_RASCUNHO')return res.status(404).json({error:'Processo não encontrado.'});return res.json(publicLegacyProcessView(proc,signatureJobsStore));}if(!canAccessProcess(identity.email,proc.id))return res.status(404).json({error:'Processo não encontrado.'});res.json(processWithDisplayPhase(processWithDefenseLocationNames(advisorInstitutionResolver(processesStore)(proc),currentSettings.defenseLocationCatalog),signatureJobsStore));
   });
 
   // PATCH /api/processes/:id (Edit by student or advisor)
@@ -6715,7 +6739,9 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
             protocol:updated.protocolo,title:updated.titulo,studentNames:orderedAuthors(updated).map(author=>author.nome),
             documentType:'ATA',version:reviewedSource.version,lifecycle:'GERADO',
           });
+          let driveVersion:string|undefined;
           savedFileId=await saveReviewedAta({
+            onSavedVersion:value=>{driveVersion=value;},
             accessToken,previewFileId:reviewedSource.fileId,folderId:folder.folderId,processId:proc.id,fileName,
             nativeRevision:reviewedSource.nativeRevision,
           });
@@ -6724,7 +6750,7 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
             await discardAtaCopy(accessToken,savedFileId);
             return res.status(409).json({error:'Os dados ou o acesso mudaram durante a correção. Confira a ata atualizada.'});
           }
-          updated.avaliacao.reviewedAta={fileId:savedFileId,version:reviewedSource.version,verificationCode:reviewedSource.verificationCode,signaturePolicySnapshot:captureSignaturePolicySnapshot(updated,'ATA',currentSettings)};
+          updated.avaliacao.reviewedAta={fileId:savedFileId,driveVersion,version:reviewedSource.version,verificationCode:reviewedSource.verificationCode,signaturePolicySnapshot:captureSignaturePolicySnapshot(updated,'ATA',currentSettings)};
           updated.driveDataSync={
             fileId:updated.driveDataSync?.fileId,status:'PENDING',revision:updated.dataRevision,updatedAt:nowISO,
           };
@@ -7021,7 +7047,7 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
     if(!trabalhoCompletoFileUrl||(process.avaliacao.documentRevision!==undefined&&!process.acervo?.trabalhoCompletoFileId))return res.status(400).json({error:'Anexe o PDF do trabalho de conclusão de curso.'});
     if(publishExpandedAbstract&&!process.acervo?.resumoExpandidoFileId)return res.status(400).json({error:'Anexe o resumo expandido antes de autorizar sua publicação.'});
     const now=new Date().toISOString();
-    const updated:ProcessData={...process,signatureProviderPreferences:{...process.signatureProviderPreferences,TERMO:signatureProvider},etapaAtual:'ASSINATURA',status:'AGUARDANDO_ASSINATURA',acervo:{...process.acervo,palavrasChave,resumoSintese,trabalhoCompletoFileUrl,publishFullWork,publishExpandedAbstract,workType,isPublic:publishFullWork,authorizationConfirmedAt:wantsPublication?now:undefined,publicationRequestedAt:wantsPublication?now:undefined,publicationWithdrawnAt:undefined,publicationWithdrawnBy:undefined,publicationWithdrawalReason:undefined,firstSubmittedAt:process.acervo?.firstSubmittedAt||now,submittedAt:now,submittedBy:operator.email},dataRevision:process.dataRevision+1,updatedAt:now};
+    const updated:ProcessData={...process,signatureProviderPreferences:{...process.signatureProviderPreferences,TERMO:signatureProvider},etapaAtual:'ASSINATURA',status:'AGUARDANDO_ASSINATURA',acervo:{...process.acervo,palavrasChave,resumoSintese,trabalhoCompletoFileUrl,publishFullWork,publishExpandedAbstract,workType,isPublic:publishFullWork,publicationState:wantsPublication?'PENDING_SYNC':'NOT_REQUESTED',publicationSyncedAt:undefined,authorizationConfirmedAt:wantsPublication?now:undefined,publicationRequestedAt:wantsPublication?now:undefined,publicationWithdrawnAt:undefined,publicationWithdrawnBy:undefined,publicationWithdrawalReason:undefined,firstSubmittedAt:process.acervo?.firstSubmittedAt||now,submittedAt:now,submittedBy:operator.email},dataRevision:process.dataRevision+1,updatedAt:now};
     if(wantsPublication)queueAutomaticAsten(updated,'TERMO');
     else if(declarationReady(updated,signatureJobsStore))queueAutomaticAsten(updated,'DECLARACAO');
     processesStore[index]=updated;
@@ -7045,12 +7071,12 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
             await executeAutomaticAsten(updated,intent.documentType,operator.email);
             if(!stillCurrent())return;
           }else if(intent===submittedIntent&&signatureRun&&signatureRun.status!=='COMPLETED'){
-            Object.assign(submittedIntent,safeRepositorySignatureError(undefined,true,signatureRun));
+            Object.assign(submittedIntent,safeRepositorySignatureError(undefined,true,signatureRun,currentSettings.documentModels?.[submittedIntent.documentType]?.activeVersion??0));
           }
           updateProcessCompletion(updated.id);
           if(updated.status==='CONCLUIDO')await executeConfiguredWorkflowEvent(updated,'PROCESS_COMPLETED',operator.email);
         }catch(error){
-          if(stillCurrent()&&updated.astenSignatureIntent===submittedIntent)Object.assign(submittedIntent,safeRepositorySignatureError(error));
+          if(stillCurrent()&&updated.astenSignatureIntent===submittedIntent)Object.assign(submittedIntent,safeRepositorySignatureError(error,false,undefined,currentSettings.documentModels?.[submittedIntent.documentType]?.activeVersion??0));
         }finally{
           if(stillCurrent()){
             if(updated.astenSignatureIntent===submittedIntent)submittedIntent.attemptedAt=new Date().toISOString();
@@ -7271,7 +7297,7 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
     const process=findProcessByReference(req.params.id);
     if(!process||!canAccessProcess(identity.email,process.id))return res.status(404).json({error:'Processo não encontrado.'});
     res.json({
-      process:processWithPendingAtaStage(processWithDefenseLocationNames(advisorInstitutionResolver(processesStore)(process),currentSettings.defenseLocationCatalog),signatureJobsStore),
+      process:processWithDisplayPhase(processWithDefenseLocationNames(advisorInstitutionResolver(processesStore)(process),currentSettings.defenseLocationCatalog),signatureJobsStore),
       documents:processDocumentsFor(process,identity.email),
       signatureRequiresInstitutionalLogin:signatureRequiresInstitutionalLogin(identity.email),
       signatures:processSignaturesFor(process.id,true),
@@ -7300,7 +7326,7 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
     try {
       let pdf:Buffer;
       if(source.kind==='reviewed-copy'){
-        pdf=await exportReviewedAta(await getGoogleWorkspaceAccessToken(),source.fileId,process.id);
+        pdf=await exportReviewedAta(await getGoogleWorkspaceAccessToken(),source.fileId,process.id,undefined,process.avaliacao?.reviewedAta?.driveVersion);
       }else if(source.fileId.startsWith('local_govbr_')){
         pdf=await readGovbrPdf(source.job,source.fileId,source.sha256);
       }else{

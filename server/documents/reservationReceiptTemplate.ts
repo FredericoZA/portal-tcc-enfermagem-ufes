@@ -76,10 +76,12 @@ export async function renderReservationReceiptTemplate(
 export async function renderReservationArchivePdf(
   process: ProcessData, model: ReservationReceiptTemplate, settings: GlobalSettings, accessToken: string, rootFolderId: string,
   render = renderReservationReceiptTemplate,
-): Promise<{pdf: Buffer; source:'DOCX'|'CANONICAL'}> {
+): Promise<{pdf: Buffer; source:'DOCX'|'CANONICAL';fallbackReason?:string}> {
   try {
     return {pdf:await render(process,model,accessToken,rootFolderId),source:'DOCX'};
-  } catch {
-    return {pdf:await createReservationReceiptPdf(process,settings),source:'CANONICAL'};
+  } catch(error) {
+    const code=String((error as {code?:string})?.code||'');
+    const fallbackReason=/^DOCUMENT_MODEL_(REQUIRED|UNPUBLISHED|CONTENT_CHANGED)$/.test(code)?code:'TEMPLATE_RENDER_FAILED';
+    return {pdf:await createReservationReceiptPdf(process,settings),source:'CANONICAL',fallbackReason};
   }
 }
