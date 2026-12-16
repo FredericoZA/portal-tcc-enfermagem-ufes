@@ -774,8 +774,43 @@ async function canonicalDocxSha256(bytes:Buffer):Promise<string>{
   return digest.digest('hex');
 }
 
-export async function readDriveModelFingerprint(accessToken:string,fileId:string):Promise<DriveModelFingerprint>{
+// Native terms are rendered from Google Docs. Pin the reviewed Drive version
+// and structured content instead of depending on Google's DOCX converter.
+const NATIVE_TERM_PREFIX='docs-term-v1:';
+
+function canonicalDocsValue(value:unknown):unknown {
+  if(Array.isArray(value))return value.map(canonicalDocsValue);
+  if(!value||typeof value!=='object')return value;
+  const fields=value as Record<string,unknown>;
+  return Object.fromEntries(Object.keys(fields).sort().map(key=>{
+    const item=fields[key];
+    // Temporary image URLs expire independently of the embedded image.
+    // The Drive version below pins media changes as well as the document.
+    if(key==='imageProperties'&&item&&typeof item==='object'){
+      const {contentUri,...image}=item as Record<string,unknown>;
+      return [key,canonicalDocsValue(image)];
+    }
+    return [key,canonicalDocsValue(item)];
+  }));
+}
+
+export async function readDriveModelFingerprint(accessToken:string,fileId:string,modelType?:string):Promise<DriveModelFingerprint>{
   const metadata=await driveJson<DriveFile>(accessToken,`${DRIVE_API}/files/${encodeURIComponent(fileId)}?fields=id,name,mimeType,modifiedTime,version,headRevisionId&supportsAllDrives=true`);
+  if(modelType==='TERMO'&&metadata.mimeType===GOOGLE_DOC_MIME){
+    if(metadata.id!==fileId||!metadata.version)throw new DocumentModelError('DOCUMENT_MODEL_CONTENT_CHANGED');
+    const response=await fetch(`https://docs.googleapis.com/v1/documents/${encodeURIComponent(fileId)}?includeTabsContent=true`,{
+      headers:{Authorization:`Bearer ${accessToken}`},signal:AbortSignal.timeout(20_000)
+    });
+    if(!response.ok)throw new Error(`Não foi possível conferir o termo no Google Docs (${response.status}).`);
+    const {revisionId,...doc}=JSON.parse((await readBoundedResponse(response,12*1024*1024)).toString('utf8'));
+    if(doc.documentId!==fileId||!Array.isArray(doc.tabs)||!doc.tabs[0]?.documentTab?.body?.content?.length)
+      throw new DocumentModelError('DOCUMENT_MODEL_CONTENT_CHANGED');
+    const driveRevisionId=NATIVE_TERM_PREFIX+metadata.version;
+    return {
+      contentSha256:createHash('sha256').update(driveRevisionId+'\0'+JSON.stringify(canonicalDocsValue(doc))).digest('hex'),
+      driveRevisionId,driveModifiedTime:String(metadata.modifiedTime||'')
+    };
+  }
   const mediaUrl=metadata.mimeType===GOOGLE_DOC_MIME
     ?`${DRIVE_API}/files/${encodeURIComponent(fileId)}/export?mimeType=${encodeURIComponent(DOCX_MIME)}`
     :`${DRIVE_API}/files/${encodeURIComponent(fileId)}?alt=media&supportsAllDrives=true`;
@@ -792,10 +827,9 @@ export async function readDriveModelFingerprint(accessToken:string,fileId:string
 
 export async function verifyMasterDocumentModelFingerprint(input:{accessToken:string;fileId:string;contentSha256:string;driveRevisionId?:string;driveModifiedTime?:string}):Promise<DriveModelFingerprint>{
   if(!/^[a-f0-9]{64}$/.test(String(input.contentSha256||'')))throw new DocumentModelError('DOCUMENT_MODEL_UNPUBLISHED');
-  const current=await readDriveModelFingerprint(input.accessToken,input.fileId);
-  // Drive metadata can change after renaming or moving a file. The canonical
-  // hash covers every DOCX entry, including styles, relationships and media.
-  // Only a content change invalidates the published document.
+  // Never upgrade a legacy fingerprint without a reviewed publication.
+  const native=input.driveRevisionId?.startsWith(NATIVE_TERM_PREFIX);
+  const current=await readDriveModelFingerprint(input.accessToken,input.fileId,native?'TERMO':undefined);
   if(current.contentSha256!==input.contentSha256){
     throw new DocumentModelError('DOCUMENT_MODEL_CONTENT_CHANGED');
   }
@@ -927,7 +961,7 @@ export async function registerMasterDocumentModelFromDrive(input:{type:string;li
   }
   const activeName=`Modelo ativo - ${documentModelLabel(type)}${source.mimeType===GOOGLE_DOC_MIME?'':'.docx'}`;
   const copied=await driveJson<DriveFile>(token,`${DRIVE_API}/files/${encodeURIComponent(sourceId)}/copy?fields=id,name,mimeType,webViewLink,parents&supportsAllDrives=true`,{method:'POST',body:JSON.stringify({name:activeName,parents:[activeFolderId],appProperties:{portal:'portal-tcc',documentType:type,lifecycle:'active-model',sourceModelId:sourceId}})});
-  const fingerprint=await readDriveModelFingerprint(token,copied.id);
+  const fingerprint=await readDriveModelFingerprint(token,copied.id,type);
   return{id:copied.id,name:copied.name,mimeType:copied.mimeType,webViewLink:copied.webViewLink||`https://drive.google.com/file/d/${copied.id}/view`,rootFolderId:manifest.rootFolderId,variables,...fingerprint};
 }
 

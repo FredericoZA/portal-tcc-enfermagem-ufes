@@ -16,12 +16,12 @@ export function administrativeDocumentAvailability(process:Pick<ProcessData,'ace
  const version=document.versions?.find(item=>item.isCurrent)||document.versions?.[0];
  return {publicationDeclined:declined,available:!declined&&Boolean(document.driveDownloadUrl||version?.driveDownloadUrl)&&(document.status==='DISPONIVEL'||document.status==='ASSINADO')};
 }
-export function finalDeliveryMessage(process:Pick<ProcessData,'status'|'acervo'|'signatureProviderPreferences'> & {workflowPending?:boolean},_automaticAsten=false):string{
+export function finalDeliveryMessage(process:Pick<ProcessData,'status'|'acervo'|'signatureProviderPreferences'|'astenSignatureIntent'> & {workflowPending?:boolean},_automaticAsten=false):string{
  if(process.status==='CONCLUIDO')return 'Toda a documentação necessária foi entregue e o processo está concluído. Os documentos finais estão disponíveis em Documentos administrativos.';
  const requested=Boolean(process.acervo?.publishFullWork||process.acervo?.publishExpandedAbstract);
- if(process.workflowPending)return 'Entrega salva. A geração ou o encaminhamento dos documentos está pendente; a comissão precisa resolver essa etapa. Acompanhe em Documentos administrativos.';
+ if(process.workflowPending||process.astenSignatureIntent?.lastErrorCode)return 'Entrega salva. A geração ou o encaminhamento dos documentos está pendente; a comissão precisa resolver essa etapa. Acompanhe em Documentos administrativos.';
  if(!requested)return 'Entrega salva, sem necessidade de assinatura do Termo de Autorização. Acompanhe a declaração em Documentos administrativos.';
  return process.signatureProviderPreferences?.TERMO==='GOV_BR'
   ? 'Entrega salva. Em Documentos administrativos, abra Gov.br no Termo de Autorização para baixar o PDF. O orientador deve devolver o mesmo arquivo com todas as assinaturas.'
-  : 'Entrega salva. A ASTEN envia por e-mail os links individuais para assinatura do Termo de Autorização aos autores e ao orientador. Se preferirem assinar pelo Gov.br, abram essa opção no cartão do termo em Documentos administrativos.';
+  : 'Entrega salva. Após a geração do termo, a ASTEN enviará por e-mail os links individuais de assinatura aos autores e ao orientador. Acompanhe em Documentos administrativos. Use o Gov.br apenas se a Asten falhar.';
 }

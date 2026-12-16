@@ -4254,7 +4254,7 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
       const studio={...(currentSettings.integrationStudio||{}),...(req.body?.studio||{})};
       const published=currentSettings.documentModels?.[type];
       if(!published?.driveFileId)throw new DocumentModelError('DOCUMENT_MODEL_REQUIRED');
-      const source=await readDriveModelFingerprint(await getGoogleWorkspaceAccessToken(),published.driveFileId);
+      const source=await readDriveModelFingerprint(await getGoogleWorkspaceAccessToken(),published.driveFileId,type);
       const sample=previewProcess(studio,req.body?.answers||{});const pdf=await renderOfficialTemplatePdf(sample.process,type,undefined,sample.variables,studio,undefined,source);
       const analysis=await inspectPdfLayout(pdf,{...workflowPolicy(studio).documentLayout,needsSignature:type!=='CONVITE'});
       const marked=await markPreview(pdf),fileName=`AMOSTRA_SEM_VALIDADE_${type}.pdf`;
@@ -4705,7 +4705,7 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
     if(!['CONVITE','ATA','TERMO','DECLARACAO'].includes(type))return res.status(404).json({error:'Modelo inválido.'});
     try{
       const before=currentSettings.documentModels?.[type];if(!before?.driveFileId)throw new DocumentModelError('DOCUMENT_MODEL_REQUIRED');
-      const current=await readDriveModelFingerprint(await getGoogleWorkspaceAccessToken(),before.driveFileId);
+      const current=await readDriveModelFingerprint(await getGoogleWorkspaceAccessToken(),before.driveFileId,type);
       // Reload after the Google read: a concurrent publication must invalidate this review.
       const latest=currentSettings.documentModels?.[type];if(!latest)throw new DocumentModelError('DOCUMENT_MODEL_REQUIRED');
       if(latest.driveFileId!==before.driveFileId)throw new Error('O modelo mudou durante a revisão. Abra uma nova prévia.');
