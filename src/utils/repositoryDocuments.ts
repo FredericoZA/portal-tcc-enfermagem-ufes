@@ -1,3 +1,4 @@
+import {publicationDue} from './publicationDate';
 import type { ProcessData } from '../types';
 
 export const REPOSITORY_DOCUMENT_COLUMNS = [
@@ -35,7 +36,7 @@ export function repositoryDriveOriginalView(value: unknown): string | undefined 
 
 /** Anonymous rows may only use information already released in the public catalog. */
 export function publishedRepositoryDocuments(process:ProcessData):RepositoryDocumentAvailability {
-  const work = process.acervo?.publishFullWork && process.acervo.trabalhoCompletoFileUrl;
+  const work = publicationDue(process.acervo?.publicationNotBefore) && process.acervo?.publishFullWork && process.acervo.trabalhoCompletoFileUrl;
   const abstract = process.acervo?.publishExpandedAbstract && process.acervo.resumoExpandidoFileUrl;
   const publicAcademicPath = (kind:'trabalho-completo'|'resumo-expandido', url:string) =>
     process.legacyRecord ? url : `/api/public/processes/${encodeURIComponent(process.protocolo)}/files/${kind}/download`;

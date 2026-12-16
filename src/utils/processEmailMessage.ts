@@ -11,13 +11,13 @@ import type {IntegrationStudioSettings} from '../types/integrationStudio';
 import {processLink} from './processLink';
 import {ADVISOR_DEFENSE_DAY_GUIDANCE,ATA_SIGNATURE_EMAIL_GUIDANCE,PROCESS_EMAIL_GUIDANCE_TITLE,processEmailGuidance,emailProcessSection} from './processEmailGuidance';
 import {reservationRequestEmail} from './reservationRequestEmail';
-import {PROCESS_CLOSURE_TEMPLATE,finalDocumentsEmail,isFinalDocumentsEmail} from './finalDocumentsEmail';
+import {PROCESS_CLOSURE_TEMPLATE,finalDocumentsEmail,isFinalDocumentsEmail,type ClosureDates} from './finalDocumentsEmail';
 import {operationalEmailLayout} from './operationalEmailLayout';
 
 export function withoutGenericProcessFooter(text:string){return text.replace(/^Acompanhe as etapas e os documentos no processo do TCC, pelo Portal\.[ \t]*$/gm,'').replace(/\n{3,}/g,'\n\n').trim();}
 
 /** Shared by tracked delivery and the review gallery, using sample or real process data. */
-export function processEmailMessage(input:{process:ProcessData;recipient:string;subject:string;text:string;templateId?:string;eventCode?:string;baseUrl:string;courseName:string;studio?:Partial<IntegrationStudioSettings>;templateVariables?:Record<string,string>;departmentUrl?:string;advisorApproval?:boolean;reservationReceiptAttached?:boolean}){
+export function processEmailMessage(input:{process:ProcessData;closureDates?:ClosureDates;recipient:string;subject:string;text:string;templateId?:string;eventCode?:string;baseUrl:string;courseName:string;studio?:Partial<IntegrationStudioSettings>;templateVariables?:Record<string,string>;departmentUrl?:string;advisorApproval?:boolean;reservationReceiptAttached?:boolean}){
  const p=input.process;
  const closure=isFinalDocumentsEmail(input.eventCode,input.templateId);
  const reservationDecision=isReservationDecisionEmail(input.templateId);

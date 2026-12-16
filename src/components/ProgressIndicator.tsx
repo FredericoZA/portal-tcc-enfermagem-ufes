@@ -9,7 +9,7 @@ interface ProgressIndicatorProps {
 
 function stageLabel(label?: string) {
   if (!label) return 'Etapa';
-  if (label.endsWith(': Concluído')) return 'Concluído';
+  if (label === 'Processo concluído' || label.endsWith(': Concluído')) return 'Concluído';
   const match = label.match(/Etapa\s+([\d.,]+)(?:\/\d+)?/i);
   return match ? `Etapa ${match[1].replace('.', ',')}` : label;
 }

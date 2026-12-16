@@ -1,9 +1,7 @@
-import type {AdministrativeDownloadOption} from './finalDeliveryPresentation';
-
 /** Use the same authorized PDFs as the cards. Never deliver a partial selection. */
-export async function selectedDocumentArchive(
-  selection:readonly AdministrativeDownloadOption[],
-  download:(option:AdministrativeDownloadOption)=>Promise<{blob:Blob}>,
+export async function selectedDocumentArchive<T extends {title:string}>(
+  selection:readonly T[],
+  download:(option:T)=>Promise<{blob:Blob}>,
 ):Promise<Blob> {
   if (!selection.length) throw new Error('Selecione pelo menos um documento.');
   const {default:JSZip} = await import('jszip');

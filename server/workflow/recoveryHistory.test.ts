@@ -20,3 +20,13 @@ test('an unresolved current email remains in the queue even with an uncertain di
  const mail={...initialEmailDelivery({processId:p.id,recipient:'responsavel@example.invalid',subject:'Solicitação de reserva',text:'Pedido atual.',idempotencyKey:'current-mail',templateId:'email-reserva'}),dispatchState:'UNCERTAIN' as const,sourceDataRevision:1,workflowEventVariables:{RESERVATION_REVISION:'1'}};
  assert.equal(buildRecoveryQueue({processes:[p],runs:[],emails:[mail],jobs:[],forms:[],customForms:[]}).length,1);
 });
+
+test('a fila oferece consulta se o envio pode ter ocorrido e retomada se ele ainda não começou',()=>{
+ const process=structuredClone(DEMO_PROCESSES[0]);process.status='AGUARDANDO_ASSINATURA';
+ for(const state of ['PENDING','UNCERTAIN','SENDING','SENT'] as const){
+  const job={id:'fixture',processId:process.id,sourceDataRevision:process.dataRevision,provider:'ASTEN',documentType:'DECLARACAO',
+    providerEnvelopeId:'123',status:'PROVIDER_ERROR',providerCreationState:'CONFIRMED',providerDispatchState:state} as import('../../src/types').SignatureJob;
+  const [item]=buildRecoveryQueue({processes:[process],jobs:[job],runs:[],forms:[],emails:[],customForms:[]});
+  assert.equal(item.retryPath,'/api/signatures/jobs/fixture/'+(state==='PENDING'?'retry':'reconcile'));
+ }
+});

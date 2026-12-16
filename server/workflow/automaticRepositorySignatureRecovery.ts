@@ -7,6 +7,13 @@ export function repositorySignatureEvent(type:string):'REPOSITORY_SUBMITTED'|'PU
  return type==='TERMO'?'REPOSITORY_SUBMITTED':'PUBLICATION_CLEARED';
 }
 
+function canInspectInterruptedPreparation(job:SignatureJob,now:number){
+ const updated=Date.parse(job.updatedAt);
+ if(!Number.isFinite(updated)||now-updated<AUTOMATIC_REPOSITORY_SIGNATURE_RETRY_MS)return false;
+ return (job.providerCreationState==='CREATING'&&!job.providerEnvelopeId)||
+   (job.providerCreationState==='CONFIRMED'&&Boolean(job.providerEnvelopeId)&&job.providerDispatchState==='PENDING');
+}
+
 /** Eligibility only: refresh, recheck access and durably claim attemptedAt with
  * the normal runtime CAS before invoking any workflow or provider. */
 export function canRecoverRepositorySignature(process:ProcessData,jobs:SignatureJob[],enabled:boolean,now=Date.now(),activeVersion?:number):boolean{
@@ -21,7 +28,10 @@ export function canRecoverRepositorySignature(process:ProcessData,jobs:Signature
  const current=jobs.filter(job=>job.processId===process.id&&job.documentType===intent.documentType&&job.sourceDataRevision===intent.revision);
  if(current.some(job=>job.provider!=='ASTEN'||job.removedFromLogsAt||job.providerCreationState==='UNCERTAIN'
    ||['SENDING','UNCERTAIN'].includes(job.providerDispatchState||'')
-   ||['SENDING','SENT','PARTIALLY_SIGNED','SIGNED','ARCHIVED','DRIVE_SYNC_PENDING','CANCELED','DECLINED','EXPIRED'].includes(job.status)))return false;
+   // An interrupted creation can only recover through the original outbox.
+   // A CLAIMED or UNCERTAIN reservation can never initiate another creation.
+   ||(job.status==='SENDING'&&!canInspectInterruptedPreparation(job,now))
+   ||['SENT','PARTIALLY_SIGNED','SIGNED','ARCHIVED','DRIVE_SYNC_PENDING','CANCELED','DECLINED','EXPIRED'].includes(job.status)))return false;
  return !workflowRetryBlocker(process,repositorySignatureEvent(intent.documentType),jobs,intent.revision);
 }
 

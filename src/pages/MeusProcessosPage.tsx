@@ -1,3 +1,4 @@
+import { EmbargoNote } from '../components/EmbargoNote';
 import { displayParticipantInstitution, matchesParticipantInstitution } from '../utils/institutionName';
 import {academicName} from '../utils/personPresentation';
 import {matchesDefenseDateRange} from '../utils/repositoryQuery';
@@ -59,12 +60,13 @@ import {
 import { resolveInstallationProfile } from '../utils/installationProfile';
 import { getPortalToneStyle, PORTAL_SEMANTIC_COLORS } from '../utils/portalSemanticTokens';
 
-function getTableStage(proc: Pick<ProcessData, 'status' | 'etapaAtual' | 'displayPhase'>) {
-  if (proc.status === 'CONCLUIDO' || proc.etapaAtual === 'CONCLUIDO') {
+function getTableStage(proc: Pick<ProcessData, 'status' | 'etapaAtual' | 'displayPhase' | 'closureEmailPending'>) {
+  if (!proc.closureEmailPending && (proc.status === 'CONCLUIDO' || proc.etapaAtual === 'CONCLUIDO')) {
     return { text: 'Concluído', title: 'Processo concluído', completed: true };
   }
   const progress = getProcessProgress(proc);
   const stageNumber = getStepNumberLabel(progress.label).replace('Fase ', '');
+  if (!stageNumber) return { text: progress.label, title: progress.label, completed: false };
   return { text: proc.displayPhase ? stageNumber+' · '+progress.label.split(': ')[1] : stageNumber, title: progress.label, completed: false };
 }
 
@@ -516,6 +518,7 @@ export const MeusProcessosPage: React.FC<MeusProcessosPageProps> = ({
             <div className={`${styles.cellWrapClass} ${alignClass} ${styles.cellFontSizeClass}`} title={displayTitle}>
               {formatCellText('titulo', displayTitle, meusProcessosTextFormat, '')}
             </div>
+            <EmbargoNote process={proc}/>
           </td>
         );
       }

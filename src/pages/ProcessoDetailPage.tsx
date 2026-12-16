@@ -1,5 +1,5 @@
-import {PublicationDateField} from '../components/PublicationDateField';
-import {publicationDateError,embargoNotice,validPublicationDate,publicationDay} from '../utils/publicationDate';
+import {FullWorkPublicationField,AbstractPublicationField} from '../components/PublicationDateField';
+import {publicationDateError,embargoNotice,activeEmbargoDate,publicationDue} from '../utils/publicationDate';
 import {contactCheckLabel, type RegistrationContactField} from '../utils/registrationContactVerification';
 import {isEmailHeaderAddress} from '../utils/emailAddress';
 import { finalDeliveryBlocker } from '../utils/finalDeliveryGate';
@@ -20,15 +20,15 @@ import {WorkflowRecoveryPanel} from '../components/WorkflowRecoveryPanel';
 import {ProcessSummaryCard} from '../components/ProcessSummaryCard';
 import {processDataReviewBlocker} from '../utils/processDataReview';
 import {LegacyAdministrativeDocuments} from '../components/LegacyAdministrativeDocuments';
-import {ProcessDocumentCard, ProcessDocumentsPanel, ReservationReceiptCard} from '../components/ProcessDocumentCard';
+import {ProcessDocumentActions, ProcessDocumentCard, ProcessDocumentsPanel, ReservationReceiptCard} from '../components/ProcessDocumentCard';
 import {publicProcessDetail} from '../utils/publicProcessDetail';
 import {currentAtaArchived,documentSignatureCompleted,signatureDocumentRevision} from '../utils/documentSignatureState';
 import {defenseEndAt} from '../utils/defenseSchedule';
 import {STUDENT_TREATMENTS,FACULTY_TREATMENTS,COMMITTEE_TREATMENTS,ACADEMIC_DEGREES,plainPersonName} from '../utils/personPresentation';
 import {downloadPortalDocument} from '../utils/documentDownload';
 import {auditChanges} from '../utils/processAudit';
-import {selectedDocumentArchive} from '../utils/selectedDocumentArchive';
-import {administrativeDocumentAvailability,administrativeDocumentLabels,administrativeDownloadOptions,documentCountLabel,publicationDeclined,finalDeliveryMessage} from '../utils/finalDeliveryPresentation';
+import {ProcessDownloadDialog} from '../components/ProcessDownloadDialog';
+import {administrativeDocumentAvailability,administrativeDocumentLabels,publicationDeclined,finalDeliveryMessage} from '../utils/finalDeliveryPresentation';
 import { ASTEN_SIGNATURE_GUIDANCE, automaticAstenDocumentStatus, GOV_BR_FALLBACK_LABEL } from '../utils/signatureGuidance';
 import {InlineProcessField} from '../components/InlineProcessField';
 import {localDateTimeToIso,isRegistrationIdentifierField} from '../utils/operationalConfig';
@@ -49,7 +49,6 @@ import { ProcessFlowPanel } from '../components/ProcessFlowPanel';
 import { reservationStatusAlert } from '../utils/reservationStatusAlert';
 import { effectiveDefenseReservationStatus } from '../utils/defenseReservationState';
 import { GovbrSignatureModal } from '../components/GovbrSignatureModal';
-import { PortalModalShell } from '../components/PortalModalShell';
 import {ProcessDeletionDialog} from '../components/ProcessDeletionDialog';
 import type {DeletionDialogTarget} from '../utils/processDeletionDialog';
 import { EtapaProgressBar } from '../components/EtapaProgressBar';
@@ -143,7 +142,6 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
   const [reopeningEvaluation,setReopeningEvaluation]=useState(false);
   const [signatureNotice,setSignatureNotice]=useState<{ok:boolean;text:string;documentType?:string}|null>(null);
   const [verifications,setVerifications]=useState<Array<{documentType:string;version:number;code:string;url:string;sha256?:string;signedAt?:string}>>([]);
-  const [isDownloadingDocuments,setIsDownloadingDocuments]=useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
   const [canRetryLoad, setCanRetryLoad] = useState(false);
@@ -183,8 +181,7 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
     return () => window.removeEventListener(TCC_DETAIL_POPUP_CONFIG_EVENT, handleFormatChange);
   }, [externalFormat]);
 
-  const [downloadPicker, setDownloadPicker] = useState(false);
-  const [downloadSelection, setDownloadSelection] = useState<string[]>([]);
+  const [downloadPicker, setDownloadPicker] = useState('');
   const [govbrDocument, setGovbrDocument] = useState<ProcessDocument | null>(null);
   const [govbrDownloadOnly,setGovbrDownloadOnly]=useState(false);
   const [activeTab, setActiveTab] = useState<ProcessSection>(()=>typeof window==='undefined'?'cadastral':readProcessLink(window.location.search)?.section||'cadastral');
@@ -307,14 +304,12 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
   const termSignatureProvider='ASTEN' as const;
   const [publicationEditing,setPublicationEditing]=useState(false);
   const [publicationView,setPublicationView]=useState<PublicationChoiceView|null>(null);
-  const [embargoDraft,setEmbargoDraft]=useState('');
-  useEffect(()=>setEmbargoDraft(''),[processId]);
   const [publicationBusy,setPublicationBusy]=useState(false);
   useEffect(()=>{setPublicationEditing(false);setPublicationView(null);},[processId,userEmail]);
   const [acervoIsPublic, setAcervoIsPublic] = useState(false);
   const [acervoExpandedPublic, setAcervoExpandedPublic] = useState(false);
   const [releaseDate,setReleaseDate]=useState<string|undefined>();
-  const publicationNotBefore=acervoIsPublic||acervoExpandedPublic?releaseDate:undefined;
+  const publicationNotBefore=acervoIsPublic?releaseDate:undefined;
   const [isSubmittingAcervo, setIsSubmittingAcervo] = useState(false);
   const repositoryReopenInFlight=useRef(false);
   const repositorySubmitInFlight=useRef(false);
@@ -444,8 +439,7 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
   useEffect(() => {
     lastProcessRevision.current=null;
     setRemoteUpdatePending(false);
-    setDownloadPicker(false);
-    setDownloadSelection([]);
+    setDownloadPicker('');
     setSignatureNotice(null);
     setRepositoryReopenNotice('');
     loadData();
@@ -585,6 +579,10 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
     );
   }
 
+  const publicContacts = readOnly && !process.legacyRecord ? process.institutionalContacts : undefined;
+  const showPublicContacts = Boolean(publicContacts?.aluno1 || publicContacts?.aluno2 || publicContacts?.aluno3 || publicContacts?.orientador);
+  const showEmailColumn = !readOnly || showPublicContacts;
+
   // Calculate roles of current user for this process
   const authenticatedAddress = normalizeEmail(userEmail);
   const registeredAddresses = [...new Set<string>(memberships.filter(membership => membership.active && membership.processId === process.id)
@@ -599,31 +597,26 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
   const isExaminer = process.banca.some((b) => (b.funcao === 'EXAMINER_2' || b.funcao === 'EXAMINER_3') && normalizeEmail(b.email) === normEmail);
 
   const isEvaluationSubmitted = Boolean(process.avaliacao?.submittedAt) || process.avaliacao?.status === 'CONCLUIDO' || process.avaliacao?.notaFinal !== undefined;
+  const repositoryKeywords = readOnly
+    ? (privateLegacyData?.palavrasChave ?? process.acervo?.palavrasChave ?? []).map(normalizeAcademicKeyword).filter(Boolean)
+    : [];
+  const release=activeEmbargoDate(process.acervo);
+  const repositoryAnswer = 'min-w-0 rounded-lg border border-[var(--portal-border)] bg-[var(--portal-surface-inner)] p-3 text-sm [overflow-wrap:anywhere]';
   const isAcervoSubmitted = Boolean(process.acervo?.submittedAt);
-  const showDownloadPicker = isModal && isMasterAdmin && !readOnly && !process.legacyRecord && localFormat.showSectionDocs !== false && !repositoryReopenNotice;
-  const downloadOptions = administrativeDownloadOptions(process,documents,receiptItems,readOnly);
-  const selectedDownloads = downloadOptions.filter(option => downloadSelection.includes(option.type));
-  const downloadLabel = documentCountLabel(downloadOptions.length);
+  const visibleTabs = ([
+    {id:'cadastral',label:'Dados do processo',icon:FileText,show:localFormat.showSectionCadastral!==false||localFormat.showSectionBanca!==false},
+    {id:'avaliacao',label:'Conceito e Ata',icon:Award,show:localFormat.showSectionAvaliacao!==false},
+    {id:'acervo',label:'Repositório acadêmico',icon:BookOpen,show:localFormat.showSectionAcervo!==false},
+    {id:'docs',label:'Documentos administrativos',icon:FileCheck,show:localFormat.showSectionDocs!==false},
+    {id:'andamento',label:'Andamento e retomada do processo',icon:RefreshCw,show:isMasterAdmin&&!readOnly},
+  ] as const).filter(tab=>tab.show);
+  const exportTabs = visibleTabs.filter(tab => tab.id !== 'docs' || !repositoryReopenNotice);
+  const downloadLabel = 'Dados da aba, processo completo ou apenas arquivos disponíveis.';
   const hasReservationReceipt = Boolean(process.defesa.departmentResponse || process.defesa.reservationHistory?.some(item=>item.departmentResponse||item.localConfirmedAt) || (process.defesa as { hasReservationReceipt?: boolean }).hasReservationReceipt);
   const canSubmitAcervo = isAuthenticated && isStudent;
   const canChangePublication=isAuthenticated&&(isMasterAdmin||(!process.legacyRecord&&isStudent))&&(process.legacyRecord||process.status==='CONCLUIDO');
   const deliveryBlocker = finalDeliveryBlocker(process, ataIsArchived);
   const acervoFieldsLocked = publicationEditing ? (!canChangePublication||publicationBusy||isSubmittingAcervo||Boolean(acervoUploading)) : !canSubmitAcervo || isAcervoSubmitted || Boolean(deliveryBlocker) || isSubmittingAcervo || Boolean(acervoUploading);
-  const pendingTerm=isMasterAdmin&&!readOnly&&!process.legacyRecord&&process.status==='AGUARDANDO_ASSINATURA'&&process.acervo?.submittedAt?
-    signatureJobs.find(j=>j.documentType==='TERMO'&&j.provider==='ASTEN'&&['SENT','PARTIALLY_SIGNED'].includes(j.status)):undefined;
-  const replaceTerm=async()=>{
-    if(!pendingTerm||publicationBusy||!validPublicationDate(embargoDraft)||embargoDraft<=publicationDay())return;
-    if(!await portalConfirm(process.protocolo+' · '+formatStudentsString(process.aluno1,process.aluno2,process.aluno3)+'. '+embargoNotice(embargoDraft)+
-      ' A versão anterior do termo será excluída definitivamente da Asten. As assinaturas dessa versão serão anuladas. Autores e orientação receberão o novo termo para assinar.',
-      {title:'Substituir o termo de autorização?',tone:'warning',confirmLabel:'Excluir termo anterior e enviar novo',cancelLabel:'Voltar'}))return;
-    setPublicationBusy(true);
-    try{
-      const result=await apiClient.replacePendingTerm(process.id,pendingTerm.id,process.dataRevision,embargoDraft);
-      portalNotice(result.sent?'Novo termo enviado à Asten.':'Envio do termo ainda sem confirmação.');
-      setEmbargoDraft('');
-    }catch(error){portalNotice(error instanceof Error?error.message:'Confira o andamento antes de repetir a operação.');}
-    finally{setPublicationBusy(false);await loadData({quiet:true});}
-  };
   const openPublicationEditing=async()=>{
     if(!canChangePublication||publicationBusy)return;
     setPublicationBusy(true);
@@ -707,35 +700,6 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
       await loadData();
     }catch(error){setSignatureNotice({ok:false,documentType:doc.type,text:`${doc.type==='ATA'?'Ata':doc.type==='TERMO'?'Termo de autorização':'Declaração'}: ${error instanceof Error?error.message:'Não foi possível enviar o documento à Asten.'}`});}
     finally{setSignatureWorking('');}
-  };
-
-  const handleDownloadDocuments = async () => {
-    const scope = legacyAccessScope.current;
-    if (!showDownloadPicker || !selectedDownloads.length) return;
-    setIsDownloadingDocuments(true);
-    try {
-      const blob = await selectedDocumentArchive(selectedDownloads, option => {
-        if (scope !== legacyAccessScope.current) throw new Error('O processo mudou.');
-        return 'receiptId' in option
-          ? apiClient.downloadReservationReceipt(process.protocolo, option.receiptId, process.id)
-          : apiClient.downloadProcessDocument(process.id, option.documentId);
-      });
-      if (scope !== legacyAccessScope.current) return;
-      const fileName = `${process.protocolo} - Documentos administrativos.zip`;
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = fileName;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
-      setDownloadPicker(false);
-    } catch (error) {
-      if (scope === legacyAccessScope.current) portalNotice(error instanceof Error?error.message:'Não foi possível baixar os documentos.');
-    } finally {
-      setIsDownloadingDocuments(false);
-    }
   };
 
   // Handlers for individual subdivision edits
@@ -913,7 +877,7 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
 
   const handleSubmitAcervo = async (e: React.FormEvent) => {
     e.preventDefault();
-    const dateError=publicationDateError(publicationNotBefore,acervoIsPublic||acervoExpandedPublic);
+    const dateError=publicationDateError(publicationNotBefore,acervoIsPublic);
     if(dateError){portalNotice(dateError);return;}
     if(publicationEditing){
       if(!publicationView||publicationBusy||isSubmittingAcervo||acervoUploading)return;
@@ -1050,6 +1014,24 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
     catch (error) { portalNotice(error instanceof Error?error.message:'Não foi possível responder ao convite.'); }
   };
 
+  // The cards and the exported report must expose the same signature checklist.
+  const documentPresentation = (doc: ProcessDocument) => {
+    const {publicationDeclined:termDeclined,available:isDownloadable}=administrativeDocumentAvailability(process,doc,readOnly);
+    const revision = signatureDocumentRevision(process, doc.type);
+    const signatureOpen = !readOnly && doc.status !== 'ASSINADO' && doc.status !== 'NAO_DISPONIVEL'
+      && doc.requiresSignature && !termDeclined && !documentSignatureCompleted(signatureJobs, process.id, doc.type, revision);
+    const signingJob = doc.status === 'NAO_DISPONIVEL' ? undefined : currentDocumentSignatureJob(process.id,doc.type,revision,doc.currentVersion,signatureJobs);
+    const progress=doc.signatureProgress||documentSignatureProgress(process,doc,signatureJobs);
+    const showSignerChecklist = (doc.type === 'ATA' || doc.type === 'TERMO') &&
+      !isDownloadable && !termDeclined && doc.status === 'AGUARDANDO_ASSINATURA' &&
+      (!progress || progress.signed < progress.total);
+    const checklist = signingJob && signatureOpen && hasPendingSigners(signingJob)
+      ? signingJob.signers.map(({name,status})=>({name,signed:status==='SIGNED'}))
+      : doc.signatureChecklist;
+    return {termDeclined, isDownloadable, revision, signatureOpen, signingJob, progress,
+      signers:showSignerChecklist ? checklist : undefined};
+  };
+
   const renderAdministrativeDocument = (type: ProcessDocument['type']) => {
     const docInfo = administrativeDocumentLabels[type];
     const doc = documents.find(item => item.type === type);
@@ -1062,16 +1044,12 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
     }
     if (!doc) return <ProcessDocumentCard key={type} title={docInfo.title} signerNote={docInfo.signer}
       status={docInfo.pending} available={false} onView={()=>{}} onDownload={()=>{}} />;
-    const {publicationDeclined:termDeclined,available:isDownloadable}=administrativeDocumentAvailability(process,doc,readOnly);
-    const revision = signatureDocumentRevision(process, doc.type);
-    const signatureOpen = !readOnly && doc.status !== 'ASSINADO' && doc.status !== 'NAO_DISPONIVEL'
-      && doc.requiresSignature && !termDeclined && !documentSignatureCompleted(signatureJobs, process.id, doc.type, revision);
+    const {termDeclined, isDownloadable, revision, signatureOpen, signingJob, progress, signers} = documentPresentation(doc);
     const canRequestSignature = signatureOpen && (isMasterAdmin || (doc.type === 'DECLARACAO' && isCommissionPresident)
       || (doc.type === 'ATA' && isAdvisor) || (doc.type === 'TERMO' && (isStudent || isAdvisor)));
     const frozenDownloadJob=frozenGovbrDownloadJob(process.id,doc.type,revision,doc.currentVersion,signatureJobs,normEmail);
     const canUseGovbr = signatureAccessConfirmed && !signatureRequiresInstitutionalLogin
       && (canRequestSignature || (signatureOpen && Boolean(frozenDownloadJob)));
-    const signingJob = doc.status === 'NAO_DISPONIVEL' ? undefined : currentDocumentSignatureJob(process.id,doc.type,revision,doc.currentVersion,signatureJobs);
     const astenJob = signatureJobs.find(job => job.documentType === doc.type && job.provider === 'ASTEN' && !job.removedFromLogsAt && job.sourceDataRevision === revision);
     const usesAutomaticAsten = automaticAsten || ['ATA','TERMO','DECLARACAO'].includes(doc.type);
     const canSendAsten = signatureAccessConfirmed && !signatureRequiresInstitutionalLogin && canRequestSignature && !usesAutomaticAsten;
@@ -1102,13 +1080,6 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
     if (doc.status === 'GERANDO') statusDescription = 'O PDF está sendo gerado.';
     if (doc.status === 'COM_ERRO') statusDescription = 'A comissão deve conferir a pendência de assinatura.';
 
-    const progress=doc.signatureProgress||documentSignatureProgress(process,doc,signatureJobs);
-    const showSignerChecklist = (doc.type === 'ATA' || doc.type === 'TERMO') &&
-      !isDownloadable && !termDeclined && doc.status === 'AGUARDANDO_ASSINATURA' &&
-      (!progress || progress.signed < progress.total);
-    const checklist = signingJob && signatureOpen && hasPendingSigners(signingJob)
-      ? signingJob.signers.map(({name,status})=>({name,signed:status==='SIGNED'}))
-      : doc.signatureChecklist;
     const pendingSignature=Boolean(progress?.generated&&!isDownloadable&&!termDeclined);
     if(pendingSignature&&progress){
       status=type==='ATA'?'Ata gerada — pendente de assinatura':`${docInfo.generated} — pendente de assinatura`;
@@ -1120,7 +1091,7 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
     return <ProcessDocumentCard key={doc.id}
       title={docInfo.title}
       signerNote={signatureSignerNote(signingJob,docInfo.signer)}
-      signers={showSignerChecklist ? checklist : undefined}
+      signers={signers}
       status={status}
       statusDescription={statusDescription}
       tone={termDeclined?'denied':pendingSignature?'progress':isDownloadable?'available':'pending'}
@@ -1210,19 +1181,15 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
 
           <div className="flex min-w-0 items-center gap-2"><FileText className="h-4 w-4 shrink-0 text-white" aria-hidden="true"/><div className="min-w-0"><h1 className="truncate text-[12px] font-black normal-case tracking-wide">Detalhes do TCC</h1></div></div>
           <div className="flex shrink-0 items-center gap-1.5">
-            {showDownloadPicker && (
+            {exportTabs.length > 0 && (
               <>
                 <button type="button" className="portal-toolbar-icon-button disabled:opacity-60"
-                  aria-label="Escolher documentos para baixar" title={`Baixar ${downloadLabel}`} aria-describedby="available-download-count"
-                  disabled={isDownloadingDocuments || !downloadOptions.length}
-                  onClick={() => {
-                    setDownloadSelection(downloadOptions.map(option => option.type));
-                    setDownloadPicker(true);
-                  }}>
+                  aria-label="Escolher documentos para baixar" title="Baixar dados e arquivos do processo" aria-haspopup="dialog" aria-describedby="available-download-count"
+                  onClick={() => setDownloadPicker(legacyAccessKey)}>
                   <Download className="h-3.5 w-3.5" aria-hidden="true"/>
                 </button>
                 <span id="available-download-count" hidden>{downloadLabel}</span>
-                <span className="portal-toolbar-group-divider" role="separator" aria-orientation="vertical" />
+                {!readOnly && <span className="portal-toolbar-group-divider" role="separator" aria-orientation="vertical" />}
               </>
             )}
             {!readOnly&&<button type="button" onClick={()=>{setAuditHistory(null);setShowAuditLogModal(true);}} className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-white bg-white text-slate-950" title="Histórico de Auditoria" aria-label="Abrir histórico de auditoria"><History className="h-4 w-4"/></button>}
@@ -1240,13 +1207,7 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
       <section id="tcc-detail-workspace" className="portal-tcc-workspace mx-3 mt-2">
       <section aria-label="Seções do TCC" className="portal-tcc-workspace-tabs">
         <div ref={tabList} className="portal-tcc-tab-list">
-          {([
-            {id:'cadastral',label:'Dados do processo',icon:FileText,show:localFormat.showSectionCadastral!==false||localFormat.showSectionBanca!==false},
-            {id:'avaliacao',label:'Conceito e Ata',icon:Award,show:localFormat.showSectionAvaliacao!==false},
-            {id:'acervo',label:'Repositório acadêmico',icon:BookOpen,show:localFormat.showSectionAcervo!==false},
-            {id:'docs',label:'Documentos administrativos',icon:FileCheck,show:localFormat.showSectionDocs!==false},
-            {id:'andamento',label:'Andamento e retomada do processo',icon:RefreshCw,show:isMasterAdmin&&!readOnly},
-          ] as const).filter(tab=>tab.show).map(({id,label,icon:Icon})=>(
+          {visibleTabs.map(({id,label,icon:Icon})=>(
             <button key={id} data-process-tab={id} type="button" aria-pressed={activeTab===id}
               onClick={()=>{setActiveTab(id);setProcessLink(process.id,id);}}>
               <Icon className="h-4 w-4 shrink-0" aria-hidden="true"/>
@@ -1274,10 +1235,10 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
               <section className="portal-tcc-members-box" aria-label="Dados dos membros">
                 <h2 className="mb-2 text-xs font-bold normal-case">Dados dos membros</h2>
                 <div className="portal-members-table-scroll" role="region" aria-label="Tabela de membros com rolagem horizontal" tabIndex={0}>
-                  <table className="portal-members-table">
+                  <table className="portal-members-table" data-public-contacts={showPublicContacts || undefined}>
                     <caption className="sr-only">Participantes do TCC e seus dados cadastrais</caption>
-                    {!readOnly&&<colgroup><col style={{width:'12%'}}/><col style={{width:'23%'}}/><col style={{width:'10%'}}/><col style={{width:'9%'}}/><col style={{width:'26%'}}/><col style={{width:'20%'}}/></colgroup>}
-                    <thead><tr><th scope="col">Função</th><th scope="col">Nome</th><th scope="col">Referência</th><th scope="col">Titulação</th>{!readOnly&&<th scope="col">E-mail</th>}<th scope="col">Instituição</th></tr></thead>
+                    {showEmailColumn&&<colgroup><col style={{width:'12%'}}/><col style={{width:'23%'}}/><col style={{width:'10%'}}/><col style={{width:'9%'}}/><col style={{width:'26%'}}/><col style={{width:'20%'}}/></colgroup>}
+                    <thead><tr><th scope="col">Função</th><th scope="col">Nome</th><th scope="col">Referência</th><th scope="col">Titulação</th>{showEmailColumn&&<th scope="col">{readOnly?'E-mail institucional':'E-mail'}</th>}<th scope="col">Instituição</th></tr></thead>
                     <tbody>
                 {[
                   {role:participantRole('student',process.registrationAnswers,'ALUNO_1',process.aluno1),person:process.aluno1,student:true,key:'aluno1'},
@@ -1299,12 +1260,16 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
                   const contactStatus=contactCheckLabel(process.contactChecks?.[contactField],person.email);
                   const showContactAction=canCheckContacts&&!loginAddress&&isEmailHeaderAddress(person.email)&&contactStatus!=='E-mail confirmado'&&contactStatus!=='Aguardando confirmação';
                   const institution = ('instituicao' in person && person.instituicao) || '';
+                  const publicEmail = key==='aluno1'||key==='aluno2'||key==='aluno3'||key==='orientador' ? publicContacts?.[key] : undefined;
                   const displayName = (key==='banca'||process.legacyRecord) && typeof person.tratamento==='string' ? plainPersonName(person) : person.nome;
                   return <tr key={`${key}-${person.email||person.nome}`}>
                     <th scope="row">{role}</th>
                     <td className="font-bold">{inlineField(`Nome — ${role}`,person.nome,value=>field('nome',value),'text',displayName)}</td>
                     <td>{inlineField(`Tratamento — ${role}`,person.tratamento||'',value=>field('tratamento',value),'text',person.tratamento||'Não informado',canEditData,false,student?STUDENT_TREATMENTS:key==='banca'?COMMITTEE_TREATMENTS:FACULTY_TREATMENTS)}</td>
                     <td>{student?<span aria-label="Não se aplica">—</span>:inlineField(`Titulação — ${role}`,'titulacao' in person?person.titulacao||'':'',value=>field('titulacao',value),'text','titulacao' in person?person.titulacao||'Não informada':'Não informada',canEditData,false,ACADEMIC_DEGREES)}</td>
+                    {showPublicContacts&&<td>{publicEmail
+                      ? <a href={`mailto:${publicEmail}`} className="font-semibold text-[var(--portal-brand-header)] underline underline-offset-2"><span className="sr-only">E-mail institucional de {displayName} </span>{publicEmail}</a>
+                      : <span aria-label="Sem contato público">—</span>}</td>}
                     {!readOnly&&<td>{(student?localFormat.showStudentEmail:localFormat.showAdvisorEmail)!==false?<>
                       {inlineField(`E-mail — ${role}`,person.email,value=>field('email',value),'email')}
                       {(process.contactChecks||canCheckContacts)&&<div className="mt-1 flex flex-wrap justify-center gap-2 text-xs">
@@ -1355,8 +1320,7 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
       {/* SECTION 5: PAINEL DE DOCUMENTOS E ASSINATURAS GERENCIADAS                */}
       {/* ========================================================================= */}
       {process.legacyRecord && localFormat.showSectionDocs !== false && isTabVisible('docs') && <LegacyAdministrativeDocuments key={legacyAccessKey} processId={process.id} canAccessOriginals={isAuthenticated&&isMasterAdmin} canAccessEvaluation={isAuthenticated&&process.canAccessLegacyEvaluation===true} publicDocuments={documents}/>}
-      {!process.legacyRecord && localFormat.showSectionDocs !== false && isTabVisible('docs') && (repositoryReopenNotice?<aside role="status" className="portal-instruction p-3 text-sm"><p>{repositoryReopenNotice}</p><button type="button" disabled={isSubmittingAcervo} className="portal-action mt-2" onClick={()=>void retryRepositoryDocuments()}>Atualizar documentos</button></aside>:<ProcessDocumentsPanel count={showDownloadPicker ? undefined : downloadOptions.length} notices={<>
-        {validPublicationDate(process.acervo?.publicationNotBefore)&&<aside className="portal-instruction p-3 text-sm" role="status">{embargoNotice(process.acervo.publicationNotBefore)}</aside>}
+      {!process.legacyRecord && localFormat.showSectionDocs !== false && isTabVisible('docs') && (repositoryReopenNotice?<aside role="status" className="portal-instruction p-3 text-sm"><p>{repositoryReopenNotice}</p><button type="button" disabled={isSubmittingAcervo} className="portal-action mt-2" onClick={()=>void retryRepositoryDocuments()}>Atualizar documentos</button></aside>:<ProcessDocumentsPanel notices={<>
             {signatureRequiresInstitutionalLogin && <p className="portal-instruction p-3 text-sm">Entre com o e-mail institucional para acessar as ações de assinatura.</p>}
             {!signatureRequiresInstitutionalLogin&&!readOnly&&documents.some(doc=>doc.requiresSignature&&doc.status!=='ASSINADO'&&doc.status!=='NAO_DISPONIVEL')&&<aside className="portal-instruction p-3 text-xs"><p className="font-semibold">Orientações</p><ul className="mt-1 list-disc space-y-1 pl-5">{!publicationDeclined(process)&&<li>O termo de autorização e publicação deve ser assinado pelos autores e pelo orientador.</li>}<li>{ASTEN_SIGNATURE_GUIDANCE}</li><li>A geração do documento e o envio do e-mail com o link de assinatura pela ASTEN podem levar alguns minutos.</li><li>Se a Asten falhar, selecione Gov.br no cartão do documento. Baixe o PDF e, se for responsável pela devolução, envie o mesmo arquivo com todas as assinaturas exigidas.</li></ul></aside>}
             {documentSignatureNotice}
@@ -1392,16 +1356,50 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
               <div className="portal-repository-grid">
                 {privateLegacyAccess?.error&&<p role="alert" className="portal-instruction p-3 text-xs">{privateLegacyAccess.error}</p>}
                 {privateLegacyAccess&&legacyAcademicDownloadError&&<p role="alert" className="portal-instruction p-3 text-xs">{legacyAcademicDownloadError}</p>}
-                <section className="rounded-xl border border-slate-200 bg-white p-4"><h3 className="mb-3 text-xs font-bold">Resumo síntese do TCC</h3><p className="whitespace-pre-wrap text-justify text-sm">{privateLegacyData?.resumo||process.acervo?.resumoSintese||(process.legacyRecord?'Resumo não localizado no acervo importado.':'Resumo ainda não informado.')}</p></section>
-                <section className="rounded-xl border border-slate-200 bg-white p-4"><h3 className="mb-3 text-xs font-bold">Palavras-chave</h3><div className="grid grid-cols-1 gap-2 sm:grid-cols-5">{(privateLegacyData?.palavrasChave||process.acervo?.palavrasChave||[]).map((word,index)=><span key={index} className="rounded-lg border border-slate-200 bg-slate-50 p-2 text-xs">{normalizeAcademicKeyword(word)}</span>)}</div></section>
+                <section className="rounded-xl border border-slate-200 bg-white p-4">
+                  <h3 className="mb-3 text-xs font-bold">Resumo síntese do TCC</h3>
+                  <p className={`${repositoryAnswer} whitespace-pre-wrap text-justify`}>
+                    {privateLegacyData?.resumo || process.acervo?.resumoSintese || (process.legacyRecord ? 'Resumo não localizado no acervo importado.' : 'Resumo ainda não informado.')}
+                  </p>
+                </section>
+                <section className="rounded-xl border border-slate-200 bg-white p-4">
+                  <h3 className="mb-3 text-xs font-bold">Palavras-chave</h3>
+                  {repositoryKeywords.length ? (
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-5">
+                      {repositoryKeywords.map((word,index)=><span key={index} className={repositoryAnswer}>{word}</span>)}
+                    </div>
+                  ) : <p className={repositoryAnswer}>Palavras-chave ainda não informadas.</p>}
+                </section>
                 {[
-                  {kind:'TRABALHO_COMPLETO',title:'Trabalho completo',url:process.acervo?.trabalhoCompletoFileUrl},
+                  {kind:'TRABALHO_COMPLETO',title:'Trabalho completo',url:publicationDue(process.acervo?.publicationNotBefore)?process.acervo?.trabalhoCompletoFileUrl:undefined},
                   {kind:'RESUMO_EXPANDIDO',title:'Resumo expandido',url:process.acervo?.resumoExpandidoFileUrl},
                   ...(privateLegacyData?.files.some(file=>file.kind==='DOCUMENTO_ACADEMICO')?[{kind:'DOCUMENTO_ACADEMICO',title:'Documento acadêmico',url:undefined}]:[]),
                 ].flatMap(definition=>{
                   const originals=privateLegacyData?.files.filter(file=>file.kind===definition.kind)||[];
                   return originals.length?originals.map(file=>({...definition,url:file.downloadUrl,fileName:file.fileName,privateIndex:file.index,isPublic:file.isPublic})):[{...definition,fileName:undefined,privateIndex:undefined,isPublic:Boolean(definition.url)}];
-                }).map(file=><section key={`${file.kind}-${file.privateIndex??'public'}`} className="portal-tcc-document-card flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4"><div className="min-w-0"><h3 className="text-xs font-bold">{file.title}</h3><p className="mt-2 text-sm">{file.url?(file.isPublic?'Disponível para consulta pública':'Disponível para consulta restrita'):'Não disponível para consulta pública'}</p>{file.fileName&&<p className="mt-1 break-all text-xs text-slate-600">{file.fileName}</p>}</div>{file.url&&file.isPublic?<PublicRepositoryFileActions url={file.privateIndex!==undefined?`/api/legacy-academic-records/${encodeURIComponent(process.id)}/files/${file.privateIndex}/download`:file.url}/>:file.privateIndex!==undefined?<div className="flex flex-wrap gap-2"><button type="button" disabled={!file.url} className="portal-action" onClick={()=>void openAcademicDocument(file.kind==='TRABALHO_COMPLETO'?'trabalho-completo':'resumo-expandido',file.privateIndex)}>Ver</button><button type="button" disabled={!file.url||legacyAcademicDownload!==null} className="portal-action shrink-0" onClick={()=>void downloadPrivateLegacyFile(file.privateIndex!)}><Download className="h-4 w-4"/>{legacyAcademicDownload===file.privateIndex?'Baixando…':'Baixar original restrito'}</button></div>:null}</section>)}
+                }).map(file=>{
+                  const embargo = file.kind === 'TRABALHO_COMPLETO' && release ? embargoNotice(release) : undefined;
+                  const restrictedOriginal = file.privateIndex !== undefined && !file.isPublic;
+                  return <section key={`${file.kind}-${file.privateIndex??'public'}`} className="portal-tcc-document-card flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4">
+                  <div className="min-w-0">
+                    <h3 className="mb-3 text-xs font-bold">{file.title}</h3>
+                    <div className={embargo ? 'portal-instruction min-w-0 p-3 text-sm [overflow-wrap:anywhere]' : repositoryAnswer}>
+                      <p>{embargo ?? (file.url ? (file.isPublic ? 'Disponível para consulta pública' : 'Disponível para consulta restrita') : 'Não disponível para consulta pública')}</p>
+                      {file.fileName&&<p className="mt-1 break-all text-xs text-slate-600">{file.fileName}</p>}
+                    </div>
+                  </div>
+                  {embargo && !restrictedOriginal ? (
+                    <ProcessDocumentActions available={false} disabledReason={embargo}/>
+                  ) : file.url && file.isPublic ? (
+                    <PublicRepositoryFileActions url={file.privateIndex!==undefined?`/api/legacy-academic-records/${encodeURIComponent(process.id)}/files/${file.privateIndex}/download`:file.url}/>
+                  ) : restrictedOriginal ? (
+                    <div className="flex flex-wrap gap-2">
+                      <button type="button" disabled={!file.url} className="portal-action" onClick={()=>void openAcademicDocument(file.kind==='TRABALHO_COMPLETO'?'trabalho-completo':'resumo-expandido',file.privateIndex)}>Ver</button>
+                      <button type="button" disabled={!file.url||legacyAcademicDownload!==null} className="portal-action shrink-0" onClick={()=>void downloadPrivateLegacyFile(file.privateIndex!)}><Download className="h-4 w-4"/>{legacyAcademicDownload===file.privateIndex?'Baixando…':'Baixar original restrito'}</button>
+                    </div>
+                  ) : null}
+                </section>;
+                })}
               </div>
             ) : (
               <>
@@ -1409,7 +1407,7 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
                 {accountView&&(publicationEditing||(canSubmitAcervo&&!isAcervoSubmitted))&&<p role="note" className="portal-instruction p-3 text-sm">A entrega e a decisão de publicação serão registradas em nome do Master.</p>}
                 {repositoryReopenNotice&&<aside role="status" className="portal-instruction p-3 text-sm"><p>{repositoryReopenNotice}</p><button type="button" disabled={isSubmittingAcervo} className="portal-action mt-2" onClick={()=>void retryRepositoryDocuments()}>Atualizar documentos</button></aside>}
                 {!isAcervoSubmitted&&!publicationEditing&&deliveryBlocker&&<p role="status" className="portal-instruction p-3 text-sm">{deliveryBlocker.error}</p>}
-                {!isAcervoSubmitted&&!publicationEditing&&!deliveryBlocker&&<aside role="status" className="portal-instruction mx-auto w-fit max-w-[calc(100%_-_1rem)] p-3 text-left text-sm sm:max-w-[calc(100%_-_2rem)]"><p className="font-semibold">Orientações</p><ul className="mt-1 list-disc space-y-1 pl-5">{ataIsArchived&&<li>A entrega final está liberada. Qualquer um dos autores pode enviar os documentos.</li>}<li>Preencha o resumo e as palavras-chave e anexe o PDF do trabalho completo. O envio do TCC é obrigatório.</li><li>A publicação do trabalho completo e do resumo expandido é opcional. Assinale a caixa de seleção correspondente ao arquivo que deseja tornar público. Se nenhuma caixa for assinalada, nenhum dos dois arquivos será publicado.</li><li>Confirme a entrega. Se você autorizar a publicação de algum arquivo, o termo de autorização será gerado automaticamente, e a ASTEN enviará por e-mail a solicitação de assinatura aos autores e ao orientador. Cada signatário deverá assinar pelo link recebido.</li></ul></aside>}
+                {!isAcervoSubmitted&&!publicationEditing&&!deliveryBlocker&&<aside role="status" className="portal-instruction mx-auto w-fit max-w-[calc(100%_-_1rem)] p-3 text-left text-sm sm:max-w-[calc(100%_-_2rem)]"><p className="font-semibold">Orientações</p><ul className="mt-1 list-disc space-y-1 pl-5">{ataIsArchived&&<li>A entrega final está liberada. Qualquer um dos autores pode enviar os documentos.</li>}<li>Preencha o resumo e as palavras-chave e anexe o PDF do trabalho completo. O envio do TCC é obrigatório.</li><li>Para o TCC, escolha “Não autorizar”, “Autorizar” ou “Autorizar com embargo”. O resumo expandido tem autorização independente, sem embargo.</li><li>Confirme a entrega. O termo incluirá somente os arquivos autorizados. Se nenhum for autorizado, não haverá termo. Quando houver termo, a Asten enviará o pedido de assinatura aos autores e ao orientador. Cada signatário deverá assinar pelo link recebido.</li></ul></aside>}
                 <fieldset disabled={acervoFieldsLocked} className={`portal-repository-grid ${acervoFieldsLocked?'portal-repository-locked':''}`}>
                                   {/* Card 2: Resumo Síntese */}
                   <div className="bg-white p-3 rounded-xl border border-slate-200/90 shadow-2xs space-y-3">
@@ -1480,23 +1478,10 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
                       {!acervoFieldsLocked&&<><button type="button" className="portal-action w-full" onClick={()=>document.getElementById('repository-upload-trabalho-completo')?.click()}><Upload className="h-4 w-4"/>Escolher arquivo</button><input id="repository-upload-trabalho-completo" aria-label="Enviar PDF do trabalho completo" type="file" accept="application/pdf,.pdf" className="hidden" disabled={acervoFieldsLocked} onChange={(e)=>{void handleAcervoPdfUpload('trabalho-completo',e.target.files?.[0]);e.target.value='';}}/></>}
                     </div>
 
-                    <label htmlFor="acervo-public-toggle" className="portal-repository-choice flex items-center gap-2.5 cursor-pointer select-none rounded-lg border border-slate-200 bg-white p-3">
-                      <input
-                        id="acervo-public-toggle"
-                        type="checkbox"
-                        checked={acervoIsPublic}
-                        onChange={(e) => {editingSectionRef.current='acervo';setAcervoIsPublic(e.target.checked);}}
-                        className="w-4 h-4 shrink-0 text-[var(--portal-brand-header)] rounded border-slate-300 focus:ring-emerald-700 cursor-pointer"
-                      />
-                      <div>
-                        <span className="text-xs font-bold text-slate-900 block">
-                          Tornar este Trabalho de TCC Público no Repositório Digital
-                        </span>
-                        <span className="text-[10.5px] text-slate-500 block">
-                          Permite consulta e visualização por alunos e comunidade acadêmica
-                        </span>
-                      </div>
-                    </label>
+                    <FullWorkPublicationField authorized={acervoIsPublic} date={publicationNotBefore}
+                      locked={acervoFieldsLocked} legacy={Boolean(process.legacyRecord)}
+                      published={acervoFieldsLocked&&process.acervo?.publicationState==='PUBLIC'}
+                      onChange={(authorized,date)=>{editingSectionRef.current='acervo';setAcervoIsPublic(authorized);setReleaseDate(date);}}/>
                     {renderRepositoryAttachment('trabalho-completo', acervoTrabalhoCompleto)}
                   </div>
                   {/* Card 3: Resumo Expandido */}
@@ -1514,48 +1499,17 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
                       {!acervoFieldsLocked&&<><button type="button" className="portal-action w-full" onClick={()=>document.getElementById('repository-upload-resumo-expandido')?.click()}><Upload className="h-4 w-4"/>Escolher arquivo</button><input id="repository-upload-resumo-expandido" aria-label="Enviar PDF do resumo expandido" type="file" accept="application/pdf,.pdf" className="hidden" disabled={acervoFieldsLocked} onChange={(e)=>{void handleAcervoPdfUpload('resumo-expandido',e.target.files?.[0]);e.target.value='';}}/></>}
                     </div>
 
-                    <label htmlFor="acervo-expanded-public-toggle" className={`portal-repository-choice flex items-center gap-2.5 select-none rounded-lg border border-slate-200 bg-white p-3 ${acervoResumoExpandido?'cursor-pointer':'cursor-not-allowed opacity-60'}`}>
-                      <input
-                        id="acervo-expanded-public-toggle"
-                        type="checkbox"
-                        checked={acervoExpandedPublic}
-                        disabled={!acervoResumoExpandido}
-                        onChange={(e) => {editingSectionRef.current='acervo';setAcervoExpandedPublic(e.target.checked);}}
-                        className="w-4 h-4 shrink-0 text-[var(--portal-brand-header)] rounded border-slate-300 focus:ring-emerald-700 cursor-pointer"
-                      />
-                      <div>
-                        <span className="text-xs font-bold text-slate-900 block">Tornar este resumo expandido público no Repositório Digital</span>
-                        <span className="text-[10.5px] text-slate-500 block">Escolha independente do trabalho completo; exige arquivo anexado.</span>
-                      </div>
-                    </label>
+                    <AbstractPublicationField authorized={acervoExpandedPublic} attached={Boolean(acervoResumoExpandido.trim())}
+                      locked={acervoFieldsLocked} onChange={authorized=>{editingSectionRef.current='acervo';setAcervoExpandedPublic(authorized);}}/>
                     {renderRepositoryAttachment('resumo-expandido', acervoResumoExpandido)}
                   </div>
 
 
                 </fieldset>
-                {!process.legacyRecord&&(acervoIsPublic||acervoExpandedPublic)&&
-                  <PublicationDateField full={acervoIsPublic} expanded={acervoExpandedPublic} date={publicationNotBefore}
-                    locked={acervoFieldsLocked} published={acervoFieldsLocked&&process.acervo?.publicationState==='PUBLIC'}
-                    onChange={date=>{editingSectionRef.current='acervo';setReleaseDate(date);}}/>}
-                {pendingTerm&&<details className="portal-publication-date">
-                  <summary className="cursor-pointer font-semibold">Aplicar embargo e substituir termo pendente</summary>
-                  <label>Primeiro dia de acesso público
-                    <input type="date" min={publicationDay()} value={embargoDraft} onChange={e=>setEmbargoDraft(e.target.value)}/>
-                  </label>
-                  {validPublicationDate(embargoDraft)&&embargoDraft>publicationDay()&&<p>{embargoNotice(embargoDraft)}</p>}
-                  <button type="button" className="portal-action" disabled={publicationBusy||!validPublicationDate(embargoDraft)||embargoDraft<=publicationDay()} onClick={()=>void replaceTerm()}>Conferir substituição</button>
-                </details>}
-                {/* Card 5: Visibilidade & Ação de Salvar */}
                 <div className="space-y-3">
-
-
-
-
-
-
                   <div className="flex justify-center py-2 text-center" aria-label="Confirmação da entrega final">
                     {publicationEditing?<><button type="button" className="portal-action mr-2" disabled={publicationBusy||Boolean(acervoUploading)} onClick={()=>{setPublicationEditing(false);editingSectionRef.current=null;void loadData({quiet:true});}}>Cancelar</button><button type="submit" className="portal-action portal-button-primary" disabled={acervoFieldsLocked}><Save className="h-4 w-4"/>{isSubmittingAcervo?'Salvando…':'Salvar alterações'}</button></>:isAcervoSubmitted ? <>
-                      {canSubmitAcervo&&process.status!=='CONCLUIDO'&&!documentSignatureCompleted(signatureJobs,process.id,'DECLARACAO')&&<button type="button" disabled={isSubmittingAcervo} className="portal-action" onClick={()=>void handleReopenRepository()}>Editar entrega</button>}
+                      {canSubmitAcervo&&process.status!=='CONCLUIDO'&&!documentSignatureCompleted(signatureJobs,process.id,'DECLARACAO')&&<button type="button" disabled={isSubmittingAcervo} className="portal-action" onClick={()=>void handleReopenRepository()}>Editar entrega{process.acervo?.publishFullWork||process.acervo?.publishExpandedAbstract?' e refazer termo':''}</button>}
                     </> : <>
                       {canSubmitAcervo ? <button type="submit" disabled={acervoFieldsLocked} className="portal-action portal-button-primary"><Save className="h-4 w-4"/>{isSubmittingAcervo?'Confirmando entrega…':'Confirmar entrega e ir para documentos'}</button> : <p className="text-xs">A confirmação da entrega é feita por um dos autores.</p>}
                     </>}
@@ -1571,7 +1525,9 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
 
       </div>
       {localFormat.showStateMachine !== false && (
-        <EtapaProgressBar currentEtapa={process.etapaAtual} phase={process.displayPhase} termWaived={process.termWaived} historical={process.legacyRecord} />
+        <EtapaProgressBar currentEtapa={process.etapaAtual} phase={process.displayPhase}
+          closed={!process.closureEmailPending && (process.status==='CONCLUIDO'||process.etapaAtual==='CONCLUIDO')}
+          termWaived={process.termWaived} historical={process.legacyRecord} />
       )}
       </section>
 
@@ -1581,15 +1537,13 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
 
       {/* Audit Log Modal (Full dialog view via gear) */}
       {govbrDocument&&signatureAccessConfirmed&&!signatureRequiresInstitutionalLogin&&<GovbrSignatureModal process={process} participantEmail={normEmail} documentType={govbrDocument.type as 'ATA'|'TERMO'|'DECLARACAO'} canApprove={isMasterAdmin&&!govbrDownloadOnly} downloadOnly={govbrDownloadOnly} initialJob={frozenGovbrDownloadJob(process.id,govbrDocument.type,signatureDocumentRevision(process,govbrDocument.type),govbrDocument.currentVersion,signatureJobs,normEmail)||signatureJobs.find(job=>job.documentType===govbrDocument.type&&job.provider==='GOV_BR'&&job.sourceDataRevision===signatureDocumentRevision(process,govbrDocument.type)&&job.status!=='CANCELED')} onChange={()=>void loadData({quiet:true})} onClose={()=>setGovbrDocument(null)}/>}
-      <PortalModalShell zIndexClass="z-[1000002]" open={downloadPicker} onClose={()=>setDownloadPicker(false)} title="Baixar documentos" icon={Download} maxWidthClass="max-w-lg" bodyClassName="p-4" footer={<div className="flex justify-end gap-2"><button type="button" className="portal-action" onClick={()=>setDownloadPicker(false)}>Fechar</button><button type="button" disabled={isDownloadingDocuments||!selectedDownloads.length} className="portal-action" onClick={()=>void handleDownloadDocuments()}>{isDownloadingDocuments?'Preparando…':'Baixar selecionados'}</button></div>}>
-        <div className="space-y-2">
-          {downloadOptions.map(option => <label key={option.type} className="flex items-center gap-2 rounded-lg border p-3">
-            <input type="checkbox" checked={downloadSelection.includes(option.type)}
-              onChange={event => setDownloadSelection(current => event.target.checked ? [...current,option.type] : current.filter(type => type !== option.type))}/>
-            <span>{option.title}<small className="block">{option.detail}</small></span>
-          </label>)}
-        </div>
-      </PortalModalShell>
+      {downloadPicker === legacyAccessKey && exportTabs.length > 0 && (
+        <ProcessDownloadDialog activeTab={activeTab} onClose={() => setDownloadPicker('')}
+          input={{process, receipts:receiptItems, format:localFormat, readOnly,
+            documents:documents.map(doc => ({...doc, signatureChecklist:documentPresentation(doc).signers})),
+            master:isAuthenticated && isMasterAdmin, privateLegacy:privateLegacyData, sections:exportTabs,
+            legacyEvaluation:isAuthenticated && process.canAccessLegacyEvaluation === true}} />
+      )}
       {showAuditLogModal && !readOnly && (
         <div
           className="portal-modal-backdrop fixed inset-0 z-[1000001] flex items-center justify-center p-4"

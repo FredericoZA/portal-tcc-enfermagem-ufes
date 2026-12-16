@@ -279,6 +279,10 @@ export interface ProcessData {
   titulo: string;
   etapaAtual: ProcessEtapa;
   displayPhase?:number;
+  /** Public detail only. Never used for authentication, notifications or signatures. */
+  institutionalContacts?: Partial<Record<'aluno1' | 'aluno2' | 'aluno3' | 'orientador', string>>;
+  /** Archived process awaiting acceptance of its closing email. Older records remain closed. */
+  closureEmailPending?:boolean;
   termWaived?:boolean;
   status: ProcessStatus;
   createdByEmail: string;

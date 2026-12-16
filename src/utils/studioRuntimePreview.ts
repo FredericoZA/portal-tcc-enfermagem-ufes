@@ -38,8 +38,8 @@ export function studioEmailPreview(studio:Partial<IntegrationStudioSettings>,id:
   process.defesa.localStatus='CONFIRMADO';
   process.defesa.localConfirmedAt='2026-11-05T13:00:00Z';
   process.defesa.invitationSentAt='2026-11-05T13:05:00Z';
-  process.avaliacao={...process.avaliacao,status:'CONCLUIDO',resultadoLabel:'Aprovado'};
-  process.acervo={submittedAt:'2026-11-24T14:00:00Z',publishFullWork:false,publishExpandedAbstract:false};
+  process.avaliacao={...process.avaliacao,status:'CONCLUIDO',resultadoLabel:'Aprovado',submittedAt:'2026-11-20T19:00:00Z'};
+  process.acervo={submittedAt:'2026-11-24T14:00:00Z',publishFullWork:true,publishExpandedAbstract:false,publicationNotBefore:'2029-01-01'};
   process.completedAt='2026-11-25T15:00:00Z';
  }
  let audience:ReturnType<typeof configuredEmailAudience>,recipientError:string|undefined;
@@ -50,7 +50,9 @@ export function studioEmailPreview(studio:Partial<IntegrationStudioSettings>,id:
   audience={to:[],cc:[]};
   recipientError=error instanceof Error?error.message:'Confira os papéis destinatários da mensagem.';
  }
- return {...processEmailMessage({process,recipient:audience?.to?.[0]||'mariana@example.invalid',subject:String(selected?.subject||''),text:String(selected?.body||''),templateId,eventCode,baseUrl:'https://portal.example.invalid',courseName:studio.brandKit?.courseName||'Curso de Graduação em Enfermagem e Obstetrícia',studio,departmentUrl}),...(audience?{to:audience.to,cc:audience.cc}:{}),...(recipientError?{recipientError}:{})};
+ return {...processEmailMessage({process,
+  closureDates:id==='email-conclusao'?{ATA:'2026-11-21T15:00:00Z',TERMO:'2026-11-25T12:00:00Z',DECLARACAO:'2026-11-25T14:59:00Z'}:undefined,
+  recipient:audience?.to?.[0]||'mariana@example.invalid',subject:String(selected?.subject||''),text:String(selected?.body||''),templateId,eventCode,baseUrl:'https://portal.example.invalid',courseName:studio.brandKit?.courseName||'Curso de Graduação em Enfermagem e Obstetrícia',studio,departmentUrl}),...(audience?{to:audience.to,cc:audience.cc}:{}),...(recipientError?{recipientError}:{})};
 }
 /** Start customization from the effective message, retaining live variables rather than sample identities. */
 export function studioEditableEmail(studio:Partial<IntegrationStudioSettings>,id:string){

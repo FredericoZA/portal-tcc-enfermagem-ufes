@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {publicationDay,publicationDateError,publicationDue} from '../../src/utils/publicationDate';
+import {publicationDay,publicationDateError,publicationDue,earliestEmbargoRelease} from '../../src/utils/publicationDate';
 import {canRelease,releaseScheduledPublications} from './scheduledPublication';
 import {publicFileAuthorized} from './publicationAccess';
 import {workflowRetryBlocker} from './retryEligibility';
@@ -33,6 +33,9 @@ test('data civil em Brasília, prazo opcional e datas inválidas',()=>{
   assert.equal(publicationDue(value,midnight),false);
  }
  assert.equal(publicationDateError('2028-02-29',true,midnight),undefined);
+ assert.equal(earliestEmbargoRelease(midnight),'2028-01-02');
+ assert.equal(earliestEmbargoRelease(new Date('2028-01-01T02:59:59Z')),'2028-01-01');
+ assert.match(publicationDateError('2028-01-01',true,midnight)!,/data futura/);
  assert.ok(publicationDateError('2027-12-31',true,midnight));
  assert.ok(publicationDateError('2028-01-01',false,midnight));
 });
@@ -116,4 +119,22 @@ test('embargo até 31/12/2028 inclusive e liberação em Brasília só com termo
  assert.equal(canRelease(p,jobs,midnight),true);
  jobs[1].sourceDataRevision=1;
  assert.equal(canRelease(p,jobs,midnight),false);
+});
+
+test('resumo independente exige autorização, sincronização, termo vigente e conclusão',()=>{
+ const {p,jobs}=fixture();
+ Object.assign(p.acervo,{publicationNotBefore:'2099-01-01',publishExpandedAbstract:true,
+  resumoExpandidoFileId:'abstract',resumoExpandidoSha256:'a'.repeat(64),publicExpandedAbstractFileId:'abstract',
+  publicFullWorkFileId:'private',publicationSyncedAt:'2026-12-16'});
+ const summary=()=>publicFileAuthorized(p,jobs,'resumo-expandido');
+ assert.equal(summary(),true);
+ assert.equal(publicFileAuthorized(p,jobs,'trabalho-completo'),false);
+ for(const field of ['publishExpandedAbstract','authorizationConfirmedAt','publicationSyncedAt','publicExpandedAbstractFileId','resumoExpandidoSha256']){
+   const old=p.acervo[field]; delete p.acervo[field]; assert.equal(summary(),false,field); p.acervo[field]=old;
+ }
+ p.status='AGUARDANDO_ASSINATURA';
+ assert.equal(summary(),false);
+ p.status='CONCLUIDO';
+ jobs[1].status='CANCELED';
+ assert.equal(summary(),false);
 });

@@ -12,7 +12,8 @@ export function buildRecoveryQueue(input:{processes:ProcessData[];runs:WorkflowR
     if(input.jobs.some(other=>other.processId===job.processId&&other.documentType===job.documentType&&other.provider===job.provider&&other.status!=='CANCELED'&&other.documentVersion>job.documentVersion))continue;
     if(!['PROVIDER_ERROR','WAITING_INTEGRATION','DRIVE_SYNC_PENDING','SIGNED','SENDING'].includes(job.status)
       &&!(job.documentType==='ATA'&&job.provider==='ASTEN'&&job.status==='QUEUED'))continue;
-    const ambiguous=['UNCERTAIN','CREATING'].includes(job.providerCreationState||'');
+    const ambiguous=['UNCERTAIN','CREATING'].includes(job.providerCreationState||'')
+      ||(job.provider==='ASTEN'&&['SENDING','UNCERTAIN','SENT'].includes(job.providerDispatchState||''));
     const reconcile=Boolean(job.providerEnvelopeId)&&(ambiguous||['SIGNED','DRIVE_SYNC_PENDING','SENDING'].includes(job.status));
     add({id:job.id,kind:'SIGNATURE',processId:job.processId,title:job.documentTitle||job.documentType,state:job.status,reason:job.lastError||(ambiguous?'Resultado Asten ambíguo: confira o envelope antes de reenviar.':'Documento aguarda integração.'),retryPath:ambiguous&&!job.providerEnvelopeId?undefined:`/api/signatures/jobs/${encodeURIComponent(job.id)}/${reconcile?'reconcile':'retry'}`,actionLabel:reconcile?'Consultar Asten e arquivar':job.documentType==='ATA'&&job.provider==='ASTEN'?'Retomar assinatura da ata pela ASTEN':'Retomar envio',completedActions:[job.providerEnvelopeId?'Envelope criado':'',job.driveUnsignedFileId?'PDF gerado no Drive':'',job.driveSignedFileId?'PDF assinado no Drive':''].filter(Boolean)});
   }

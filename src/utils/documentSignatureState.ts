@@ -80,7 +80,7 @@ export function processWithPendingAtaStage(process:ProcessData,jobs:SignatureJob
 
 /** Only the phase number is exposed to the calendar. Never expose provider details. */
 export function processPhase(p:ProcessData,jobs:readonly SignatureJob[]):number {
- if(p.status==='CONCLUIDO'||p.etapaAtual==='CONCLUIDO')return 13;
+ if(p.status==='CONCLUIDO'||p.etapaAtual==='CONCLUIDO')return 12;
  const early={CADASTRO:1,AGENDAMENTO:2,CONFIRMACAO_LOCAL:2,CONVITE:3,DEFESA:4,AVALIACAO:5};
  if(Object.hasOwn(early,p.etapaAtual))return early[p.etapaAtual as keyof typeof early];
  const current=(type:'TERMO'|'DECLARACAO')=>jobs.filter(j=>j.processId===p.id&&j.documentType===type&&j.status!=='CANCELED'

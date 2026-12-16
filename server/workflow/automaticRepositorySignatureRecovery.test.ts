@@ -64,3 +64,31 @@ test('bloqueio de modelo não repete o envio até a revisão mudar',()=>{
  delete process.astenSignatureIntent.failedModelVersion;
  assert.equal(canRecoverRepositorySignature(process,jobs,true,Date.now(),5),false);
 });
+
+test('declaração cuja preparação falhou pode reutilizar o próprio rascunho após o intervalo',()=>{
+ const {process,jobs}=fixture();
+ process.astenSignatureIntent.documentType='DECLARACAO';
+ process.acervo.publishFullWork=false;
+ const declaration={processId:process.id,documentType:'DECLARACAO',sourceDataRevision:2,provider:'ASTEN',providerEnvelopeId:'123',
+   providerCreationState:'CONFIRMED',status:'PROVIDER_ERROR',providerDispatchState:'PENDING'};
+ assert.equal(canRecoverRepositorySignature(process,[...jobs,declaration],true),true);
+ for(const providerDispatchState of ['SENDING','UNCERTAIN']){
+   assert.equal(canRecoverRepositorySignature(process,[...jobs,{...declaration,providerDispatchState}],true),false);
+ }
+});
+
+test('a recuperação distingue uma criação interrompida de um encaminhamento em curso',()=>{
+ const {process,jobs}=fixture(),now=Date.parse('2026-11-08T13:00:00Z');
+ const current={id:'term',processId:process.id,documentType:'TERMO',sourceDataRevision:2,status:'SENDING',provider:'ASTEN',
+   providerCreationState:'CREATING',updatedAt:new Date(now-120000).toISOString()};
+ const allowed=(patch:Record<string,unknown>)=>canRecoverRepositorySignature(process,[...jobs,{...current,...patch}],true,now);
+ assert.equal(allowed({}),true);
+ const draft={providerCreationState:'CONFIRMED',providerEnvelopeId:'123',providerDispatchState:'PENDING'};
+ assert.equal(allowed(draft),true);
+ assert.equal(allowed({...draft,providerDispatchState:'SENDING'}),false);
+ assert.equal(allowed({...draft,updatedAt:new Date(now).toISOString()}),false);
+ for(const change of [{updatedAt:'invalid'},{updatedAt:new Date(now).toISOString()},{providerEnvelopeId:'123'},
+    {providerCreationState:'UNCERTAIN'},{providerDispatchState:'SENDING'},{providerDispatchState:'UNCERTAIN'}]){
+    assert.equal(allowed(change),false);
+ }
+});

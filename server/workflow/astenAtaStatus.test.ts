@@ -75,3 +75,13 @@ test('fallback de termo/declaração ignora remoção, versão antiga, provedor 
   assert.equal(astenStatusCheckDue(process,job,[...jobs,competing],now),false);
  }
 });
+
+test('uma falha após reservar o envio só habilita leitura do envelope confirmado e atual',()=>{
+ const now=Date.parse('2026-11-07T15:00:00Z'),process=finalProcess(),ata=completedAta(process.id);
+ const job:SignatureJob={...pending(process,'TERMO',now),status:'PROVIDER_ERROR',providerCreationState:'CONFIRMED',providerDispatchState:'UNCERTAIN'};
+ const due=(patch:Partial<SignatureJob>)=>astenStatusCheckDue(process,{...job,...patch},[ata,job],now);
+ assert.ok(due({}));assert.ok(due({providerDispatchState:'SENDING'}));
+ assert.ok(!due({status:'SENDING'}));assert.ok(!due({providerDispatchState:'PENDING'}));
+ assert.ok(!due({providerCreationState:'UNCERTAIN'}));assert.ok(!due({sourceDataRevision:8}));
+ assert.ok(!due({updatedAt:new Date(now).toISOString()}));
+});

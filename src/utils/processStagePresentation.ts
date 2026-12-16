@@ -1,4 +1,5 @@
 import type {ProcessEtapa} from '../types';
+const COMPLETED_STEP = { code: 'CONCLUIDO', label: 'Concluído', description: 'Fluxo acadêmico e documental finalizado.' } as const;
 export const ETAPAS_CONFIG: { code: ProcessEtapa; label: string; description: string }[] = [
   { code: 'CADASTRO', label: 'Cadastro', description: 'Dados do trabalho cadastrados no Portal.' },
   { code: 'AGENDAMENTO', label: 'Agendamento', description: 'Data, horário e local da defesa em confirmação.' },
@@ -7,7 +8,7 @@ export const ETAPAS_CONFIG: { code: ProcessEtapa; label: string; description: st
   { code: 'AVALIACAO', label: 'Conceito e Ata', description: 'Registro do conceito deliberado pela banca e da ata da defesa.' },
   { code: 'ASSINATURA', label: 'Assinaturas', description: 'Documentos encaminhados para assinatura eletrônica.' },
   { code: 'DOCUMENTOS', label: 'Documentos', description: 'Documentos finais gerados, assinados, enviados ao repositório e arquivados.' },
-  { code: 'CONCLUIDO', label: 'Concluído', description: 'Fluxo acadêmico e documental finalizado.' },
+  COMPLETED_STEP,
 ];
 
 export const ETAPA_PROGRESS_ALIAS: Partial<Record<ProcessEtapa, ProcessEtapa>> = {
@@ -21,6 +22,7 @@ export const ETAPA_CURRENT_LABEL: Partial<Record<ProcessEtapa, string>> = {
 };
 
 /** Presentation only. Persisted workflow codes continue to control permissions and actions. */
+export const CLOSING_LABEL = 'Em encerramento';
 export const PROCESS_PHASES = [
   ...ETAPAS_CONFIG.slice(0,5),
   {code:'ATA_SIGN',label:'Assinatura da ata',description:'Coleta das assinaturas da ata e conferência do PDF.'},
@@ -29,6 +31,5 @@ export const PROCESS_PHASES = [
   {code:'TERM_SIGN',label:'Assinatura do termo',description:'Assinaturas dos autores e da orientação.'},
   {code:'DECLARATION',label:'Emissão da declaração',description:'Preparação da declaração de participação na banca.'},
   {code:'DECLARATION_SIGN',label:'Assinatura da declaração',description:'Assinatura da presidência da comissão.'},
-  {code:'ARCHIVE',label:'Arquivamento',description:'Conferência dos documentos assinados e encerramento.'},
-  ETAPAS_CONFIG[7]
+  COMPLETED_STEP,
 ];

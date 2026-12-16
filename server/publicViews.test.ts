@@ -162,3 +162,21 @@ test('repository venue labels do not change the operational reservation location
   assert.equal(publicCalendarView(process).defesa.local, process.defesa.local);
   assert.match(process.defesa.local, /CCS\/UFES$/);
 });
+
+test('aviso público acompanha o processo sem revelar o original embargado',()=>{
+ const p=processData();
+ Object.assign(p.acervo!,{publishFullWork:true,publishExpandedAbstract:true,submittedAt:p.updatedAt,
+   authorizationConfirmedAt:p.updatedAt,publicationState:'SCHEDULED',publicationNotBefore:'2099-01-01',
+   publicationSyncedAt:p.updatedAt,publicFullWorkFileUrl:'private-stale-link',
+   publicExpandedAbstractFileId:'private-abstract-id',publicExpandedAbstractFileUrl:'/resumo'});
+ const view=publicRepositoryView(p);
+ assert.match(view.acervo.fullWorkLabel,/31\/12\/2098/);
+ assert.equal(view.acervo.trabalhoCompletoFileUrl,undefined);
+ assert.equal(view.acervo.resumoExpandidoFileUrl,'/resumo');
+ assert.doesNotMatch(JSON.stringify(view),/private-stale-link/);
+ p.status='AGUARDANDO_ASSINATURA';
+ assert.equal(publicCalendarView(p).acervo?.publicationNotBefore,'2099-01-01');
+ assert.equal(publicRepositoryView(p).acervo.resumoExpandidoFileUrl,undefined);
+ p.acervo!.publicationWithdrawnAt=p.updatedAt;
+ assert.equal(publicRepositoryView(p).acervo.publicationNotBefore,undefined);
+});

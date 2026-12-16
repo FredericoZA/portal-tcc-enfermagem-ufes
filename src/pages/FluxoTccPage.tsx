@@ -89,6 +89,7 @@ const phases = [
     details: [
       'Informe o resumo e exatamente cinco palavras-chave. Anexe o PDF final do TCC, obrigatório para os trabalhos novos. O resumo expandido é opcional.',
       'Escolha separadamente se autoriza publicar o trabalho completo, o resumo expandido, ambos ou nenhum. Entregar o TCC não significa autorizar sua publicação.',
+      'Para o TCC, escolha “Não autorizar”, “Autorizar” ou “Autorizar com embargo”. Se houver embargo, informe o primeiro dia de acesso público. Para o resumo expandido, escolha “Autorizar” ou “Não autorizar”, sem embargo. O termo mostra apenas os itens autorizados. Se não autorizar nenhum, o Portal dispensa o termo.',
       'Use Confirmar entrega e ir para documentos. Para corrigir enquanto a etapa permitir, use Editar entrega e informe o motivo. Confirme novamente as escolhas de publicação; uma nova autorização exige novo termo e novas assinaturas.',
       'Após a conclusão, os autores vinculados e o Master podem clicar no botão vermelho Alterar publicação dos arquivos, no canto superior direito do Repositório acadêmico. O mesmo formulário libera as escolhas de publicação e a substituição dos PDFs. Nos legados, somente o Master pode fazer essa alteração. A restrição retira o termo anterior da versão vigente. Uma nova liberação exige novo termo assinado por todos os autores e pelo orientador. O PDF do termo anterior é excluído do Drive após a confirmação da alteração.',
     ],
@@ -134,7 +135,8 @@ const phases = [
     summary: 'O Portal conclui o processo após o arquivamento dos documentos obrigatórios.',
     details: [
       'Autores, orientador, banca e presidência recebem o aviso final. Os documentos disponíveis podem ser consultados por Ver e Baixar PDF.',
-      'A consulta pública não exige login. E-mails e outros dados pessoais permanecem restritos; os arquivos acadêmicos dependem da autorização de publicação.',
+      'O embargo não adia a declaração nem o encerramento. O e-mail final e a ficha pública mostram o prazo. Na data indicada, o Portal libera automaticamente o PDF do TCC para leitura por link.',
+      'A consulta pública não exige login. Cada arquivo acadêmico depende de sua própria autorização de publicação.',
       'Após a assinatura da declaração ou a conclusão, a entrega não pode mais ser editada. O histórico permanece vinculado ao protocolo.',
     ],
     gate: 'Nenhuma entrega, assinatura ou conferência obrigatória pendente.',

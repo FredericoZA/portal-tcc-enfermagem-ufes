@@ -10,7 +10,7 @@ export function pendingTermForEmbargo(p:ProcessData,jobs:SignatureJob[],request:
   if(!validPublicationDate(release)||release<=publicationDay(now)||p.dataRevision!==request.revision||
      p.legacyRecord||p.status!=='AGUARDANDO_ASSINATURA'||!ataArchived(p,jobs)||p.astenSignatureIntent||
      !a?.submittedAt||!a.authorizationConfirmedAt||a.publicationWithdrawnAt||a.publicationChange||
-     (!a.publishFullWork&&!a.publishExpandedAbstract)||a.publicationSyncedAt||a.publicationState==='PUBLIC'||
+     !a.publishFullWork||a.publicationSyncedAt||a.publicationState==='PUBLIC'||
      a.publicFullWorkFileId||a.publicExpandedAbstractFileId||a.publicFullWorkFileUrl||a.publicExpandedAbstractFileUrl||
      (a.publishFullWork&&!a.trabalhoCompletoFileId)||(a.publishExpandedAbstract&&!a.resumoExpandidoFileId))return;
   const active=jobs.filter(j=>j.processId===p.id&&j.status!=='CANCELED'&&j.documentType!=='ATA');

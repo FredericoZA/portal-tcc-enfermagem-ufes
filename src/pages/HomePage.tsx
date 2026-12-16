@@ -1,3 +1,4 @@
+import { EmbargoNote } from '../components/EmbargoNote';
 import { displayParticipantInstitution, matchesParticipantInstitution } from '../utils/institutionName';
 import {academicName} from '../utils/personPresentation';
 import {matchesRepositoryQuery} from '../utils/repositoryQuery';
@@ -1384,6 +1385,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
               <div className={`${defStyles.cellWrapClass} ${alignClass} ${defStyles.cellFontSizeClass}`} title={proc.titulo}>
                 {formatCellText('titulo', proc.titulo, defensesTextFormat, '')}
               </div>
+              <EmbargoNote process={proc}/>
             </td>
           );
         case 'aluno1':
@@ -1778,7 +1780,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
                               data-reservation-status={isDefenseReservationPending(proc) ? 'pending' : undefined}
                               title={formatDefenseCalendarSummary(proc, 160)}
                             >
-                              <span className="portal-calendar-defense-primary">{summary.time}<PendingDefenseConfirmationNote process={proc} /> · {summary.title}</span>
+                              <span className="portal-calendar-defense-primary">{summary.time}<PendingDefenseConfirmationNote process={proc} /> · {summary.title}</span><EmbargoNote process={proc}/>
                               {summary.secondary && <span className="portal-calendar-defense-secondary">{summary.secondary}</span>}
                               <span className="portal-calendar-defense-secondary font-semibold">{summary.location}</span>
                             </span>
@@ -1965,6 +1967,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
                                   }}
                                   title="Clique para abrir todas as configurações e ficha do TCC"
                                 >
+                                  <EmbargoNote process={proc}/>
                                   {/* Header: Time & Protocol */}
                                   {showTopRow && (
                                     <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-200 text-xs">
@@ -2433,6 +2436,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
                         aria-label={`${label}. ${status}`}>
                         <DocumentEnvelope status={status === 'Presente' ? 'available' : status === 'Ausente' ? 'absent' : 'restricted'} />
                       </span>}
+                  {(colKey==='docTccCompleto'||colKey==='docTermo')&&<EmbargoNote compact process={proc}/>}
                 </td>
               );
             }
@@ -2470,6 +2474,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
                       {formatCellText('titulo', proc.titulo, acervoTextFormat, '')}
                       <PendingDefenseConfirmationNote process={proc} />
                     </div>
+                    <EmbargoNote process={proc}/>
                   </td>
                 );
               case 'aluno1':
@@ -2782,7 +2787,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
 
               <div>
                 <span className="font-bold text-slate-500 normal-case text-[10px] block">Título do Trabalho:</span>
-                <p className="font-extrabold text-sm text-slate-900 leading-snug">{formatTccTitle(selectedLibDoc.titulo)}<PendingDefenseConfirmationNote process={selectedLibDoc} /></p>
+                <p className="font-extrabold text-sm text-slate-900 leading-snug">{formatTccTitle(selectedLibDoc.titulo)}<PendingDefenseConfirmationNote process={selectedLibDoc} /></p><EmbargoNote process={selectedLibDoc}/>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-slate-50 p-3 rounded border border-slate-200">

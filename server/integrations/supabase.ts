@@ -208,7 +208,7 @@ export async function finishAstenAtaRecovery(check: AstenAtaRecoveryCheck, outco
   if (!response.ok) throw new Error(`Falha ao registrar a conferência da ata (${response.status}).`);
 }
 
-export async function readAstenAtaDispatchCheckpoint(job: SignatureJob) {
+export async function readAstenDispatchCheckpoint(job: SignatureJob) {
   const url = new URL(`${supabaseUrl()}/rest/v1/portal_asten_dispatch_claims`);
   url.search = new URLSearchParams({
     select: 'state,provider_envelope_id,provider_envelope_hash',
@@ -216,7 +216,7 @@ export async function readAstenAtaDispatchCheckpoint(job: SignatureJob) {
     content_sha256: `eq.${job.contentSha256}`,
   }).toString();
   const response = await fetch(url.toString(), {headers: adminHeaders(), signal: AbortSignal.timeout(8_000)});
-  if (!response.ok) throw new Error(`Falha ao confirmar a reserva da ata (${response.status}).`);
+  if (!response.ok) throw new Error(`Falha ao confirmar a reserva do envelope (${response.status}).`);
   const rows = await response.json() as Array<{
     state: 'PREPARED' | 'CLAIMED' | 'UNCERTAIN' | 'ENVELOPE_CREATED' | 'DISPATCHED';
     provider_envelope_id: string | null;
@@ -263,6 +263,47 @@ export async function startPreparedAstenEnvelopeDispatch(input:{idempotencyKey:s
   const value:unknown=await response.json();
   const payload=Array.isArray(value)?value[0]:value;
   if(!payload||typeof payload!=='object'||(payload as {outcome?:unknown}).outcome!=='STARTED')throw new Error('O Supabase não confirmou o início exclusivo da criação Asten.');
+}
+
+// Verify that the forward migration is present before creating a remote draft.
+export async function astenForwardReceiptReady():Promise<boolean>{
+  const response=await fetch(supabaseUrl()+'/rest/v1/portal_asten_dispatch_claims?select=forward_started_at&limit=0',{
+    headers:adminHeaders(),redirect:'error',signal:AbortSignal.timeout(6000)
+  });
+  return response.ok&&Array.isArray(await response.json());
+}
+
+// A retry of this RPC can recover a lost acknowledgment, never replay a
+// provider request. Each invocation owns a fresh ID, kept only in memory.
+export async function startAstenForward(job:SignatureJob,revision:number|null){
+  if(!getSupabaseRuntimeStatus().durablePersistenceReady||!Number.isSafeInteger(revision)||!job.providerEnvelopeId){
+    throw new Error('Não foi possível confirmar a revisão do encaminhamento.');
+  }
+  const body=JSON.stringify({
+    p_expected_revision:revision,p_idempotency_key:job.idempotencyKey,p_job_external_id:job.id,
+    p_content_sha256:job.contentSha256,p_envelope_id:job.providerEnvelopeId,
+    p_envelope_hash:job.providerEnvelopeHash??null,p_attempt_id:randomUUID()
+  });
+  for(let attempt=0;attempt<2;attempt++){
+    let result:unknown;
+    try{
+      const response=await fetch(supabaseUrl()+'/rest/v1/rpc/portal_start_asten_forward',{
+        method:'POST',headers:adminHeaders(),body,signal:AbortSignal.timeout(6_000)
+      });
+      if(!response.ok){
+        if(response.status>=500&&attempt===0)continue;
+        throw new Error('O Supabase não confirmou a reserva do encaminhamento ('+response.status+').');
+      }
+      result=await response.json();
+    }catch(error){
+      if(attempt===0&&error instanceof Error&&['TimeoutError','AbortError','TypeError','SyntaxError'].includes(error.name))continue;
+      throw error;
+    }
+    if(result==='STARTED'||result==='DISPATCHED'||result==='UNCERTAIN')return result;
+    if(result==='STALE')throw new Error('A revisão do Portal mudou antes do envio. Atualize o processo.');
+    throw new Error('A reserva não corresponde ao documento e ao envelope atuais.');
+  }
+  throw new Error('A reserva do encaminhamento permanece sem confirmação.');
 }
 
 export async function updateAstenEnvelopeDispatch(input:{idempotencyKey:string;state:'UNCERTAIN'|'ENVELOPE_CREATED'|'DISPATCHED';claimToken?:string;providerEnvelopeId?:string;providerEnvelopeHash?:string;errorCode?:string}):Promise<void>{

@@ -438,7 +438,6 @@ export const apiClient = {
   }) => fetchApi<WorkflowProcessResponse & {documents?:ProcessDocument[]}>(`/api/processes/${encodeURIComponent(id)}/evaluation`,{
     method:'POST',timeoutMs:LONG_REQUEST_TIMEOUT_MS,body:JSON.stringify(data),
   }),
-  replacePendingTerm:(id:string,jobId:string,revision:number,release:string)=>fetchApi<{sent:boolean}>(`/api/processes/${encodeURIComponent(id)}/repository/embargo`,{method:'POST',body:JSON.stringify({jobId,revision,release})}),
   reopenRepository:(id:string,reason:string)=>fetchApi<ProcessData>(`/api/processes/${encodeURIComponent(id)}/repository/reopen`,{method:'POST',body:JSON.stringify({reason})}),
   preparePublicationFileEdit:(id:string,expectedRevision:number)=>fetchApi<import('../types/publicationChoice').PublicationChoiceView>(`/api/processes/${encodeURIComponent(id)}/publication-choice/edit`,{method:'POST',body:JSON.stringify({expectedRevision}),timeoutMs:LONG_REQUEST_TIMEOUT_MS}),
   getPublicationChoice:(id:string)=>fetchApi<import('../types/publicationChoice').PublicationChoiceView>(`/api/processes/${encodeURIComponent(id)}/publication-choice`),

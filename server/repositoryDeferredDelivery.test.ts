@@ -86,7 +86,8 @@ test('primeira barreira durável falha sem202nemagendamento',async()=>{
 
 test('entrega valida a data, salva o prazo e solicita o termo imediatamente',async()=>{
  for(const body of [{publicationNotBefore:'2020-01-01'},{publicationNotBefore:'2099-02-29'},
-   {publicationNotBefore:'2099-01-01',publishFullWork:false},{publicationNotBefore:null}]){
+   {publicationNotBefore:'2099-01-01',publishFullWork:false},
+   {publicationNotBefore:'2099-01-01',publishFullWork:false,publishExpandedAbstract:true},{publicationNotBefore:null}]){
    const h=harness();
    assert.equal((await h.request(body)).code,400);
    assert.equal(h.calls.persist,0);

@@ -41,3 +41,10 @@ test('consulta parcial confirma apenas os signatários do envelope e preserva ev
   await assert.rejects(readAstenSignatureState(job,token),/divergem/);
   assert.equal(fetch.mock.callCount(),6);
 });
+
+test('um rascunho não confirma envio mesmo com signatários cadastrados',async t=>{
+  const job={providerEnvelopeId:'123',status:'PROVIDER_ERROR',signers:[]} as unknown as SignatureJob;
+  const fetch=t.mock.method(globalThis,'fetch',async()=>Response.json({Envelope:{id:123,status:1}}));
+  await assert.rejects(readAstenSignatureState(job,'fake-asten-token-for-tests-123456789'),/não confirmou o encaminhamento/);
+  assert.equal(fetch.mock.callCount(),1);
+});

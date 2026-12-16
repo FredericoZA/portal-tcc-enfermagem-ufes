@@ -213,3 +213,22 @@ test('última assinatura posterior à data libera no arquivamento sem aguardar o
   await h.finish();
   assert.equal(h.published.length,1);
 });
+
+test('com ambos autorizados, o termo arquivado prepara apenas o resumo enquanto vigora o embargo',async()=>{
+  const h=harness();
+  const a=h.p.acervo!;
+  a.publicationNotBefore=a.publicationChange!.publicationNotBefore='2099-01-01';
+  a.publishExpandedAbstract=a.publicationChange!.publishExpandedAbstract=true;
+  a.resumoExpandidoFileId='abstract-fixture';
+  a.resumoExpandidoSha256='b'.repeat(64);
+  await h.finish();
+  assert.equal(h.job.postArchivePending,undefined);
+  assert.equal(a.publicationChange!.status,'COMPLETED');
+  assert.equal(h.p.status,'CONCLUIDO');
+  assert.equal(h.p.acervo!.publicationState,'SCHEDULED');
+  assert.deepEqual(h.published,['abstract-fixture']);
+  assert.equal(h.p.acervo!.publicFullWorkFileId,undefined);
+  assert.equal(h.p.acervo!.publicFullWorkFileUrl,undefined);
+  assert.equal(publicFileAuthorized(h.p,h.jobs,'trabalho-completo'),false);
+  assert.equal(publicFileAuthorized(h.p,h.jobs,'resumo-expandido'),true);
+});

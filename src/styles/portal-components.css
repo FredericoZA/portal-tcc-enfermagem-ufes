@@ -2326,7 +2326,18 @@ button:has(svg[class*="lucide-trash"]) svg[class*="lucide-trash"] {
 .portal-tcc-banca table th { background: var(--portal-brand-header); color: white; }
 .portal-tcc-banca table :is(th, td) { padding: 7px 10px; border: 1px solid var(--portal-border); }
 .portal-tcc-banca table tbody td { background: var(--portal-surface-panel); }
-.portal-repository-choice input[type="checkbox"] { accent-color: var(--portal-brand-header); }
+.portal-publication-options { min-width:0; font-size:var(--portal-type-content); align-self:start; }
+.portal-publication-options legend { font-weight:700; margin-bottom:8px; }
+.portal-publication-options p { margin:8px 0 0; line-height:1.45; }
+.portal-publication-radios { display:flex; flex-wrap:wrap; gap:6px; }
+.portal-repository-choice { flex:1 0 auto; cursor:pointer; font-weight:600; min-height:40px; justify-content:center; }
+.portal-repository-choice input { accent-color:var(--portal-brand-header); width:16px; height:16px; }
+.portal-repository-choice:has(input:disabled) { cursor:default; }
+.portal-repository-choice:has(input:disabled:not(:checked)) { color:var(--portal-text-muted); }
+.portal-repository-choice:has(input:focus-visible) { outline:2px solid var(--portal-brand-header); outline-offset:1px; }
+@media(max-width:640px) {
+  .portal-repository-choice { flex-basis:100%; justify-content:flex-start; }
+}
 .portal-repository-choice:has(input:checked) {
   background: var(--portal-brand-sage);
   border-color: var(--portal-brand-sage-hover);
@@ -2616,6 +2627,27 @@ form[aria-labelledby="registration-title"] .portal-input[readonly] { background-
 .portal-members-table .portal-inline-field-editor :is(input,select) { width: 100%; padding: 4px; font: inherit; }
 @media (max-width: 640px) {
  .portal-members-table :is(thead th:first-child,tbody th) { position: sticky; left: 0; z-index: 1; }
+ /* Keep institutional contacts beside their owner without horizontal scrolling. */
+ .portal-members-table[data-public-contacts] { display: block; min-width: 0; }
+ .portal-members-table[data-public-contacts] colgroup { display: none; }
+ .portal-members-table[data-public-contacts] thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+ .portal-members-table[data-public-contacts] tbody { display: block; }
+ .portal-members-table[data-public-contacts] tbody tr {
+   display: grid;
+   grid-template-columns: repeat(3, minmax(0, 1fr));
+   background: var(--portal-surface-inner);
+   padding-bottom: 5px;
+ }
+ .portal-members-table[data-public-contacts] tbody tr > * { padding: 3px; border: 0; }
+ .portal-members-table[data-public-contacts] tbody tr > th {
+   position: static;
+   grid-column: 1 / -1;
+   background: var(--portal-surface-header);
+   color: var(--portal-text-dark);
+ }
+ .portal-members-table[data-public-contacts] td:nth-child(2) { grid-column: 1 / -1; padding-top: 7px; }
+ .portal-members-table[data-public-contacts] td:nth-child(5) { grid-area: 3 / 1 / 4 / -1; }
+ .portal-members-table[data-public-contacts] td:nth-child(5):not(:has(a)) { display: none; }
 }
 
 /* Registration review shares one compact spreadsheet layout across its blocks. */
@@ -2688,19 +2720,19 @@ dialog.portal-operation-blocking::backdrop {
 }
 
 .portal-publication-date {
+  margin-top:10px;
   display:grid;
   gap:10px;
   padding:14px 16px;
-  background:var(--portal-surface, #fff);
+  background:var(--portal-surface-panel);
   color:inherit;
-  border:1px solid #b6c8c3;
+  border:1px solid var(--portal-border);
   border-radius:12px;
   font-size:14px;
 }
 .portal-publication-date label { display:flex; flex-wrap:wrap; align-items:center; gap:8px; cursor:pointer; }
-.portal-publication-date input[type="radio"] { accent-color:var(--portal-brand-header); width:16px; height:16px; }
 .portal-publication-date input[type="date"] {
-  background:white; color:#162b29; padding:6px 10px; border:1px solid #879d98; border-radius:7px;
+  background:var(--portal-surface-inner); color:inherit; padding:6px 10px; border:1px solid var(--portal-border); border-radius:7px;
   min-height:36px; max-width:100%; font:inherit;
 }
 .portal-publication-date p { margin:0; line-height:1.45; }

@@ -7,7 +7,7 @@ export function canRelease(p:ProcessData,jobs:SignatureJob[],now=new Date()):boo
   const a=p.acervo;
   if(p.legacyRecord||p.status!=='CONCLUIDO'||a?.publicationState!=='SCHEDULED'||
     !validPublicationDate(a.publicationNotBefore)||!publicationDue(a.publicationNotBefore,now)||
-    !a.authorizationConfirmedAt||a.publicationWithdrawnAt||!(a.publishFullWork||a.publishExpandedAbstract)||
+    !a.authorizationConfirmedAt||a.publicationWithdrawnAt||a.publishFullWork!==true||
     !declarationReady(p,jobs))return false;
   const change=a.publicationChange;
   if(change&&(change.status!=='COMPLETED'||change.revision!==p.dataRevision||
@@ -18,7 +18,7 @@ export function canRelease(p:ProcessData,jobs:SignatureJob[],now=new Date()):boo
     declaration.sourceDataRevision===signatureDocumentRevision(p,'DECLARACAO');
 }
 
-/** Prepare on a separate object. Only expose links after all chosen PDFs pass the Drive checks. */
+/** Prepare on a separate object. Release only the full work after the Drive checks. */
 export async function releaseScheduledPublications(ports:{
   processes:()=>ProcessData[];jobs:()=>SignatureJob[];now:()=>Date;
   prepare:(candidate:ProcessData)=>Promise<void>;

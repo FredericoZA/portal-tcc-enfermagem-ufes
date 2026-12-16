@@ -63,7 +63,7 @@ export function beginPublicationChoice(
     throw Error('O arquivo solicitado não está arquivado no processo.');
   // Opening the file editor only revokes access. The saved date can already
   // have passed. Validate the new authorization when the edited choice is sent.
-  const error=editing?undefined:publicationDateError(choice.publicationNotBefore,choice.publishFullWork||choice.publishExpandedAbstract,new Date(now));
+  const error=editing?undefined:publicationDateError(choice.publicationNotBefore,choice.publishFullWork,new Date(now));
   if(error)throw Error(error);
   if(p.legacyRecord&&choice.publicationNotBefore)throw Error('O agendamento está disponível para TCCs do fluxo atual.');
   const previous = p.acervo.publicationChange;
@@ -74,7 +74,7 @@ export function beginPublicationChoice(
     pending &&
     pending.status !== 'EDITING' &&
     !editing &&
-    ((pending.publicationNotBefore&&!publicationDue(pending.publicationNotBefore,new Date(now))&&(choice.publishFullWork||choice.publishExpandedAbstract)&&
+    ((pending.publicationNotBefore&&!publicationDue(pending.publicationNotBefore,new Date(now))&&choice.publishFullWork&&
        (!choice.publicationNotBefore||choice.publicationNotBefore<pending.publicationNotBefore))||
      (choice.publishFullWork && !pending.publishFullWork) ||
       (choice.publishExpandedAbstract && !pending.publishExpandedAbstract))
@@ -156,7 +156,7 @@ export function finishPublicationRevocation(p: ProcessData, now: string): void {
   if (!a || !request || request.revision !== p.dataRevision || request.status !== 'REVOKING_DRIVE')
     throw Error('Solicitação de publicação desatualizada.');
   const publish = request.publishFullWork || request.publishExpandedAbstract;
-  a.publicationNotBefore = publish?request.publicationNotBefore:undefined;
+  a.publicationNotBefore = request.publishFullWork?request.publicationNotBefore:undefined;
   a.publishFullWork = request.publishFullWork;
   a.publishExpandedAbstract = request.publishExpandedAbstract;
   a.authorizationConfirmedAt = publish ? request.requestedAt : undefined;

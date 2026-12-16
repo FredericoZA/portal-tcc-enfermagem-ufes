@@ -11,10 +11,10 @@ test('authorization uses ENF16130 TCC II and separates the two independent choic
   const result=adaptDocumentLanguage(source,p,'TERMO');
   assert.match(result,/ENF16130 Trabalho de Conclusão de Curso II/);
   assert.doesNotMatch(result,/ENF05041|Orientação a Monografia II/);
-  assert.match(result,/AUTORIZAMOS:\n\n[☒☐]/u);
-  assert.equal((result.match(/[☒☐]/gu)||[]).length,2);
-  assert.ok(result.includes(`${work?'☒':'☐'} Trabalho de Conclusão`));
-  assert.ok(result.includes(`${abstract?'☒':'☐'} Resumo expandido`));
+  if(work||abstract)assert.match(result,/AUTORIZAMOS:\n\n☒/u);
+  assert.equal((result.match(/[☒☐]/gu)||[]).length,Number(work)+Number(abstract));
+  assert.equal(result.includes('☒ Trabalho de Conclusão'),work);
+  assert.equal(result.includes('☒ Resumo expandido'),abstract);
   assert.equal(adaptDocumentLanguage(result,p,'TERMO'),result);
  }
  assert.equal(adaptDocumentLanguage('Disciplina XYZ123 Pesquisa II',p,'TERMO'),'Disciplina XYZ123 Pesquisa II');

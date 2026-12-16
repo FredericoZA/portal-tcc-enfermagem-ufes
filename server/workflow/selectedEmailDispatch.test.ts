@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 import ts from 'typescript';
+import {closureDates,confirmClosureEmail} from './processClosure';
 import {configuredEmailAudience} from '../../src/utils/emailRecipientRoles';
 import {studioSampleProcess} from '../../src/utils/studioRuntimePreview';
 import {processWithDefenseLocationNames} from '../../src/utils/reservationLocation';
@@ -21,7 +22,7 @@ for(const id of ['email-reserva','email-reserva-autores','email-comprovante-rese
  const finalCc=[process.orientador.email,...process.banca.map((person:any)=>person.email),process.coorientador.email];
  const sent:any[]=[];
  const context:any={Buffer,currentSettings:settings,processEmailApplicable:()=>true,isConsolidatedEmailNotice:()=>false,normalizeEmail:(value:string)=>value.trim().toLowerCase(),reservationApproverEmail:()=>responsible,reservationCopies:()=>[process.aluno1.email,process.orientador.email],selectedEmailAudience:(p:any,tid:string)=>configuredEmailAudience(settings.integrationStudio.emailTemplates.find((item:any)=>item.id===tid),p,responsible,president),operationalEmailRecipients:()=>process.banca.map((person:any)=>person.email),invitationEmailCopies:()=>[process.aluno1.email],isReservationDecisionEmail:(tid:string)=>['email-comprovante-reserva','email-local-indisponivel'].includes(tid),currentReservationReceiptRecipients:()=>[responsible,process.aluno1.email,process.orientador.email],emailAuditTypeForTemplate:()=>'other',configuredAuditRecipient:async()=>undefined,processEmailMessage:(input:any)=>({subject:input.subject,text:'fixture',html:input.departmentUrl?'personal-action-link':'informative'}),publicPortalBaseUrl:()=>'',resolveInstallationProfile:()=>({courseName:'Fixture'}),emailStudioWithPublicImages:()=>settings.integrationStudio,buildProcessVariables:()=>({}),historicalStudioAnswers:()=>({}),configuredRoomReservationDepartmentEmail:()=>responsible,isManagedDefenseLocation:()=>true,operationalConfig:()=>({reservation:{locations:[]}}),departmentReservationUrl:()=>'/api/reservation-confirmation/personal',hasPersonalEmailAccess:(_text:string,html:string)=>html==='personal-action-link',emailDeliveriesStore:[{processId:process.id,templateId:'email-reserva',recipient:responsible,status:'ACCEPTED_BY_GMAIL',workflowEventVariables:{RESERVATION_REVISION:0},attempts:[{status:'ACCEPTED_BY_GMAIL',gmailThreadId:'thread'}],rfcMessageId:'message',subject:'Request'}],createReservationReceiptPdf:async()=>Buffer.from('fixture'),dispatchTrackedEmail:async(input:any)=>{sent.push(input);return{id:'fixture',status:'ACCEPTED_BY_GMAIL'};},sendGmailMessage:()=>{},emailDeliveryJournal:{},finalProcessEmailKey:()=>id,REPOSITORY_DELIVERY_EMAIL_ID:'email-entrega-repositorio',repositoryDeliveryEmailKey:()=>id};
- const send=runInNewContext(compile(`${source.slice(start,end)};sendTrackedPortalEmail`),{...context,processWithDefenseLocationNames});
+ const send=runInNewContext(compile(`${source.slice(start,end)};sendTrackedPortalEmail`),{...context,processWithDefenseLocationNames,signatureJobsStore:[],closureDates,confirmClosureEmail,persistPortalStateDurably:async()=>{}});
  await send({process,recipient:id==='email-reserva'?responsible:president,templateId:id,subject:'Fixture',text:'Fixture',idempotencyKey:'fixture-'+id});
  const first=sent[0];
  if(id==='email-conclusao'){
@@ -35,7 +36,9 @@ for(const id of ['email-reserva','email-reserva-autores','email-comprovante-rese
    subject:'[Portal TCC] Assinaturas concluídas e documentos disponíveis | TCC',dispatchState:'SENDING',dispatchLeaseUntil:'2020-01-01T00:00:00Z'};
   context.emailDeliveriesStore.push(prior);
   const resume=()=>send({process,recipient:president,templateId:id,subject:'Fixture',text:'Fixture',idempotencyKey:'legacy'});
+  process.closureEmailPending=true;
   await resume();
+  assert.equal(process.closureEmailPending,undefined);
   assert.equal(sent.length,1);
   prior.status='RETRY';
   prior.dispatchLeaseUntil='2999-01-01T00:00:00Z';

@@ -181,7 +181,7 @@ test('projeções de publicação e arquivos respeitam o prazo mesmo após o enc
     const source=selective.slice(selective.indexOf('CREATE OR REPLACE FUNCTION public.'+name+'('));
     await db.exec(source.slice(0,source.indexOf('$function$;')+'$function$;'.length));
   }
-  for(const file of ['20261125155300_repository_legacy_faculty_evidence','20261214194553_optional_third_author','20261216111342_scheduled_publication'])await db.exec(await sql(file));
+  for(const file of ['20261125155300_repository_legacy_faculty_evidence','20261214194553_optional_third_author','20261216111342_scheduled_publication','20261216183000_embargo_full_work_only'])await db.exec(await sql(file));
   Object.assign(p,{status:'CONCLUIDO',etapaAtual:'CONCLUIDO',completedAt:'2025-05-01T11:00:00Z'});
   Object.assign(jobs[1],{status:'ARCHIVED',driveSignedFileId:'signed-term'});
   jobs[0].signers=[];
@@ -190,14 +190,14 @@ test('projeções de publicação e arquivos respeitam o prazo mesmo após o enc
    ['2099-01-01','SCHEDULED',false],['2099-01-01','PUBLIC',false],
    ['2025-06-01','SCHEDULED',false],['2025-06-01','PUBLIC',true],
   ] as const){
-   Object.assign(p.acervo,{publicationNotBefore:date,publicationState:state,publicationSyncedAt:state==='PUBLIC'?'2025-06-01T12:00:00Z':undefined});
+   Object.assign(p.acervo,{publicationNotBefore:date,publicationState:state,publicationSyncedAt:'2025-06-01T12:00:00Z',publicExpandedAbstractFileId:p.acervo.resumoExpandidoFileId});
    const payload=JSON.stringify({processes:[p],signatureJobs:jobs,settings:{masterEmail:'master@example.invalid'}});
    await db.query('select portal_commit_runtime_state($1,$2::jsonb)',[revision++,payload]);
    const publication=(await db.query<any>('select status,published_at from portal_publications')).rows[0];
    assert.equal(publication.status,expected?'PUBLISHED':'PENDING_AUTHORIZATION');
    assert.equal(publication.published_at?.toISOString(),expected?'2025-06-01T12:00:00.000Z':undefined);
-   const files=await db.query<any>("select visibility from portal_files where file_kind in ('FULL_WORK','EXPANDED_ABSTRACT')");
-   assert.deepEqual(files.rows.map(x=>x.visibility),Array(2).fill(expected?'PUBLIC_PORTAL':'PRIVATE'));
+   const files=await db.query<any>("select file_kind,visibility from portal_files where file_kind in ('FULL_WORK','EXPANDED_ABSTRACT') order by file_kind");
+   assert.deepEqual(files.rows.map(x=>x.visibility),['PUBLIC_PORTAL',expected?'PUBLIC_PORTAL':'PRIVATE']);
    const view=await db.query<any>("select payload#>>'{processes,0,acervo,publicationNotBefore}' as day from portal_read_repository_v1()");
    assert.equal(view.rows[0].day,date);
   }
