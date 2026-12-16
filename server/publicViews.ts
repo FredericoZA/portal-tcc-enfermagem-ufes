@@ -1,3 +1,4 @@
+import {publicationDue} from '../src/utils/publicationDate';
 import {processPhase} from '../src/utils/documentSignatureState';
 import {isDeepStrictEqual} from 'node:util';
 import type {LegacyAcademicRecord} from '../src/types/legacyArchive';
@@ -87,7 +88,7 @@ function fullWorkState(process: ProcessData): PublicArtifactState {
   const hasArchivedFile = Boolean(process.acervo?.trabalhoCompletoFileId || process.acervo?.trabalhoCompletoSha256);
   if (!hasArchivedFile) return 'NOT_PRESENTED';
   if (
-    process.acervo?.publicationState === 'PUBLIC' &&
+    process.acervo?.publicationState === 'PUBLIC' && publicationDue(process.acervo.publicationNotBefore) &&
     process.acervo.publishFullWork &&
     process.acervo.publicFullWorkFileUrl
   ) return 'PUBLIC';
@@ -99,7 +100,7 @@ function expandedAbstractState(process: ProcessData): PublicArtifactState {
   const hasArchivedFile = Boolean(process.acervo?.resumoExpandidoFileId || process.acervo?.resumoExpandidoSha256);
   if (!hasArchivedFile) return 'NOT_PRESENTED';
   if (
-    process.acervo?.publicationState === 'PUBLIC' &&
+    process.acervo?.publicationState === 'PUBLIC' && publicationDue(process.acervo.publicationNotBefore) &&
     process.acervo.publishExpandedAbstract &&
     process.acervo.publicExpandedAbstractFileUrl
   ) return 'PUBLIC';
@@ -161,7 +162,7 @@ export function publicRepositoryView(process: ProcessData) {
           trabalhoCompletoFileUrl: workState === 'PUBLIC' ? acervo.publicFullWorkFileUrl : undefined,
           resumoExpandidoFileUrl: abstractState === 'PUBLIC' ? acervo.publicExpandedAbstractFileUrl : undefined,
           publicationState: acervo.publicationState || (workState === 'PUBLIC' || abstractState === 'PUBLIC' ? 'PUBLIC' : 'NOT_REQUESTED'),
-          publicationLabel:
+          publicationLabel: acervo.publicationState==='SCHEDULED'?'Publicação agendada':
             workState === 'PUBLIC' || abstractState === 'PUBLIC'
               ? 'Publicado'
               : workState === 'PRIVATE' || abstractState === 'PRIVATE'

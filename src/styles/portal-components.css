@@ -1742,6 +1742,55 @@ button[aria-label^="Configurar exibição"],
   }
 }
 
+/* Histórico do TCC: o texto se ajusta ao fichário, mesmo com nomes e títulos longos. */
+[data-process-audit] .portal-spreadsheet-scroll-host > .min-w-max,
+[data-process-audit] .portal-audit-table {
+  min-width: 0;
+}
+
+[data-process-audit] .portal-audit-table {
+  table-layout: fixed;
+}
+
+[data-process-audit] .portal-audit-table :is(th, td, .portal-record-actions) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+[data-process-audit] .portal-record-desktop-label {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  hyphens: none;
+}
+
+[data-process-audit] .portal-record-actions button {
+  max-width: 100%;
+  white-space: normal;
+}
+
+@media (min-width: 851px) {
+  :where([data-process-audit]) th[data-portal-column-key="timestamp"] { width: 13%; }
+  :where([data-process-audit]) th[data-portal-column-key="actorEmail"] { width: 17%; }
+  :where([data-process-audit]) th[data-portal-column-key="phase"] { width: 13%; }
+  :where([data-process-audit]) th[data-portal-column-key="reference"] { width: 21%; }
+  :where([data-process-audit]) th[data-portal-column-key="options"] { width: 104px; }
+}
+
+[data-process-audit] .portal-spreadsheet-pager {
+  background: var(--portal-brand-header);
+}
+
+[data-process-audit] .portal-spreadsheet-pager button[aria-current="page"] {
+  background: var(--portal-surface-inner);
+  color: var(--portal-brand-header);
+}
+
+[data-process-audit] .portal-spreadsheet-pager button:disabled {
+  opacity: 1;
+  color: var(--portal-text-muted);
+  background: var(--portal-surface-panel);
+}
+
 .portal-responsive-records .portal-record-summary {
   display: none;
 }
@@ -2165,65 +2214,88 @@ button:has(svg[class*="lucide-trash"]) svg[class*="lucide-trash"] {
 }
 .portal-process-progress-heading strong { color: var(--portal-brand-header); }
 .portal-process-progress-list {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 6px;
-  margin: 8px 0 0;
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 4px;
+  margin: 6px 0 0;
   padding: 0;
   list-style: none;
 }
 .portal-process-progress-list > li {
   display: grid;
-  grid-template-rows: auto 1fr auto;
+  flex: 1 0 auto;
   justify-items: center;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-  padding: 6px 4px;
+  align-content: center;
+  gap: 3px;
+  padding: 5px 4px;
   border: 1px solid var(--portal-border);
-  border-radius: 8px;
+  border-radius: 7px;
   background: var(--portal-surface-page);
   text-align: center;
 }
 .portal-process-progress-marker {
   display: grid;
   place-items: center;
-  width: 22px;
-  height: 22px;
+  width: 20px;
+  height: 20px;
   border: 1px solid var(--portal-border);
   border-radius: 50%;
   color: var(--portal-brand-action);
   font-weight: 800;
 }
-.portal-process-progress-list > li[data-progress-state="complete"] .portal-process-progress-marker,
-.portal-process-progress-list > li[aria-current="step"] .portal-process-progress-marker {
+.portal-process-progress-label {
+  white-space: nowrap;
+  font-weight: 650;
+}
+.portal-process-progress-list > li[data-progress-state="complete"] {
+  color: var(--portal-text-dark);
+}
+.portal-process-progress-list > li[data-progress-state="complete"] .portal-process-progress-marker {
   border-color: var(--portal-brand-action);
   background: var(--portal-brand-action);
   color: white;
 }
+.portal-process-progress-list > li[data-progress-state="skipped"] {
+  border-style: dashed;
+  background: transparent;
+}
+.portal-process-progress-list > li[data-progress-state="skipped"] .portal-process-progress-label {
+  text-decoration: line-through;
+}
 .portal-process-progress-list > li[aria-current="step"] {
-  border-color: var(--portal-brand-action);
+  background: var(--portal-brand-header);
+  border-color: var(--portal-brand-header);
+  color: white;
 }
-.portal-process-progress-label {
-  color: var(--portal-text-dark);
-  font-weight: 650;
-  overflow-wrap: anywhere;
-}
-.portal-process-progress-status { font-size: var(--portal-type-content); }
-.portal-process-progress-list > li[aria-current="step"] .portal-process-progress-status {
+.portal-process-progress-list > li[aria-current="step"] .portal-process-progress-marker {
+  background: white;
+  border-color: white;
   color: var(--portal-brand-header);
-  font-weight: 750;
 }
-@container (max-width: 695px) {
-  .portal-process-progress-list {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 4px;
+@container (max-width: 99em) {
+  .portal-process-progress-list { gap: 2px; }
+  .portal-process-progress-list > li { padding-inline: 1px; }
+}
+@container (max-width: 84em) {
+  .portal-process-progress-list > li {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 3px 0;
+    border: 0;
+    background: transparent;
   }
-  .portal-process-progress-list > li { padding-inline: 0; }
+  .portal-process-progress-label { display: none; }
+  .portal-process-progress-marker { background: var(--portal-surface-inner); }
 }
-@container (max-width: 328px) {
-  .portal-process-progress-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .portal-process-progress-list > li { padding-inline: 4px; }
+@container (max-width: 480px) {
+  .portal-process-progress-heading:has(+ ol) > span { display: none; }
+  .portal-process-progress-list > li[aria-current="step"] { background: transparent; }
+  .portal-process-progress-list > li[aria-current="step"] .portal-process-progress-marker {
+    background: var(--portal-brand-header);
+    border-color: var(--portal-brand-header);
+    color: white;
+  }
+  .portal-process-progress-marker { width: min(20px, 6.7cqi); height: min(20px, 6.7cqi); }
 }
 
 /* Detalhes do TCC: ficha compacta, banca em planilha e preferências de publicação. */
@@ -2585,7 +2657,7 @@ form[aria-labelledby="registration-title"] .portal-input[readonly] { background-
    Sheet tabs, calendar cells and editable table values retain their own geometry. */
 :is(.portal-action,.portal-action-primary,.portal-modal-primary,.portal-action-green,.portal-popup-action,.portal-popup-secondary-action,.portal-button-primary,.portal-modal-header-close),
 .portal-modal-footer button,
-:is(.portal-modal-surface,.portal-process-dialog,[role="dialog"]) button:not([role="tab"]):not([role="switch"]):not(.portal-inline-field-trigger):not(.portal-guide-tab):not(.portal-tcc-workspace-tabs button):not(.portal-table-filter-option):not(.portal-calendar-day):not(.portal-workflow-step) {
+:is(.portal-modal-surface,.portal-process-dialog,[role="dialog"]) button:not([role="tab"]):not([role="switch"]):not(.portal-inline-field-trigger):not(.portal-guide-tab):not(.portal-tcc-workspace-tabs button):not(.portal-table-filter-option):not(.portal-calendar-day):not(.portal-workflow-step):not([data-process-audit] .portal-spreadsheet-pager button) {
  border-radius: var(--portal-control-radius);
 }
 dialog.portal-operation-blocking::backdrop {
@@ -2614,3 +2686,21 @@ dialog.portal-operation-blocking::backdrop {
   background: var(--portal-brand-sage);
   box-shadow: inset 0 0 0 2px var(--portal-brand-primary, #005b36);
 }
+
+.portal-publication-date {
+  display:grid;
+  gap:10px;
+  padding:14px 16px;
+  background:var(--portal-surface, #fff);
+  color:inherit;
+  border:1px solid #b6c8c3;
+  border-radius:12px;
+  font-size:14px;
+}
+.portal-publication-date label { display:flex; flex-wrap:wrap; align-items:center; gap:8px; cursor:pointer; }
+.portal-publication-date input[type="radio"] { accent-color:var(--portal-brand-header); width:16px; height:16px; }
+.portal-publication-date input[type="date"] {
+  background:white; color:#162b29; padding:6px 10px; border:1px solid #879d98; border-radius:7px;
+  min-height:36px; max-width:100%; font:inherit;
+}
+.portal-publication-date p { margin:0; line-height:1.45; }

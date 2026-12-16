@@ -154,6 +154,9 @@ export function assertSignatureEligibility(
   type: SignableDocumentType,
   jobs: SignatureJob[],
 ): void {
+  if(type!=='ATA'&&jobs.some(j=>j.processId===process.id&&j.embargoReplacement&&!j.embargoReplacement.purgedAt)){
+    throw Error('Há um termo em substituição. Confira o cancelamento na Asten antes de emitir outro documento.');
+  }
   if(process.legacyRecord){
     if(type!=='TERMO'||process.acervo?.publicationChange?.status!=='AWAITING_SIGNATURE'||!publicationRequested(process)||!process.acervo.authorizationConfirmedAt)throw Error('O registro histórico aceita apenas a renovação expressa do termo de publicação.');
     return;

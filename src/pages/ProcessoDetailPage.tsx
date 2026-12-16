@@ -1,3 +1,5 @@
+import {PublicationDateField} from '../components/PublicationDateField';
+import {publicationDateError,embargoNotice,validPublicationDate,publicationDay} from '../utils/publicationDate';
 import {contactCheckLabel, type RegistrationContactField} from '../utils/registrationContactVerification';
 import {isEmailHeaderAddress} from '../utils/emailAddress';
 import { finalDeliveryBlocker } from '../utils/finalDeliveryGate';
@@ -305,10 +307,14 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
   const termSignatureProvider='ASTEN' as const;
   const [publicationEditing,setPublicationEditing]=useState(false);
   const [publicationView,setPublicationView]=useState<PublicationChoiceView|null>(null);
+  const [embargoDraft,setEmbargoDraft]=useState('');
+  useEffect(()=>setEmbargoDraft(''),[processId]);
   const [publicationBusy,setPublicationBusy]=useState(false);
   useEffect(()=>{setPublicationEditing(false);setPublicationView(null);},[processId,userEmail]);
   const [acervoIsPublic, setAcervoIsPublic] = useState(false);
   const [acervoExpandedPublic, setAcervoExpandedPublic] = useState(false);
+  const [releaseDate,setReleaseDate]=useState<string|undefined>();
+  const publicationNotBefore=acervoIsPublic||acervoExpandedPublic?releaseDate:undefined;
   const [isSubmittingAcervo, setIsSubmittingAcervo] = useState(false);
   const repositoryReopenInFlight=useRef(false);
   const repositorySubmitInFlight=useRef(false);
@@ -413,6 +419,7 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
           setAcervoResumo(pData.acervo.resumoSintese || '');
           setAcervoIsPublic(Boolean(pData.acervo.publishFullWork));
           setAcervoExpandedPublic(Boolean(pData.acervo.publishExpandedAbstract));
+          setReleaseDate(pData.acervo.publicationNotBefore);
         }
       }
 
@@ -602,12 +609,27 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
   const canChangePublication=isAuthenticated&&(isMasterAdmin||(!process.legacyRecord&&isStudent))&&(process.legacyRecord||process.status==='CONCLUIDO');
   const deliveryBlocker = finalDeliveryBlocker(process, ataIsArchived);
   const acervoFieldsLocked = publicationEditing ? (!canChangePublication||publicationBusy||isSubmittingAcervo||Boolean(acervoUploading)) : !canSubmitAcervo || isAcervoSubmitted || Boolean(deliveryBlocker) || isSubmittingAcervo || Boolean(acervoUploading);
+  const pendingTerm=isMasterAdmin&&!readOnly&&!process.legacyRecord&&process.status==='AGUARDANDO_ASSINATURA'&&process.acervo?.submittedAt?
+    signatureJobs.find(j=>j.documentType==='TERMO'&&j.provider==='ASTEN'&&['SENT','PARTIALLY_SIGNED'].includes(j.status)):undefined;
+  const replaceTerm=async()=>{
+    if(!pendingTerm||publicationBusy||!validPublicationDate(embargoDraft)||embargoDraft<=publicationDay())return;
+    if(!await portalConfirm(process.protocolo+' · '+formatStudentsString(process.aluno1,process.aluno2,process.aluno3)+'. '+embargoNotice(embargoDraft)+
+      ' A versão anterior do termo será excluída definitivamente da Asten. As assinaturas dessa versão serão anuladas. Autores e orientação receberão o novo termo para assinar.',
+      {title:'Substituir o termo de autorização?',tone:'warning',confirmLabel:'Excluir termo anterior e enviar novo',cancelLabel:'Voltar'}))return;
+    setPublicationBusy(true);
+    try{
+      const result=await apiClient.replacePendingTerm(process.id,pendingTerm.id,process.dataRevision,embargoDraft);
+      portalNotice(result.sent?'Novo termo enviado à Asten.':'Envio do termo ainda sem confirmação.');
+      setEmbargoDraft('');
+    }catch(error){portalNotice(error instanceof Error?error.message:'Confira o andamento antes de repetir a operação.');}
+    finally{setPublicationBusy(false);await loadData({quiet:true});}
+  };
   const openPublicationEditing=async()=>{
     if(!canChangePublication||publicationBusy)return;
     setPublicationBusy(true);
     try{
       const view=await apiClient.getPublicationChoice(processId);setPublicationView(view);
-      setAcervoIsPublic(view.publishFullWork);setAcervoExpandedPublic(view.publishExpandedAbstract);
+      setAcervoIsPublic(view.publishFullWork);setAcervoExpandedPublic(view.publishExpandedAbstract);setReleaseDate(view.publicationNotBefore);
       if(process.legacyRecord){setAcervoTrabalhoCompleto(privateLegacyData?.files.find(f=>f.kind==='TRABALHO_COMPLETO')?.fileName||'');setAcervoResumoExpandido(privateLegacyData?.files.find(f=>f.kind==='RESUMO_EXPANDIDO')?.fileName||'');setAcervoResumo(privateLegacyData?.resumo||'');setAcervoKeywords(privateLegacyData?.palavrasChave.join(', ')||'');}
       setPublicationEditing(true);editingSectionRef.current='acervo';
     }catch(error){portalNotice(error instanceof Error?error.message:'Não foi possível abrir a edição.');}
@@ -637,7 +659,7 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
         setAcervoResumoExpandido(reopened.acervo?.resumoExpandidoFileName||'');
         setAcervoTrabalhoCompleto(reopened.acervo?.trabalhoCompletoFileName||'');
         setAcervoIsPublic(Boolean(reopened.acervo?.publishFullWork));
-        setAcervoExpandedPublic(Boolean(reopened.acervo?.publishExpandedAbstract));
+        setAcervoExpandedPublic(Boolean(reopened.acervo?.publishExpandedAbstract));setReleaseDate(reopened.acervo?.publicationNotBefore);
         try{await loadData({quiet:true,preserveAcervoDraft:true});}
         catch{if(scope===legacyAccessScope.current)setRepositoryReopenNotice('Entrega reaberta. Não foi possível atualizar a lista de documentos. Seus campos estão disponíveis; atualize os documentos antes de conferi-los.');}
       });
@@ -891,13 +913,15 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
 
   const handleSubmitAcervo = async (e: React.FormEvent) => {
     e.preventDefault();
+    const dateError=publicationDateError(publicationNotBefore,acervoIsPublic||acervoExpandedPublic);
+    if(dateError){portalNotice(dateError);return;}
     if(publicationEditing){
       if(!publicationView||publicationBusy||isSubmittingAcervo||acervoUploading)return;
       setPublicationBusy(true);setIsSubmittingAcervo(true);
       try{
         const pending=publicationView.request&&publicationView.request.status!=='COMPLETED'&&publicationView.request.status!=='EDITING';
-        const same=acervoIsPublic===publicationView.publishFullWork&&acervoExpandedPublic===publicationView.publishExpandedAbstract;
-        const result=await apiClient.changePublicationChoice(processId,{publishFullWork:acervoIsPublic,publishExpandedAbstract:acervoExpandedPublic,expectedRevision:publicationView.revision,confirmed:true,...(pending&&same?{requestId:publicationView.request!.id}:{})});
+        const same=acervoIsPublic===publicationView.publishFullWork&&acervoExpandedPublic===publicationView.publishExpandedAbstract&&publicationNotBefore===publicationView.publicationNotBefore;
+        const result=await apiClient.changePublicationChoice(processId,{publicationNotBefore,publishFullWork:acervoIsPublic,publishExpandedAbstract:acervoExpandedPublic,expectedRevision:publicationView.revision,confirmed:true,...(pending&&same?{requestId:publicationView.request!.id}:{})});
         setPublicationView(result);setPublicationEditing(false);editingSectionRef.current=null;
         await loadData({quiet:true});
         portalNotice(result.request?.lastError||(result.request?.status==='COMPLETED'?'Publicação atualizada.':'Solicitação registrada. O novo termo aguarda assinatura e sincronização.'));
@@ -940,6 +964,7 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
     const submission={
         palavrasChave: keywordsList,
         resumoSintese: acervoResumo.trim(),
+        publicationNotBefore,
         publishFullWork: acervoIsPublic,
         publishExpandedAbstract: acervoExpandedPublic,
         workType: 'MONOGRAFIA',
@@ -1186,15 +1211,19 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
           <div className="flex min-w-0 items-center gap-2"><FileText className="h-4 w-4 shrink-0 text-white" aria-hidden="true"/><div className="min-w-0"><h1 className="truncate text-[12px] font-black normal-case tracking-wide">Detalhes do TCC</h1></div></div>
           <div className="flex shrink-0 items-center gap-1.5">
             {showDownloadPicker && (
-              <button type="button" className="inline-flex h-8 items-center justify-center gap-1.5 rounded-full bg-white px-2 sm:px-3 text-xs font-semibold text-slate-950 disabled:opacity-60"
-                aria-label="Escolher documentos para baixar" title={`Baixar ${downloadLabel}`} aria-describedby="available-download-count" disabled={isDownloadingDocuments || !downloadOptions.length}
-                onClick={() => {
-                  setDownloadSelection(downloadOptions.map(option => option.type));
-                  setDownloadPicker(true);
-                }}>
-                <Download className="h-4 w-4" aria-hidden="true"/>
-                <span id="available-download-count"><span className="sm:hidden">{downloadOptions.length}</span><span className="hidden sm:inline">{downloadLabel}</span></span>
-              </button>
+              <>
+                <button type="button" className="portal-toolbar-icon-button disabled:opacity-60"
+                  aria-label="Escolher documentos para baixar" title={`Baixar ${downloadLabel}`} aria-describedby="available-download-count"
+                  disabled={isDownloadingDocuments || !downloadOptions.length}
+                  onClick={() => {
+                    setDownloadSelection(downloadOptions.map(option => option.type));
+                    setDownloadPicker(true);
+                  }}>
+                  <Download className="h-3.5 w-3.5" aria-hidden="true"/>
+                </button>
+                <span id="available-download-count" hidden>{downloadLabel}</span>
+                <span className="portal-toolbar-group-divider" role="separator" aria-orientation="vertical" />
+              </>
             )}
             {!readOnly&&<button type="button" onClick={()=>{setAuditHistory(null);setShowAuditLogModal(true);}} className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-white bg-white text-slate-950" title="Histórico de Auditoria" aria-label="Abrir histórico de auditoria"><History className="h-4 w-4"/></button>}
             {isMasterAdmin&&!readOnly&&<button type="button" onClick={()=>{deletionScopeRef.current=deletionScope;deletionDialogRef.current=true;setDeletionTarget({id:process.id,protocol:process.protocolo,title:process.titulo||'',authors:formatStudentsString(process.aluno1,process.aluno2,process.aluno3)});setShowDeleteModal(true);}} className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-white bg-white text-rose-700" aria-label="Excluir trabalho"><Trash2 className="h-4 w-4"/></button>}
@@ -1327,6 +1356,7 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
       {/* ========================================================================= */}
       {process.legacyRecord && localFormat.showSectionDocs !== false && isTabVisible('docs') && <LegacyAdministrativeDocuments key={legacyAccessKey} processId={process.id} canAccessOriginals={isAuthenticated&&isMasterAdmin} canAccessEvaluation={isAuthenticated&&process.canAccessLegacyEvaluation===true} publicDocuments={documents}/>}
       {!process.legacyRecord && localFormat.showSectionDocs !== false && isTabVisible('docs') && (repositoryReopenNotice?<aside role="status" className="portal-instruction p-3 text-sm"><p>{repositoryReopenNotice}</p><button type="button" disabled={isSubmittingAcervo} className="portal-action mt-2" onClick={()=>void retryRepositoryDocuments()}>Atualizar documentos</button></aside>:<ProcessDocumentsPanel count={showDownloadPicker ? undefined : downloadOptions.length} notices={<>
+        {validPublicationDate(process.acervo?.publicationNotBefore)&&<aside className="portal-instruction p-3 text-sm" role="status">{embargoNotice(process.acervo.publicationNotBefore)}</aside>}
             {signatureRequiresInstitutionalLogin && <p className="portal-instruction p-3 text-sm">Entre com o e-mail institucional para acessar as ações de assinatura.</p>}
             {!signatureRequiresInstitutionalLogin&&!readOnly&&documents.some(doc=>doc.requiresSignature&&doc.status!=='ASSINADO'&&doc.status!=='NAO_DISPONIVEL')&&<aside className="portal-instruction p-3 text-xs"><p className="font-semibold">Orientações</p><ul className="mt-1 list-disc space-y-1 pl-5">{!publicationDeclined(process)&&<li>O termo de autorização e publicação deve ser assinado pelos autores e pelo orientador.</li>}<li>{ASTEN_SIGNATURE_GUIDANCE}</li><li>A geração do documento e o envio do e-mail com o link de assinatura pela ASTEN podem levar alguns minutos.</li><li>Se a Asten falhar, selecione Gov.br no cartão do documento. Baixe o PDF e, se for responsável pela devolução, envie o mesmo arquivo com todas as assinaturas exigidas.</li></ul></aside>}
             {documentSignatureNotice}
@@ -1490,7 +1520,7 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
                         type="checkbox"
                         checked={acervoExpandedPublic}
                         disabled={!acervoResumoExpandido}
-                        onChange={(e) => {setAcervoExpandedPublic(e.target.checked);}}
+                        onChange={(e) => {editingSectionRef.current='acervo';setAcervoExpandedPublic(e.target.checked);}}
                         className="w-4 h-4 shrink-0 text-[var(--portal-brand-header)] rounded border-slate-300 focus:ring-emerald-700 cursor-pointer"
                       />
                       <div>
@@ -1503,6 +1533,18 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
 
 
                 </fieldset>
+                {!process.legacyRecord&&(acervoIsPublic||acervoExpandedPublic)&&
+                  <PublicationDateField full={acervoIsPublic} expanded={acervoExpandedPublic} date={publicationNotBefore}
+                    locked={acervoFieldsLocked} published={acervoFieldsLocked&&process.acervo?.publicationState==='PUBLIC'}
+                    onChange={date=>{editingSectionRef.current='acervo';setReleaseDate(date);}}/>}
+                {pendingTerm&&<details className="portal-publication-date">
+                  <summary className="cursor-pointer font-semibold">Aplicar embargo e substituir termo pendente</summary>
+                  <label>Primeiro dia de acesso público
+                    <input type="date" min={publicationDay()} value={embargoDraft} onChange={e=>setEmbargoDraft(e.target.value)}/>
+                  </label>
+                  {validPublicationDate(embargoDraft)&&embargoDraft>publicationDay()&&<p>{embargoNotice(embargoDraft)}</p>}
+                  <button type="button" className="portal-action" disabled={publicationBusy||!validPublicationDate(embargoDraft)||embargoDraft<=publicationDay()} onClick={()=>void replaceTerm()}>Conferir substituição</button>
+                </details>}
                 {/* Card 5: Visibilidade & Ação de Salvar */}
                 <div className="space-y-3">
 

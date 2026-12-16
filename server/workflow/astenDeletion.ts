@@ -13,6 +13,7 @@ export interface DeletionEnvelope {
   reason?: string;
   cancelRequestedAt?: string;
   purgeRequired?: boolean;
+  pendingTermOnly?: boolean;
   purgeRequestedAt?: string;
 }
 
@@ -98,6 +99,10 @@ export async function reconcileDeletedAstenEnvelope(envelope: DeletionEnvelope, 
 
   if (envelope.purgeRequired) {
     if (!ownershipVerified) { update('REVIEW', 'O vínculo exclusivo do envelope com o TCC não pôde ser validado.'); return; }
+    if (envelope.pendingTermOnly && status !== 2 && !(status === 5 && envelope.cancelRequestedAt)) {
+      update('REVIEW','A substituição exige um termo pendente ou cancelado por esta operação.');
+      return;
+    }
     if (!ports.purge) { update('REVIEW', 'O expurgo do envelope aguarda a conexão autorizada com a ASTEN.'); return; }
     if (envelope.purgeRequestedAt) {
       update('REVIEW', 'O expurgo anterior não teve confirmação persistida. Confira o resultado na ASTEN antes de outra ação.');

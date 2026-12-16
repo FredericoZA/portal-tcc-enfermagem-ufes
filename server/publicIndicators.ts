@@ -1,3 +1,4 @@
+import {publicationDue} from '../src/utils/publicationDate';
 import {recordedDefense,recordedCompletionDays,registeredIndicatorProcesses} from './indicatorFacts';
 import type { ProcessData } from '../src/types';
 import type {LegacyAcademicRecord} from '../src/types/legacyArchive';
@@ -43,7 +44,7 @@ const publicFileKinds = (process:ProcessData):string[] => {
     ...(acervo.publishFullWork&&acervo.trabalhoCompletoFileUrl?['Trabalho completo']:[]),
     ...(acervo.publishExpandedAbstract&&acervo.resumoExpandidoFileUrl?['Resumo expandido']:[]),
   ]:[];
-  if(acervo.publicationState!=='PUBLIC')return [];
+  if(acervo.publicationState!=='PUBLIC'||!publicationDue(acervo.publicationNotBefore))return [];
   return [
     ...(acervo.publishFullWork&&(acervo.publicFullWorkFileId||acervo.publicFullWorkFileUrl)?['Trabalho completo']:[]),
     ...(acervo.publishExpandedAbstract&&(acervo.publicExpandedAbstractFileId||acervo.publicExpandedAbstractFileUrl)?['Resumo expandido']:[]),

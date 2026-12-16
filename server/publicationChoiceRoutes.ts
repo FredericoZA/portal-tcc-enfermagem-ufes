@@ -148,6 +148,7 @@ export function installPublicationChoiceRoutes(app: Pick<Express, 'get' | 'post'
               {
                 publishFullWork: req.body.publishFullWork,
                 publishExpandedAbstract: req.body.publishExpandedAbstract,
+                ...(req.body.publicationNotBefore!==undefined?{publicationNotBefore:req.body.publicationNotBefore}:{}),
               },
               ports.jobs(),
               operator.email,
@@ -175,6 +176,7 @@ export function installPublicationChoiceRoutes(app: Pick<Express, 'get' | 'post'
             after: {
               publishFullWork: req.body.publishFullWork,
               publishExpandedAbstract: req.body.publishExpandedAbstract,
+              ...(p.acervo!.publicationChange!.publicationNotBefore?{publicationNotBefore:p.acervo!.publicationChange!.publicationNotBefore}:{}),
               ...operator.context,
             },
           });

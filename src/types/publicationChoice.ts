@@ -1,4 +1,5 @@
 export interface PublicationChoice {
+  publicationNotBefore?:string;
   publishFullWork: boolean;
   publishExpandedAbstract: boolean;
 }

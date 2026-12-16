@@ -224,6 +224,7 @@ export interface ProcessAcervoInfo {
   repositoryFullWorkDriveUrl?: string;
   repositoryExpandedAbstractDriveUrl?: string;
   publishExpandedAbstract?: boolean;
+  publicationNotBefore?: string;
   publicationRequestedAt?: string;
   publicationWithdrawnAt?: string;
   publicationWithdrawnBy?: string;
@@ -233,7 +234,7 @@ export interface ProcessAcervoInfo {
   publicExpandedAbstractFileId?: string;
   publicExpandedAbstractFileUrl?: string;
   publicationSyncedAt?: string;
-  publicationState?: 'NOT_REQUESTED' | 'PENDING_SYNC' | 'PUBLIC' | 'WITHDRAWN';
+  publicationState?: 'NOT_REQUESTED' | 'PENDING_SYNC' | 'SCHEDULED' | 'PUBLIC' | 'WITHDRAWN';
   workType?: 'MONOGRAFIA' | 'ARTIGO' | 'OUTRO';
   authorizationConfirmedAt?: string;
   firstSubmittedAt?: string;

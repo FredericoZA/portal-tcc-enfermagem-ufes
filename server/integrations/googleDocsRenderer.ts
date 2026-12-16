@@ -480,6 +480,11 @@ export async function renderGoogleDriveTemplateToPdf(input: GoogleTemplateRender
       }
       documentText=documentMainBody(mergedDocument)?.text;
     }
+    if(input.presentation?.documentType==='TERMO'&&input.presentation.process.acervo?.publicationNotBefore){
+      // Read text even when a table or inline image makes the body non-editable.
+      const body=mergedDocument.tabs?.[0]?.documentTab?.body??mergedDocument.body;
+      documentText=collectGoogleDocumentText(body).join('');
+    }
     const unresolvedMarkers = input.documentText!==undefined?findUnresolvedTemplateMarkers({textRun:{content:documentText||input.documentText}}):findUnresolvedTemplateMarkers(mergedDocument);
     if(input.presentation?.documentType==='DECLARACAO')assertDeclarationIdentification(mergedDocument,input.presentation.process);
     if(input.invitationLayout&&input.presentation)assertInvitationIdentification(mergedDocument,input.presentation.process);

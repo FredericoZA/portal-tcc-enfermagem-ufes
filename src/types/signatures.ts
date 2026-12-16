@@ -13,6 +13,7 @@ export interface SignatureSignerSnapshot {
 }
 
 export interface SignatureJob {
+  embargoReplacement?:{release:string;requestedAt:string;cancelRequestedAt?:string;purgeRequestedAt?:string;purgedAt?:string};
   /** Immutable contract for newly prepared minutes; absent on historical board-only jobs. */
   ataSignerPolicy?: 'BOARD_AUTHORS_V1';
   signerPolicySnapshot?:SignaturePolicySnapshot;

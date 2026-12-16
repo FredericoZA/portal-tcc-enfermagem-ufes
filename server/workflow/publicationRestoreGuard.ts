@@ -76,8 +76,14 @@ export function assertLegacyPrivateClassificationConsistency(records:LegacyAcade
 export function restoreChangesPublicFiles(before:{processes:ProcessData[];legacy:LegacyAcademicRecord[];jobs:SignatureJob[]},after:{processes:ProcessData[];legacy:LegacyAcademicRecord[];jobs:SignatureJob[]}){
  try{assertLegacyPrivateClassificationConsistency(after.legacy,before.legacy);}catch{return true;}
  const currentKeys=(p:ProcessData|undefined,jobs:SignatureJob[])=>!p?[]:['trabalho-completo','resumo-expandido'].flatMap(kind=>publicFileAuthorized(p,jobs,kind)?[kind==='trabalho-completo'?`${kind}:${p.acervo.trabalhoCompletoFileId}:${p.acervo.trabalhoCompletoSha256}`:`${kind}:${p.acervo.resumoExpandidoFileId}:${p.acervo.resumoExpandidoSha256}`]:[]);
+ // A restored schedule can grant access in the future even when no link exists today.
+ for(const p of after.processes.filter(p=>p.acervo?.publicationNotBefore!==undefined||p.acervo?.publicationState==='SCHEDULED')){
+  const existing=before.processes.find(n=>n.id===p.id);
+  if(!existing||existing.dataRevision!==p.dataRevision||!isDeepStrictEqual(p.acervo,existing.acervo))return true;
+ }
  for(const p of before.processes){
   const restored=after.processes.find(n=>n.id===p.id);
+  if(p.acervo?.publicationNotBefore!==restored?.acervo?.publicationNotBefore)return true;
   if(p.acervo?.publicationChange&&(!restored||!isDeepStrictEqual(p.acervo.publicationChange,restored.acervo?.publicationChange)))return true;
   if(p.acervo?.publicationState==='WITHDRAWN'){
    const fields=['publicationState','publicationWithdrawnAt','publicationWithdrawnBy','publicationWithdrawalReason','publicFullWorkFileId','publicExpandedAbstractFileId','trabalhoCompletoFileId','trabalhoCompletoSha256','resumoExpandidoFileId','resumoExpandidoSha256'];

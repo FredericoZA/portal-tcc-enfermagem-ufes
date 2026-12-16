@@ -31,7 +31,7 @@ export function workflowRetryBlocker(
     !process.acervo?.submittedAt||!repositoryDataComplete(process)||!ataArchived(process,jobs)
   ))return 'A retomada exige a entrega final registrada e a ata atual assinada e arquivada.';
   if(event==='PUBLICATION_CLEARED'&&(
-    !declarationReady(process,jobs)||(publicationRequested(process)&&process.acervo?.publicationState!=='PUBLIC')
+    !declarationReady(process,jobs)||(publicationRequested(process)&&process.acervo?.publicationState!=='PUBLIC'&&process.acervo?.publicationState!=='SCHEDULED')
   ))return 'A declaração aguarda a entrega final, a ata, o termo aplicável e a publicação autorizada.';
   if(['SIGNATURE_REQUESTED','SIGNATURE_COMPLETED'].includes(event)){
     const current=jobs.filter(job=>job.processId===process.id&&signatureJobMatchesCurrentRevision(process,job));

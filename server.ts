@@ -1,3 +1,6 @@
+import {publicationAuthorizationVariables,termShowsScheduledChoices} from './src/utils/publicationAuthorization';
+import {publicationDateError,publicationDue,validPublicationDate} from './src/utils/publicationDate';
+import {releaseScheduledPublications} from './server/workflow/scheduledPublication';
 import {documentChecklists, visibleSignatureCards} from './server/documentChecklists';
 import { isDeepStrictEqual } from 'node:util';
 import { finalDeliveryBlocker } from './src/utils/finalDeliveryGate';
@@ -42,7 +45,8 @@ import {formPresentation} from './src/utils/formPresentation';
 import {reservationConfirmationView} from './src/utils/reservationConfirmationView';
 import {studioEmailPreview, studioSampleProcess} from './src/utils/studioRuntimePreview';
 import {isReservationDecisionEmail,operationalEmailRouting} from './src/utils/studioOperationalCatalog';
-import {reconcileDeletedAstenEnvelope} from './server/workflow/astenDeletion';
+import {pendingTermForEmbargo} from './server/workflow/termEmbargo';
+import {reconcileDeletedAstenEnvelope,type DeletionEnvelope} from './server/workflow/astenDeletion';
 import {institutionalDocumentLogo} from './src/utils/institutionalDocumentLogo';
 import {calendarEventMatchesProcess, isDefenseOnCalendar, isDefenseReservationDeclined, effectiveDefenseReservationStatus} from './src/utils/defenseReservationState';
 import {stripDocumentScanningBlocks,delimitedTextParts,stripInlineMarkup} from './src/utils/legacyTextProcessing';
@@ -1236,7 +1240,7 @@ async function renderOfficialTemplatePdf(p:ProcessData,type:'CONVITE'|'ATA'|'TER
     const closing=p.avaliacao.ataNarrative?.closingPhrase||ataClosingReplacement(p.avaliacao.closingWording)?.replace||ATA_CLOSING_PHRASE;
     const summary=type==='ATA'
       ?[documentPreviewSummary(type,p),`${ataTimePhrase(p.defesa.startAt).replace(/^à/,"À")} do dia ${formatDateExtensoWithWeekday(p.defesa.startAt)}, em ${p.defesa.local}, foi instalada a sessão.`,`Conceito: ${p.avaliacao.resultadoLabel||''}`,ataOpinionText(p.avaliacao.parecer||'',p.avaliacao.ataNarrative),ataClosingSentence(p,closing)].filter(Boolean).join('\n')
-      :[documentPreviewSummary(type,p),p.defesa.local].filter(Boolean).join('\n');
+      :[documentPreviewSummary(type,p),p.defesa.local,type==='TERMO'?publicationAuthorizationVariables(p).AUTORIZACAO_PUBLICACAO_ITENS:''].filter(Boolean).join('\n');
     const body=adaptDocumentLanguage((type==='ATA'&&ataDocumentText)||summary,p,type);
     onDocumentText?.(body);
     return createProfessionalPdf({title:`TESTE ${type}`,protocol:p.protocolo,body});
@@ -1260,6 +1264,9 @@ async function renderOfficialTemplatePdf(p:ProcessData,type:'CONVITE'|'ATA'|'TER
   }catch(error){
     if(rendered.previewFileId)await discardAtaCopy(accessToken,rendered.previewFileId).catch(()=>undefined);
     throw error;
+  }
+  if(type==='TERMO'&&p.acervo?.publicationNotBefore){
+    if(!termShowsScheduledChoices(p,rendered.documentText))throw new DocumentModelError('DOCUMENT_MODEL_PUBLICATION_DATE_MISSING');
   }
   if(rendered.documentText)onDocumentText?.(rendered.documentText);
   if(rendered.replacementsChanged<1)throw new Error(`O modelo ${type} não contém nenhum marcador reconhecido. Revise as variáveis antes de solicitar assinatura.`);
@@ -1893,7 +1900,7 @@ async function executeAutomaticAsten(process:ProcessData,type:SignableDocumentTy
     await persistPortalStateDurably();
     return completed?.id;
   }
-  if(type==='DECLARACAO'&&publicationRequested(process)&&process.acervo?.publicationState!=='PUBLIC')throw new Error('A declaração aguarda a sincronização da publicação autorizada.');
+  if(type==='DECLARACAO'&&publicationRequested(process)&&process.acervo?.publicationState!=='PUBLIC'&&process.acervo?.publicationState!=='SCHEDULED')throw new Error('A declaração aguarda a sincronização da publicação autorizada.');
   assertSignatureEligibility(process,type);
   const readiness=await inspectAstenDelivery({status:getPersistentAstenStatus,inbox:astenWebhookInboxReady,folder:()=>resolveAstenDocumentFolder(type),google:getGoogleWorkspaceStatus,hasDriveRoot:Boolean(currentSettings.driveRootFolderId)});
   if(!readiness.ready)throw new Error(readiness.reason);
@@ -2589,15 +2596,42 @@ function updateProcessCompletion(processId:string):void{
     process.etapaAtual='CONCLUIDO';process.status='CONCLUIDO';process.completedAt=process.completedAt||new Date().toISOString();process.updatedAt=process.completedAt;
   }
 }
-async function syncAuthorizedPublication(process:ProcessData,actorEmail:string):Promise<void>{
+async function releaseDuePublications(only?:ProcessData){
+    const actor='system@portal.local';
+    return releaseScheduledPublications({
+      processes:()=>only?processesStore.filter(p=>p===only):processesStore,jobs:()=>signatureJobsStore,now:()=>new Date(),
+      prepare:p=>syncAuthorizedPublication(p,actor,true),
+      publish:publishAuthorizedAcademicOriginals,
+      commit:async(process,candidate)=>{
+        const now=new Date().toISOString();
+        process.acervo=candidate.acervo;
+        process.updatedAt=now;
+        auditLogsStore.push({id:'log-'+randomBytes(12).toString('hex'),processId:process.id,actorEmail:actor,actorRoles:[],
+          action:'PUBLICACAO_AGENDADA_LIBERADA',entityType:'publication',entityId:process.id,timestamp:now,
+          after:{publicationNotBefore:process.acervo?.publicationNotBefore,publishFullWork:process.acervo?.publishFullWork,publishExpandedAbstract:process.acervo?.publishExpandedAbstract}});
+        await persistPortalStateDurably();
+      },
+    });
+}
+
+async function syncAuthorizedPublication(process:ProcessData,actorEmail:string,preparingRelease=false):Promise<void>{
   if(!publicationRequested(process)){process.acervo={...process.acervo,publicationState:process.acervo?.publicationWithdrawnAt?'WITHDRAWN':'NOT_REQUESTED'};return;}
   if(!process.acervo?.authorizationConfirmedAt)throw new Error('A publicação foi solicitada, mas a autorização expressa não foi confirmada.');
+  const date=process.acervo.publicationNotBefore;
+  if(date!==undefined&&!validPublicationDate(date))throw Error('Data de publicação inválida.');
+  if(preparingRelease&&(!date||!publicationDue(date)))throw Error('Publicação bloqueada pelo embargo.');
+  if(date&&!preparingRelease){
+    process.acervo={...process.acervo,publicationState:'SCHEDULED',isPublic:false,publicationSyncedAt:undefined,
+      publicFullWorkFileId:undefined,publicFullWorkFileUrl:undefined,publicExpandedAbstractFileId:undefined,publicExpandedAbstractFileUrl:undefined};
+    return;
+  }
   if(!process.driveFolderId)throw new Error('A pasta privada do processo ainda não está sincronizada com o Drive.');
   const accessToken=await getGoogleWorkspaceAccessToken();
   const next:NonNullable<ProcessData['acervo']>={...process.acervo,publicationState:'PENDING_SYNC'};
   if(process.acervo.publishFullWork){if(!process.acervo.trabalhoCompletoFileId)throw new Error('O PDF completo autorizado não está arquivado no Drive.');const published=await preparePublicationSource({accessToken,processFolderId:process.driveFolderId,sourceFileId:process.acervo.trabalhoCompletoFileId,processId:process.id,artifactType:'TRABALHO_COMPLETO',sha256:process.acervo.trabalhoCompletoSha256,version:process.acervo.trabalhoCompletoVersion});next.publicFullWorkFileId=published.id;next.publicFullWorkFileUrl=published.webViewLink;}
   if(process.acervo.publishExpandedAbstract){if(!process.acervo.resumoExpandidoFileId)throw new Error('O resumo expandido autorizado não está arquivado no Drive.');const published=await preparePublicationSource({accessToken,processFolderId:process.driveFolderId,sourceFileId:process.acervo.resumoExpandidoFileId,processId:process.id,artifactType:'RESUMO_EXPANDIDO',sha256:process.acervo.resumoExpandidoSha256,version:process.acervo.resumoExpandidoVersion});next.publicExpandedAbstractFileId=published.id;next.publicExpandedAbstractFileUrl=published.webViewLink;}
-  const now=new Date().toISOString();next.publicationState='PUBLIC';next.publicationSyncedAt=now;process.acervo=next;
+  const now=new Date().toISOString();next.publicationState='PUBLIC';next.publicationSyncedAt=now;next.isPublic=Boolean(next.publishFullWork);process.acervo=next;
+  if(preparingRelease)return;
   const details={fullWork:next.publicFullWorkFileId?{fileId:next.publicFullWorkFileId,version:next.trabalhoCompletoVersion,sha256:next.trabalhoCompletoSha256}:null,expandedAbstract:next.publicExpandedAbstractFileId?{fileId:next.publicExpandedAbstractFileId,version:next.resumoExpandidoVersion,sha256:next.resumoExpandidoSha256}:null};
   auditLogsStore.push({id:`log-${Date.now()}-publish`,processId:process.id,actorEmail,actorRoles:getUserRolesForEmail(actorEmail).globalRoles,action:'PUBLICACAO_DRIVE_SINCRONIZADA',entityType:'publication',entityId:process.id,after:details,timestamp:now});
 }
@@ -2630,17 +2664,20 @@ async function publishReservationArchive(process:ProcessData,job:FormArchiveJob,
     reservationReceipts(process).some(receipt=>receipt.summary.revision===job.reservationRevision);
   await publishIssuedAdministrativeOriginal(process,{accessToken,fileId,sha256,artifactType:'CONFIRMACAO_LOCAL',formVersion:job.version,pdf,assertCurrent:current});
 }
-async function publishAuthorizedAcademicOriginals(process:ProcessData):Promise<void>{
+async function publishAuthorizedAcademicOriginals(process:ProcessData,stillCurrent=()=>processesStore.includes(process)):Promise<void>{
   if(process.legacyRecord||localReviewFilesEnabled()||process.status!=='CONCLUIDO')return;
   const authorizedKinds=['trabalho-completo','resumo-expandido'].filter(kind=>publicFileAuthorized(process,signatureJobsStore,kind));
+  if(process.acervo?.publicationNotBefore&&process.acervo.publicationState==='PUBLIC'&&
+    authorizedKinds.length!==Number(!!process.acervo.publishFullWork)+Number(!!process.acervo.publishExpandedAbstract))
+    throw Error('Confira os arquivos e o termo de publicação agendada.');
   if(!authorizedKinds.length)return;
   const accessToken=await getGoogleWorkspaceAccessToken();
   for(const kind of authorizedKinds){
-    if(!publicFileAuthorized(process,signatureJobsStore,kind))continue;
+    if(!publicFileAuthorized(process,signatureJobsStore,kind))throw Error('A autorização foi alterada durante a publicação.');
     const full=kind==='trabalho-completo',fileId=full?process.acervo.trabalhoCompletoFileId:process.acervo.resumoExpandidoFileId;
     const sha256=full?process.acervo.trabalhoCompletoSha256:process.acervo.resumoExpandidoSha256;
     if(!fileId||!sha256)throw Error('O arquivo autorizado ainda não foi conferido.');
-    const current=()=>processesStore.includes(process)&&publicFileAuthorized(process,signatureJobsStore,kind)&&
+    const current=()=>stillCurrent()&&publicFileAuthorized(process,signatureJobsStore,kind)&&
       (full?process.acervo.trabalhoCompletoFileId===fileId&&process.acervo.trabalhoCompletoSha256===sha256:process.acervo.resumoExpandidoFileId===fileId&&process.acervo.resumoExpandidoSha256===sha256);
     await publicRepositoryDriveLinks({accessToken,sourceFileId:fileId,scope:process.id,sha256,artifactType:full?'TRABALHO_COMPLETO':'RESUMO_EXPANDIDO',assertAuthorized:async()=>current()});
     if(!current())throw Error('A autorização de publicação mudou durante a sincronização.');
@@ -2721,7 +2758,7 @@ async function finishArchivedSignature(job:SignatureJob,actorEmail:string):Promi
     if(job.documentType==='ATA')await runEvent('SIGNATURE_COMPLETED').catch(()=>{noticePending=true;});
     const readyForDeclaration=declarationReady(process,signatureJobsStore);
     if(readyForDeclaration){
-      if(process.acervo?.publicationState!=='PUBLIC')await syncAuthorizedPublication(process,actorEmail);
+      if(process.acervo?.publicationState!=='PUBLIC'&&process.acervo?.publicationState!=='SCHEDULED')await syncAuthorizedPublication(process,actorEmail);
       const change=process.acervo?.publicationChange;
       if(job.documentType==='TERMO'&&change?.signatureJobId===job.id&&change.status==='AWAITING_SIGNATURE'){
         change.status='COMPLETED';change.completedAt=new Date().toISOString();change.lastError=undefined;
@@ -2746,7 +2783,10 @@ async function finishArchivedSignature(job:SignatureJob,actorEmail:string):Promi
     }
     updateProcessCompletion(process.id);
     await persistPortalStateDurably();
-    await publishAuthorizedAcademicOriginals(process);
+    if(process.acervo?.publicationState==='SCHEDULED'){
+      // A signature may arrive after the daily run, including on the selected day.
+      if(process.status==='CONCLUIDO'&&publicationDue(process.acervo.publicationNotBefore))await releaseDuePublications(process);
+    }else await publishAuthorizedAcademicOriginals(process);
     if(job.documentType==='DECLARACAO'&&process.status==='CONCLUIDO')await runEvent('PROCESS_COMPLETED');
     if(noticePending)throw new Error('O aviso do documento assinado aguarda nova tentativa.');
     job.postArchivePending=undefined;
@@ -3795,6 +3835,15 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
     }
     return {checked,failed};
   }
+
+  app.get('/api/cron/scheduled-publications',async(req,res)=>{
+    const expected=String(process.env.CRON_SECRET||'').trim(),supplied=String(req.headers.authorization||'').replace(/^Bearer\s+/i,'').trim();
+    if(expected.length<32||!supplied||!timingSafeEqual(createHash('sha256').update(expected).digest(),createHash('sha256').update(supplied).digest()))return res.status(401).json({error:'Não autorizado.'});
+    if(!allowSignatureRetry('cron@portal.local','scheduled-publications'))return res.status(429).json({error:'Recuperação já executada recentemente.'});
+    res.setHeader('Cache-Control','no-store');
+    const result=await releaseDuePublications();
+    res.status(result.failed||result.deferred?503:200).json(result);
+  });
 
   app.get('/api/cron/reservation-notices',async(req,res)=>{
     const expected=String(process.env.CRON_SECRET||'').trim(),supplied=String(req.headers.authorization||'').replace(/^Bearer\s+/i,'').trim();
@@ -6946,6 +6995,82 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
   });
 
   const repositoryReopenLocks=new Set<string>();
+  app.post('/api/processes/:id/repository/embargo',requireAuthenticated,async(req,res)=>{
+    const identity=getPortalIdentity(req)!;
+    if(!hasFullAdministration(identity.email))return res.status(403).json({error:'Acesso exclusivo do Master.'});
+    const operator=processOperator(res,identity.email,getUserRolesForEmail(identity.email).globalRoles);
+    const p=processesStore.find(item=>item.id===req.params.id);
+    if(!p)return res.status(404).json({error:'Processo não encontrado.'});
+    const target=pendingTermForEmbargo(p,signatureJobsStore,req.body||{});
+    if(!target||repositoryReopenLocks.has(p.id)||!automaticAstenEnabled('TERMO')||p.signatureProviderPreferences?.TERMO==='GOV_BR')
+      return res.status(409).json({error:'Confira o termo pendente, a data futura e o estado atual da entrega.'});
+    const {old,release}=target;
+    repositoryReopenLocks.add(p.id);
+    let step='Não foi possível conferir o novo termo, os arquivos privados ou a conexão da Asten.';
+    try{
+      const connection=await getPersistentAstenConnection();
+      const ready=await inspectAstenDelivery({status:getPersistentAstenStatus,inbox:astenWebhookInboxReady,folder:()=>resolveAstenDocumentFolder('TERMO'),google:getGoogleWorkspaceStatus,hasDriveRoot:Boolean(currentSettings.driveRootFolderId)});
+      if(!connection||!ready.ready)throw Error(step);
+      const token=await getGoogleWorkspaceAccessToken();
+      for(const id of [p.acervo!.trabalhoCompletoFileId,p.acervo!.resumoExpandidoFileId])if(id)await verifyPrivateDriveFolder(token,id);
+      const next={...p,dataRevision:old.sourceDataRevision+1,acervo:{...p.acervo,publicationNotBefore:release,isPublic:false,publicationState:'PENDING_SYNC' as const}};
+      const signers=deriveSignatureSigners(next,'TERMO');
+      const parties=(list:SignatureJob['signers'])=>list.map(s=>s.role+'|'+s.email.trim().toLowerCase()).sort().join(',');
+      if(parties(signers)!==parties(old.signers)||!signers.some(s=>s.role==='ADVISOR')||
+         signers.filter(s=>s.role==='STUDENT').length!==[p.aluno1,p.aluno2,p.aluno3].filter(Boolean).length)throw Error(step);
+      const code=buildDocumentVerificationCode(next,'TERMO',old.documentVersion+1);
+      await renderOfficialTemplatePdf(next,'TERMO',code,{},currentSettings.integrationStudio,undefined,undefined,undefined,signers);
+      if(!processesStore.includes(p)||pendingTermForEmbargo(p,signatureJobsStore,req.body)?.old!==old)throw Error(step);
+      if(!old.embargoReplacement){
+        assertSignatureEligibility(next,'TERMO');
+        const now=new Date().toISOString();
+        p.dataRevision=next.dataRevision;
+        p.acervo=next.acervo;
+        p.updatedAt=now;
+        old.embargoReplacement={release,requestedAt:now};
+        auditLogsStore.push({id:'embargo:'+old.id,processId:p.id,actorEmail:operator.email,actorRoles:operator.roles,
+          action:'EMBARGO_PUBLICACAO_SOLICITADO',entityType:'acervo',entityId:p.id,timestamp:now,
+          after:{publicationNotBefore:release,previousTerm:old.id,revision:p.dataRevision,...operator.context}});
+        await persistPortalStateDurably();
+      }
+      // The previous revision can no longer release a file, even on a late webhook.
+      const checkpoint=old.embargoReplacement;
+      step='Embargo registrado. Confira a substituição na Asten. O envio do novo termo aguarda a exclusão confirmada do anterior.';
+      if(!checkpoint.purgedAt){
+        const envelope:DeletionEnvelope={id:old.providerEnvelopeId!,hash:old.providerEnvelopeHash,folderId:old.providerFolderId,
+          repositoryId:old.providerRepositoryId,state:'PENDING',purgeRequired:true,pendingTermOnly:true,
+          cancelRequestedAt:checkpoint.cancelRequestedAt,purgeRequestedAt:checkpoint.purgeRequestedAt};
+        await reconcileDeletedAstenEnvelope(envelope,{
+          repositoryId:connection.repositoryId,
+          read:id=>callAsten('getDadosEnvelope',{idEnvelope:id,getLobs:'N'},connection.token),
+          readSigners:id=>callAsten('getSignatariosPorEnvelope',{idEnvelope:id},connection.token),
+          cancel:id=>callAsten('cancelarEnvelope',{idEnvelope:id,motivo:'Substituição do termo por embargo de publicação.',anularAssinaturas:'S'},connection.token),
+          purge:id=>callAsten('expurgarEnvelope',{idEnvelope:id},connection.token),
+          persist:async()=>{
+            if(!processesStore.includes(p)||!signatureJobsStore.includes(old)||p.dataRevision!==next.dataRevision||p.acervo?.publicationNotBefore!==release)throw Error(step);
+            checkpoint.cancelRequestedAt=envelope.cancelRequestedAt;
+            checkpoint.purgeRequestedAt=envelope.purgeRequestedAt;
+            if(envelope.state==='PURGED')checkpoint.purgedAt=new Date().toISOString();
+            await persistPortalStateDurably();
+          }
+        });
+        if(!checkpoint.purgedAt)throw Error(step);
+      }
+      old.status='CANCELED';
+      old.updatedAt=new Date().toISOString();
+      old.lastError='Envelope excluído na Asten para substituição por termo com embargo de publicação.';
+      queueAutomaticAsten(p,'TERMO');
+      auditLogsStore.push({id:'embargo-purge:'+old.id,processId:p.id,actorEmail:operator.email,actorRoles:operator.roles,
+        action:'TERMO_ANTERIOR_EXCLUIDO_ASTEN',entityType:'acervo',entityId:p.id,timestamp:old.updatedAt,
+        after:{previousTerm:old.id,publicationNotBefore:release}});
+      await persistPortalStateDurably();
+      step='A Asten confirmou a exclusão do termo anterior. O novo envio ainda não teve confirmação.';
+      const sent=await executeAutomaticAsten(p,'TERMO',operator.email);
+      return res.json({sent:Boolean(sent)});
+    }catch{
+      return res.status(409).json({error:step});
+    }finally{repositoryReopenLocks.delete(p.id);}
+  });
   app.post('/api/processes/:id/repository/reopen',requireAuthenticated,async(req,res)=>{
     const identity=getPortalIdentity(req)!;
     const operator=processOperator(res,identity.email,getUserRolesForEmail(identity.email).globalRoles);
@@ -6987,7 +7112,7 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
       }
       // Completed files remain in the history; a new revision needs new signatures.
       const before={...process.acervo};
-      process.acervo={...process.acervo,firstSubmittedAt:process.acervo.firstSubmittedAt||process.acervo.submittedAt,submittedAt:undefined,submittedBy:undefined,authorizationConfirmedAt:undefined,publicationRequestedAt:undefined,publishFullWork:false,publishExpandedAbstract:false,isPublic:false};
+      process.acervo={...process.acervo,firstSubmittedAt:process.acervo.firstSubmittedAt||process.acervo.submittedAt,submittedAt:undefined,submittedBy:undefined,authorizationConfirmedAt:undefined,publicationNotBefore:undefined,publicationState:'NOT_REQUESTED',publicationSyncedAt:undefined,publicationRequestedAt:undefined,publishFullWork:false,publishExpandedAbstract:false,isPublic:false};
       process.astenSignatureIntent=undefined;
       process.dataRevision++;process.status='AGUARDANDO_DADOS_FINAIS';process.etapaAtual='REPOSITORIO';process.updatedAt=new Date().toISOString();
       reopenRevision=process.dataRevision;reopenAuditId=`log-${Date.now()}-repository-reopen`;
@@ -7041,13 +7166,16 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
     const publishFullWork=req.body?.publishFullWork===true;
     const publishExpandedAbstract=req.body?.publishExpandedAbstract===true;
     const wantsPublication=publishFullWork||publishExpandedAbstract;
+    const publicationNotBefore=req.body?.publicationNotBefore;
+    const dateError=publicationDateError(publicationNotBefore,wantsPublication);
+    if(dateError)return res.status(400).json({error:dateError});
     const missing=missingDocumentModels(wantsPublication?['TERMO','DECLARACAO']:['DECLARACAO']);if(missing.length)return res.status(409).json({error:`O Master precisa cadastrar ${wantsPublication?'os modelos do termo e da declaração':'o modelo da declaração'} antes desta etapa.`,code:'DOCUMENT_MODEL_REQUIRED',missingModels:missing});
     if(palavrasChave.length!==5)return res.status(400).json({error:'Informe exatamente cinco palavras-chave.'});
     if(!resumoSintese||resumoSintese.length>2000||resumoSintese.split(/\n\s*\n/).filter(part=>part.trim()).length>3)return res.status(400).json({error:'Informe o resumo do TCC em até três parágrafos e 2.000 caracteres (aproximadamente 120 palavras).'});
     if(!trabalhoCompletoFileUrl||(process.avaliacao.documentRevision!==undefined&&!process.acervo?.trabalhoCompletoFileId))return res.status(400).json({error:'Anexe o PDF do trabalho de conclusão de curso.'});
     if(publishExpandedAbstract&&!process.acervo?.resumoExpandidoFileId)return res.status(400).json({error:'Anexe o resumo expandido antes de autorizar sua publicação.'});
     const now=new Date().toISOString();
-    const updated:ProcessData={...process,signatureProviderPreferences:{...process.signatureProviderPreferences,TERMO:signatureProvider},etapaAtual:'ASSINATURA',status:'AGUARDANDO_ASSINATURA',acervo:{...process.acervo,palavrasChave,resumoSintese,trabalhoCompletoFileUrl,publishFullWork,publishExpandedAbstract,workType,isPublic:publishFullWork,publicationState:wantsPublication?'PENDING_SYNC':'NOT_REQUESTED',publicationSyncedAt:undefined,authorizationConfirmedAt:wantsPublication?now:undefined,publicationRequestedAt:wantsPublication?now:undefined,publicationWithdrawnAt:undefined,publicationWithdrawnBy:undefined,publicationWithdrawalReason:undefined,firstSubmittedAt:process.acervo?.firstSubmittedAt||now,submittedAt:now,submittedBy:operator.email},dataRevision:process.dataRevision+1,updatedAt:now};
+    const updated:ProcessData={...process,signatureProviderPreferences:{...process.signatureProviderPreferences,TERMO:signatureProvider},etapaAtual:'ASSINATURA',status:'AGUARDANDO_ASSINATURA',acervo:{...process.acervo,palavrasChave,resumoSintese,trabalhoCompletoFileUrl,publishFullWork,publishExpandedAbstract,workType,publicationNotBefore,isPublic:publishFullWork&&!publicationNotBefore,publicationState:wantsPublication?'PENDING_SYNC':'NOT_REQUESTED',publicationSyncedAt:undefined,authorizationConfirmedAt:wantsPublication?now:undefined,publicationRequestedAt:wantsPublication?now:undefined,publicationWithdrawnAt:undefined,publicationWithdrawnBy:undefined,publicationWithdrawalReason:undefined,firstSubmittedAt:process.acervo?.firstSubmittedAt||now,submittedAt:now,submittedBy:operator.email},dataRevision:process.dataRevision+1,updatedAt:now};
     if(wantsPublication)queueAutomaticAsten(updated,'TERMO');
     else if(declarationReady(updated,signatureJobsStore))queueAutomaticAsten(updated,'DECLARACAO');
     processesStore[index]=updated;
@@ -7116,7 +7244,7 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
     if(!publicationRequested(process)&&process.acervo?.publicationState!=='WITHDRAWN')return res.status(409).json({error:'Este TCC não possui publicação ativa.'});
     const now=new Date().toISOString();
     const before={publishFullWork:process.acervo?.publishFullWork,publishExpandedAbstract:process.acervo?.publishExpandedAbstract,publicFullWorkFileId:process.acervo?.publicFullWorkFileId,publicExpandedAbstractFileId:process.acervo?.publicExpandedAbstractFileId,trabalhoCompletoVersion:process.acervo?.trabalhoCompletoVersion,trabalhoCompletoSha256:process.acervo?.trabalhoCompletoSha256,resumoExpandidoVersion:process.acervo?.resumoExpandidoVersion,resumoExpandidoSha256:process.acervo?.resumoExpandidoSha256};
-    const updated:ProcessData={...process,acervo:{...process.acervo,publishFullWork:false,publishExpandedAbstract:false,isPublic:false,publicationState:'WITHDRAWN',publicationWithdrawnAt:now,publicationWithdrawnBy:identity.email,publicationWithdrawalReason:reason},dataRevision:process.dataRevision+1,updatedAt:now};
+    const updated:ProcessData={...process,acervo:{...process.acervo,publishFullWork:false,publishExpandedAbstract:false,isPublic:false,publicationNotBefore:undefined,publicationState:'WITHDRAWN',publicationWithdrawnAt:now,publicationWithdrawnBy:identity.email,publicationWithdrawalReason:reason},dataRevision:process.dataRevision+1,updatedAt:now};
     processesStore[index]=updated;
     auditLogsStore.push({id:`log-${Date.now()}`,processId:process.id,actorEmail:identity.email,actorRoles:getUserRolesForEmail(identity.email).globalRoles,action:'RETIRADA_PUBLICACAO_REPOSITORIO',entityType:'publication',entityId:process.id,before,after:{reason,withdrawnAt:now},timestamp:now});
     try{await persistPortalStateDurably();}catch{return res.status(503).json({error:'A retirada não foi confirmada no banco. Recarregue antes de tentar novamente.'});}

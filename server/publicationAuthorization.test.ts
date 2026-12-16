@@ -3,7 +3,7 @@ import {buildProcessVariables} from './workflow/runtime';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DEMO_PROCESSES} from '../src/services/demoSeed';
-import {publicationAuthorizationVariables} from '../src/utils/publicationAuthorization';
+import {publicationAuthorizationVariables,termShowsScheduledChoices} from '../src/utils/publicationAuthorization';
 import {documentVariables} from '../src/utils/documentVariables';
 import {adaptDocumentLanguage} from '../src/utils/documentLanguage';
 import {authorizationSignatureLayoutRequests} from './integrations/documentPresentation';
@@ -33,4 +33,24 @@ test('local PDF preserves authorization check marks in the limited font fallback
  const p=fixture();p.acervo={...p.acervo,publishFullWork:true,publishExpandedAbstract:false};
  const pdf=createProfessionalPdf({title:'TESTE TERMO',protocol:'TESTE',body:publicationAuthorizationVariables(p).AUTORIZACAO_PUBLICACAO_ITENS});
  assert.ok(pdf.toString('latin1').includes('[X]'));assert.ok(pdf.toString('latin1').includes('[ ]'));
+});
+
+import {finalDocumentsEmail} from '../src/utils/finalDocumentsEmail';
+test('data nos itens autorizados do termo e no e-mail de encerramento',()=>{
+ for(const [publishFullWork,publishExpandedAbstract] of [[true,false],[false,true],[true,true]]){
+  const p=fixture();
+  p.acervo={...p.acervo,publishFullWork,publishExpandedAbstract,publicationNotBefore:'2028-01-01'};
+  const source='Eu, Ana Silva, e a orientadora Professora Doutora Maria Silva, AUTORIZAMOS a postagem da Monografia ou Resumo Expandido do Artigo produzido, em site do Curso de Graduação em Enfermagem do CCS/UFES.';
+  const text=adaptDocumentLanguage(source,p,'TERMO');
+  const items=publicationAuthorizationVariables(p).AUTORIZACAO_PUBLICACAO_ITENS;
+  assert.ok(text.includes(items));
+  assert.match(items,/Embargo de publicação até 31\/12\/2027 \(inclusive\)/);
+  assert.equal(termShowsScheduledChoices(p,text.replace('31/12/2027','30/12/2027')),false);
+  assert.ok(termShowsScheduledChoices(p,text));
+  assert.equal(termShowsScheduledChoices(p,text.replace('01/01/2028','31/12/2027')),false);
+  assert.equal(termShowsScheduledChoices(p,text.replace('☒','☐')),false);
+  items.split('\n').forEach((line,i)=>assert.equal(line.includes('a partir de 01/01/2028'),[publishFullWork,publishExpandedAbstract][i]));
+  const message=finalDocumentsEmail({process:p,baseUrl:'https://example.invalid',recipient:'test@example.invalid',courseName:'Enfermagem'});
+  assert.ok(message.bodyText.includes('a partir de 01/01/2028'));
+ }
 });

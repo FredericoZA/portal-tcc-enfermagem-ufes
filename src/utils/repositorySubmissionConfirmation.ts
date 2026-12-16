@@ -3,6 +3,7 @@ import type {ProcessData} from '../types';
 export interface RepositorySubmissionFields {
   palavrasChave:string[];
   resumoSintese:string;
+  publicationNotBefore?:string;
   publishFullWork:boolean;
   publishExpandedAbstract:boolean;
   workType:string;
@@ -18,6 +19,7 @@ export function repositorySubmissionConfirmed(previous:ProcessData,current:Proce
     &&JSON.stringify(saved.palavrasChave)===JSON.stringify(fields.palavrasChave)
     &&Boolean(saved.publishFullWork)===fields.publishFullWork
     &&Boolean(saved.publishExpandedAbstract)===fields.publishExpandedAbstract
+    &&saved.publicationNotBefore===fields.publicationNotBefore
     &&saved.workType===fields.workType
     &&saved.trabalhoCompletoFileId===previous.acervo?.trabalhoCompletoFileId
     &&saved.resumoExpandidoFileId===previous.acervo?.resumoExpandidoFileId

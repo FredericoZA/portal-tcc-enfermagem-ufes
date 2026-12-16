@@ -1,3 +1,4 @@
+import {embargoNotice} from './publicationDate';
 import type {ProcessData} from '../types';
 import {formatDateNumeric,formatTime24h} from './formatters';
 import {invitedExaminers} from './invitationEmail';
@@ -16,6 +17,10 @@ export const PROCESS_CLOSURE_TEMPLATE=[
 
 function publicationDecision(a:ProcessData['acervo']){
  if(a?.publicationState==='WITHDRAWN')return 'A autorização de publicação foi retirada.';
+ if(a?.publicationNotBefore&&(a.publishFullWork||a.publishExpandedAbstract)){
+  const files=a.publishFullWork?(a.publishExpandedAbstract?'do trabalho completo e do resumo expandido':'do trabalho completo'):'do resumo expandido';
+  return 'Publicação autorizada '+files+'. '+embargoNotice(a.publicationNotBefore);
+ }
  if(a?.publishFullWork&&a.publishExpandedAbstract)return 'Foi autorizada a publicação do trabalho completo e do resumo expandido.';
  if(a?.publishFullWork)return 'Foi autorizada a publicação apenas do trabalho completo.';
  if(a?.publishExpandedAbstract)return 'Foi autorizada a publicação apenas do resumo expandido.';
