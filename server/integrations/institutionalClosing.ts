@@ -77,6 +77,17 @@ export function institutionalClosingRequests(document:unknown,type:string,issued
       const finalIssuer=issuerRows.at(-1)!;
       edits.push({start:finalIssuer.startIndex,end:finalIssuer.endIndex-1,text:issuer,tabId:finalIssuer.tabId});
     }
+  }else if(type==='TERMO'){
+    // Preserve the signature lines and leave exactly two blank paragraphs.
+    let boundary=issuerStart<0?paragraphs.length:issuerStart;
+    while(boundary>0&&!paragraphs[boundary-1].text)boundary--;
+    if(boundary>0){
+      const signature=paragraphs[boundary-1];
+      const end=issuerStart<0?last:paragraphs[issuerEnd];
+      const closing='\n\n\n'+issuer;
+      if('\n'+paragraphs.slice(boundary,issuerStart<0?paragraphs.length:issuerEnd+1).map(row=>row.text).join('\n')!==closing)
+        edits.push({start:signature.endIndex-1,end:end.endIndex-1,text:closing,tabId:signature.tabId});
+    }
   }else if(issuerStart>=0){
     if(paragraphs.slice(issuerStart,issuerEnd+1).map(row=>row.text).join('\n').trim()!==issuer)edits.push({start:paragraphs[issuerStart].startIndex,end:paragraphs[issuerEnd].endIndex-1,text:issuer,tabId:paragraphs[issuerStart].tabId});
   }else{

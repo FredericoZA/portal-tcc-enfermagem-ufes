@@ -139,3 +139,16 @@ for(const count of [1,2])test(`declaração de participação com ${count} autor
  assert.equal(merge(expected),noMention);
  assert.equal(merge(noMention),noMention);
 });
+
+test('termo separa o último signatário da Comissão por duas linhas, sem acumular espaços',()=>{
+ const issuer=DOCUMENT_ISSUER_LINES.join('\n');
+ for(const signature of ['Maria Silva\nAluna autora','Maria Silva\nAluna autora\nJoão Lima\nAluno autor']){
+  for(const suffix of ['', '\n', '\n'+issuer, '\n\n'+issuer, '\n\n\n\n'+issuer]){
+   const source=signature+suffix;
+   const output=apply(source,institutionalClosingRequests(document(source),'TERMO'));
+   assert.equal(output,signature+'\n\n\n'+issuer);
+   assert.deepEqual(institutionalClosingRequests(document(output),'TERMO'),[]);
+   assert.ok((institutionalClosingStyleRequests(document(output),'TERMO') as any[]).every(item=>item.updateParagraphStyle.paragraphStyle.alignment==='END'));
+  }
+ }
+});

@@ -29,3 +29,27 @@ test('modelo ativo exige conteúdo publicado e tolera mudança apenas nos metada
     await assert.rejects(() => verifyMasterDocumentModelFingerprint({accessToken:'token-de-teste',fileId:'modelo123456',contentSha256:'b'.repeat(64),driveRevisionId:'rev-7',driveModifiedTime:'2026-09-06T12:00:00.000Z'}),{name:'DocumentModelError',code:'DOCUMENT_MODEL_CONTENT_CHANGED'});
   }finally{globalThis.fetch=originalFetch;}
 });
+
+test('termo nativo usa a versão e o conteúdo do Docs revisados, sem depender de exportação',async()=>{
+ const original=globalThis.fetch;
+ const fileId='modelo123456',token='teste';
+ let version='18',text='Autorizo',bold=true,uri='temporario',documentId=fileId;
+ globalThis.fetch=async input=>{
+  const url=String(input);
+  if(url.includes('fields='))return Response.json({id:fileId,mimeType:'application/vnd.google-apps.document',version});
+  assert.ok(url.includes('docs.googleapis.com')&&url.endsWith('?includeTabsContent=true'));
+  const body={content:[{text,bold}]};
+  const imageProperties={contentUri:uri};
+  return Response.json({documentId,revisionId:uri,tabs:[{documentTab:uri==='novo'?{imageProperties,body}:{body,imageProperties}}]});
+ };
+ try{
+  const source=await readDriveModelFingerprint(token,fileId,'TERMO');
+  const check=()=>verifyMasterDocumentModelFingerprint({accessToken:token,fileId,...source});
+  const changed={code:'DOCUMENT_MODEL_CONTENT_CHANGED'};
+  uri='novo';assert.deepEqual(await check(),source);
+  text='Não autorizo';await assert.rejects(check,changed);
+  text='Autorizo';bold=false;await assert.rejects(check,changed);
+  bold=true;version='19';await assert.rejects(check,changed);
+  version='18';documentId='outro';await assert.rejects(check,changed);
+ }finally{globalThis.fetch=original;}
+});

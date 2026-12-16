@@ -30,11 +30,12 @@ test('mensagem confirma entrega, instrui sobre termo e não oculta pendência de
  const process={status:'AGUARDANDO_ASSINATURA' as const,acervo:{publishFullWork:true} as any};
  for (const automaticFlag of [undefined,false,true]) {
   const message=finalDeliveryMessage(process,automaticFlag);
-  assert.match(message,/a ASTEN envia por e-mail os links individuais para assinatura do Termo de Autorização aos autores e ao orientador/i);
-  assert.match(message,/Se preferirem assinar pelo Gov\.br.*Documentos administrativos/);
+  assert.match(message,/Após a geração do termo, a ASTEN enviará por e-mail os links individuais de assinatura aos autores e ao orientador/i);
+  assert.match(message,/Documentos administrativos.*Gov\.br apenas se a Asten falhar/);
   assert.doesNotMatch(message,/abra .*solicitar a assinatura/);
  }
  assert.match(finalDeliveryMessage({...process,signatureProviderPreferences:{TERMO:'GOV_BR'}}),/abra Gov.br.*baixar o PDF.*orientador deve devolver.*todas as assinaturas/);
+ assert.match(finalDeliveryMessage({...process,astenSignatureIntent:{documentType:"TERMO",revision:1,queuedAt:"2026-12-15",lastErrorCode:"DOCUMENT_MODEL_CONTENT_CHANGED"}}),/comissão precisa resolver/);
  const pending=finalDeliveryMessage({...process,workflowPending:true});assert.match(pending,/comissão precisa resolver/);assert.doesNotMatch(pending,/DECLARACAO|O fluxo/);
  assert.match(finalDeliveryMessage({...process,acervo:{publishFullWork:false} as any}),/sem necessidade de assinatura/);
  assert.match(finalDeliveryMessage({...process,status:'CONCLUIDO'}),/processo está concluído/);
