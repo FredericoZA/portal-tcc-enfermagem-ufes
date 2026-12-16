@@ -37,7 +37,7 @@ test('termo nativo usa a versão e o conteúdo do Docs revisados, sem depender d
  globalThis.fetch=async input=>{
   const url=String(input);
   if(url.includes('fields='))return Response.json({id:fileId,mimeType:'application/vnd.google-apps.document',version});
-  assert.ok(url.includes('docs.googleapis.com')&&url.endsWith('?includeTabsContent=true'));
+  assert.equal(url,'https://docs.googleapis.com/v1/documents/modelo123456?includeTabsContent=true');
   const body={content:[{text,bold}]};
   const imageProperties={contentUri:uri};
   return Response.json({documentId,revisionId:uri,tabs:[{documentTab:uri==='novo'?{imageProperties,body}:{body,imageProperties}}]});
