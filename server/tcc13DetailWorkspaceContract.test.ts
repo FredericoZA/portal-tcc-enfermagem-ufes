@@ -25,7 +25,8 @@ test('cabeçalho do detalhe mantém somente ações operacionais solicitadas',()
   assert.doesNotMatch(page,/Copiar link do trabalho|copyProcessLink/);
   assert.match(header,/Escolher documentos para baixar/);
   assert.equal(page.match(/aria-label="Escolher documentos para baixar"/g)?.length,1);
-  assert.match(header,/Abrir histórico de auditoria/);
+  assert.match(header,/<Download [^>]+\/>\s*<\/button>\s*<span id="available-download-count" hidden>\{downloadLabel\}<\/span>/);
+  assert.match(header,/portal-toolbar-group-divider" role="separator" aria-orientation="vertical"[\s\S]+Abrir histórico de auditoria/);
   assert.match(header,/Excluir trabalho/);
 });
 

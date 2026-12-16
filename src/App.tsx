@@ -215,14 +215,14 @@ export default function App() {
         </div>
 
         {selectedProcessId && (
-          <div className="portal-modal-backdrop fixed inset-0 z-[1000001] flex items-start justify-center overflow-y-auto p-2 animate-fadeIn sm:p-4 md:p-6" onClick={handleCloseProcess}>
+          <div className="portal-modal-backdrop fixed inset-0 z-[1000001] flex items-start justify-center overflow-y-auto p-2 animate-fadeIn sm:py-4 md:py-6 md:px-3" onClick={handleCloseProcess}>
             <div
               ref={processDialogRef}
               role="dialog"
               aria-modal="true"
               aria-label="Detalhes do Trabalho de TCC"
               tabIndex={-1}
-              className="portal-standard-modal portal-process-dialog relative my-2 w-full max-w-[1600px] overflow-hidden animate-in zoom-in-95 duration-150 sm:my-4"
+              className="portal-standard-modal portal-process-dialog relative my-2 min-w-0 w-full overflow-hidden animate-in zoom-in-95 duration-150 sm:my-4"
               style={{ backgroundColor: 'var(--portal-surface-panel)' }}
               onClick={(event) => event.stopPropagation()}
             >
