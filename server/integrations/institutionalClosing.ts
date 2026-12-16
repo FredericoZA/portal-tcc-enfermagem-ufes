@@ -3,7 +3,7 @@ import {formatDateWithWeekday} from '../../src/utils/formatters';
 import {officialParticipantLines} from '../../src/utils/officialParticipants';
 import type {ProcessData} from '../../src/types';
 
-type Paragraph = {startIndex:number;endIndex:number;text:string;tabId?:string};
+type Paragraph = {hasObject:boolean;startIndex:number;endIndex:number;text:string;tabId?:string};
 type Edit = {start:number;end:number;text:string;tabId?:string};
 
 /** Main-body paragraphs only: never rewrite source models, headers or signatures. */
@@ -17,6 +17,7 @@ function paragraphsOf(document:any):Paragraph[]{
   const target=bodies[0]||(document.body?{body:document.body,tabId:undefined}:undefined);
   return (target?.body.content||[]).filter((item:any)=>item.paragraph&&Number.isInteger(item.startIndex)&&Number.isInteger(item.endIndex)).map((item:any)=>({
     startIndex:item.startIndex,endIndex:item.endIndex,tabId:target?.tabId,
+    hasObject:item.paragraph.elements.some((run:any)=>!run.textRun)||Boolean(item.paragraph.positionedObjectIds?.length),
     text:item.paragraph.elements.map((run:any)=>run.textRun?.content||'').join('').trim(),
   }));
 }
@@ -80,12 +81,17 @@ export function institutionalClosingRequests(document:unknown,type:string,issued
   }else if(type==='TERMO'){
     // Preserve the signature lines and leave exactly two blank paragraphs.
     let boundary=issuerStart<0?paragraphs.length:issuerStart;
-    while(boundary>0&&!paragraphs[boundary-1].text)boundary--;
+    // A visually empty line may still hold an image. Never cross an object
+    // or a non-paragraph element (for example a table) when trimming spacers.
+    while(boundary>0&&!paragraphs[boundary-1].text&&!paragraphs[boundary-1].hasObject
+      &&(boundary===paragraphs.length||paragraphs[boundary-1].endIndex===paragraphs[boundary].startIndex))boundary--;
     if(boundary>0){
       const signature=paragraphs[boundary-1];
-      const end=issuerStart<0?last:paragraphs[issuerEnd];
+      const tail=paragraphs.slice(boundary,issuerStart<0?paragraphs.length:issuerEnd+1);
+      if(tail.some((row,i)=>row.hasObject||row.startIndex!==paragraphs[boundary+i-1].endIndex))return [];
+      const end=tail.at(-1)||signature;
       const closing='\n\n\n'+issuer;
-      if('\n'+paragraphs.slice(boundary,issuerStart<0?paragraphs.length:issuerEnd+1).map(row=>row.text).join('\n')!==closing)
+      if('\n'+tail.map(row=>row.text).join('\n')!==closing)
         edits.push({start:signature.endIndex-1,end:end.endIndex-1,text:closing,tabId:signature.tabId});
     }
   }else if(issuerStart>=0){

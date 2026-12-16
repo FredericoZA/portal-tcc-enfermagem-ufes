@@ -152,3 +152,12 @@ test('termo separa o último signatário da Comissão por duas linhas, sem acumu
   }
  }
 });
+
+test('termo preserva imagem no último parágrafo ao separar a Comissão',()=>{
+ const model=document('Maria\n\uFFFC');
+ const image=model.tabs[0].documentTab.body.content[1];
+ image.paragraph.elements=[{inlineObjectElement:{inlineObjectId:'assinatura'}},{textRun:{content:'\n'}}] as any;
+ assert.deepEqual(institutionalClosingRequests(model,'TERMO'),[
+  {insertText:{location:{index:image.endIndex-1,tabId:'main'},text:'\n\n\n'+DOCUMENT_ISSUER_LINES.join('\n')}}
+ ]);
+});
