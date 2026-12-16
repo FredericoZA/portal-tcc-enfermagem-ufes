@@ -126,11 +126,13 @@ export interface ExaminerInfo {
 export interface DefesaInfo {
   /** Read projection of the current generated minutes. */
   ataGenerated?: boolean;
-  departmentResponse?: {departmentEmail?:string;attribution?:'EMAIL_LINK'|'MASTER_ADMIN';receiptBody?:string;receiptPresentation?:{institution:string;course:string;color:string;timezone:string;participants:Array<{role:string;name:string}>};receiptDesign?:NonNullable<import('./integrationStudio').IntegrationStudioSettings['receiptDesign']>;revision:number;decision:'CONFIRMED'|'UNAVAILABLE';respondedAt:string;respondedBy:string;local?:string;startAt:string;endAt:string};
+  departmentResponse?: {departmentEmail?:string;attribution?:'EMAIL_LINK'|'MASTER_ADMIN'|'DEFENSE_WEEK';receiptBody?:string;receiptPresentation?:{institution:string;course:string;color:string;timezone:string;participants:Array<{role:string;name:string}>};receiptDesign?:NonNullable<import('./integrationStudio').IntegrationStudioSettings['receiptDesign']>;revision:number;decision:'CONFIRMED'|'UNAVAILABLE';respondedAt:string;respondedBy:string;local?:string;startAt:string;endAt:string};
+  /** Snapshot of the applicable rules when this booking was made. */
+  defenseWeek?: {weekStart:string;weekEnd:string;preapproved:boolean;justification?:string};
   /** Address fixed when the current reservation request is sent. */
   reservationRequestRecipient?: string;
   reservationRevision?: number;
-  reservationHistory?: Array<{reservationRevision?:number;receiptContext?:Pick<ProcessData,'titulo'|'aluno1'|'aluno2'|'orientador'|'coorientador'|'banca'>;invitationDriveFileId?:string;invitationSentAt?:string;invitationRecipients?:string[];startAt:string;endAt:string;local:string;alternateLocation?:string;locationProof?:import('./workflowOperations').LocationProof;departmentResponse?:DefesaInfo['departmentResponse'];localStatus?:DefesaInfo['localStatus'];localConfirmedAt?:string;localConfirmedBy?:string;localEvidenceUrl?:string;invalidatedAt:string;invalidatedBy:string}>;
+  reservationHistory?: Array<{defenseWeek?:DefesaInfo['defenseWeek'];reservationRevision?:number;receiptContext?:Pick<ProcessData,'titulo'|'aluno1'|'aluno2'|'aluno3'|'orientador'|'coorientador'|'banca'>;invitationDriveFileId?:string;invitationSentAt?:string;invitationRecipients?:string[];startAt:string;endAt:string;local:string;alternateLocation?:string;locationProof?:import('./workflowOperations').LocationProof;departmentResponse?:DefesaInfo['departmentResponse'];localStatus?:DefesaInfo['localStatus'];localConfirmedAt?:string;localConfirmedBy?:string;localEvidenceUrl?:string;invalidatedAt:string;invalidatedBy:string}>;
   locationProof?: import('./workflowOperations').LocationProof;
   alternateLocation?: string;
   startAt: string;
@@ -285,6 +287,7 @@ export interface ProcessData {
   };
   aluno1: StudentInfo;
   aluno2: StudentInfo | null;
+  aluno3?: StudentInfo | null;
   orientador: AdvisorInfo;
   coorientador: AdvisorInfo | null;
   banca: ExaminerInfo[];

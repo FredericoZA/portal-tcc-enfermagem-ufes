@@ -61,3 +61,15 @@ test('a lista acompanha apenas a coleta ativa de assinaturas da versão atual',(
   assert.equal(hasPendingSigners({...gov,govbrReview:{fileId:'pdf'}}),false);
  }
 });
+
+test('o cartão da declaração dispensa a lista mesmo com a assinatura da presidência pendente',()=>{
+ const page=readFileSync('src/pages/ProcessoDetailPage.tsx','utf8');
+ const condition=page.match(/const showSignerChecklist = ([^;]+);/)?.[1];
+ assert.ok(condition);
+ for(const type of ['ATA','TERMO','DECLARACAO']){
+  const signingJob={...job(),documentType:type,provider:'ASTEN',status:'SENT',signers:[{status:'WAITING'}]};
+  const context={type,signingJob,signatureOpen:true,signatureAccessConfirmed:true,isDownloadable:false,hasPendingSigners,progress:{signed:0,total:1}};
+  assert.equal(hasPendingSigners(signingJob),true);
+  assert.equal(runInNewContext(condition,context),type!=='DECLARACAO',type);
+ }
+});

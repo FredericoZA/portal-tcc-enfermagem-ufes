@@ -26,11 +26,13 @@ export function acceptRegistration(input: any, studio?: Partial<IntegrationStudi
     };
     mapPerson('ALUNO_1', input?.aluno1);
     mapPerson('ALUNO_2', input?.aluno2);
+    mapPerson('ALUNO_3', input?.aluno3);
     mapPerson('ORIENTADOR', input?.orientador);
     mapPerson('COORIENTADOR', input?.coorientador);
     (input?.banca || []).slice(0, 2).forEach((b: any, i: number) => mapPerson(`EXAMINADOR_${i + 2}`, b));
     answers.TITULO = input?.titulo || '';
     answers.TEM_ALUNO_2 = input?.aluno2 ? 'Sim' : 'Não';
+    if(input?.aluno3)answers.TEM_ALUNO_3='Sim';
     answers.AUTORIA_ORDEM=input?.authorOrder==='ALUNO_2_FIRST'?AUTHOR_ORDER_OPTIONS[1]:AUTHOR_ORDER_OPTIONS[0];
     answers.TEM_COORIENTADOR = input?.coorientador ? 'Sim' : 'Não';
     const date = new Date(input?.defesa?.startAt);
@@ -45,9 +47,11 @@ export function acceptRegistration(input: any, studio?: Partial<IntegrationStudi
   }
 
   if(isOtherDefenseLocation(answers.DEFESA_LOCAL)){answers.DEFESA_LOCAL=CUSTOM_DEFENSE_LOCATION;answers.DEFESA_LOCAL_PERSONALIZADO=getCustomLocationFieldValue(answers);}
+  if(answers.TEM_ALUNO_3==='Sim' && answers.TEM_ALUNO_2!=='Sim')throw new Error('Informe o segundo autor antes de incluir o terceiro.');
   answers=withAuthorReference(registrationAnswersWithoutIdentifiers(answers));
+  if(answers.TEM_ALUNO_3!=='Sim')delete answers.ALUNO_3_TRATAMENTO;
   const accepted: RegistrationAnswers = {};
-  for(const key of ['ALUNO_1_TRATAMENTO','ALUNO_2_TRATAMENTO'])if(answers[key]){if(!STUDENT_TREATMENTS.includes(answers[key] as any))throw new Error('Referência da autoria inválida.');accepted[key]=answers[key];}
+  for(const key of ['ALUNO_1_TRATAMENTO','ALUNO_2_TRATAMENTO','ALUNO_3_TRATAMENTO'])if(answers[key]){if(!STUDENT_TREATMENTS.includes(answers[key] as any))throw new Error('Referência da autoria inválida.');accepted[key]=answers[key];}
   for (const question of registrationQuestions(studio,answers,venues)) {
     if (!evaluateStudioCondition(question.visibleWhen, { ...answers, ...accepted })) continue;
     const rawValue = answers[question.fieldKey];
@@ -88,6 +92,7 @@ export function acceptRegistration(input: any, studio?: Partial<IntegrationStudi
   if(accepted.DEFESA_LOCAL===CUSTOM_DEFENSE_LOCATION&&!String(accepted.DEFESA_LOCAL_PERSONALIZADO||'').trim())throw new Error('Informe o nome completo do local da defesa.');
 
   const payload=registrationPayload(accepted, timezone);
+  if(payload.aluno3 && new Set([payload.aluno1.email,payload.aluno2?.email,payload.aluno3.email]).size!==3)throw new Error('Informe um e-mail diferente para cada autor.');
   if (hasUppercaseTitlePassage(payload.titulo)) throw new Error(UPPERCASE_TCC_TITLE_MESSAGE);
   payload.registrationAnswers=Object.fromEntries(Object.entries(payload.registrationAnswers).map(([key,value])=>[key,typeof value==='string'?/_INSTITUICAO$/.test(key)?renderInstitutionName(value):key==='TITULO'?value.replace(/\+([^+]+?)-|\*([^*]+)\*/g,(_match,old,current)=>old||current):value:value]));
   return payload;

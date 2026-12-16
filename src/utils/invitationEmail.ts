@@ -3,7 +3,7 @@ import {academicName,authorNames,orderedAuthors} from './personPresentation';
 import {formatDateNumericWithWeekday,formatTime24h} from './formatters';
 import {defenseEndAt} from './defenseSchedule';
 
-type InvitationProcess=Pick<ProcessData,'titulo'|'protocolo'|'aluno1'|'aluno2'|'orientador'|'defesa'|'authorOrder'>&{banca?:ProcessData['banca'];coorientador?:ProcessData['coorientador']};
+type InvitationProcess=Pick<ProcessData,'titulo'|'protocolo'|'aluno1'|'aluno2'|'aluno3'|'orientador'|'defesa'|'authorOrder'>&{banca?:ProcessData['banca'];coorientador?:ProcessData['coorientador']};
 export function invitedExaminers(process:{orientador:{email:string};banca?:ProcessData['banca']}){
  const advisor=process.orientador.email.trim().toLowerCase(),seen=new Set<string>();
  return (process.banca||[]).filter(person=>{

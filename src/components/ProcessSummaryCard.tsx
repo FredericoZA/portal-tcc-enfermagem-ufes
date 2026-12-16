@@ -1,3 +1,4 @@
+import {checkBooking,defenseWeek,reasonLabel,type DefensePeriod} from '../utils/defenseWeek';
 import {DEFENSE_WEEKDAY_MESSAGE,isDefenseWeekday} from '../utils/defenseSchedule';
 import {savedReservationMatches} from '../utils/reservationChangeConfirmation';
 import React, { useEffect, useRef, useState } from 'react';
@@ -12,11 +13,12 @@ import { formatDateWithWeekday, formatDateNumericWithWeekday, formatTime24h } fr
 import { isOtherDefenseLocation, OTHER_DEFENSE_LOCATION, renderCustomLocationName } from '../utils/customDefenseLocation';
 import { operationalConfig } from '../utils/operationalConfig';
 import { isManagedDefenseLocation, type DefenseVenue } from '../utils/reservationLocation';
-import { effectiveDefenseReservationStatus } from '../utils/defenseReservationState';
+import { effectiveDefenseReservationStatus, isDefenseReservationDeclined } from '../utils/defenseReservationState';
 import { reservationStatusAlert } from '../utils/reservationStatusAlert';
 import type { IntegrationStudioSettings } from '../types/integrationStudio';
 
 type ProcessSummaryProps = {
+  periods?:DefensePeriod[];
   process: ProcessData;
   canEdit: boolean;
   confirmInvitationRevalidation?: () => Promise<boolean>;
@@ -57,7 +59,7 @@ const fieldValue = 'text-[11px] font-semibold leading-4 text-slate-900';
 const summaryActionClass = 'inline-flex min-h-9 items-center justify-center gap-1.5 rounded-full border border-red-700 bg-red-700 px-3 py-1.5 text-[10px] font-bold text-white shadow-sm hover:bg-red-800 disabled:cursor-not-allowed disabled:opacity-60';
 
 export const ProcessSummaryCard: React.FC<ProcessSummaryProps> = ({
-  process, canEdit, confirmInvitationRevalidation, canEditReservation=false, advisorViewerEmail, isAuthenticated=false, onEditingChange, studio, venues, onUpdated,onReservationSaved,
+  process, canEdit, confirmInvitationRevalidation, periods, canEditReservation:editableReservation=false, advisorViewerEmail, isAuthenticated=false, onEditingChange, studio, venues, onUpdated,onReservationSaved,
 }) => {
   const [titleEditing, setTitleEditing] = useState(false);
   const [title, setTitle] = useState(process.titulo);
@@ -76,8 +78,12 @@ export const ProcessSummaryCard: React.FC<ProcessSummaryProps> = ({
   const [requested, setRequested] = useState(() => dateTimeForInput(process.defesa?.startAt || ''));
   const [locationChoice, setLocationChoice] = useState(process.defesa?.local || '');
   const [customLocation, setCustomLocation] = useState('');
+  const [justification,setJustification]=useState('');
+  const week=defenseWeek(periods,requested.date,locationChoice,venues);
+  const handoff=Boolean(process.defesa.defenseWeek && isDefenseReservationDeclined(process));
   const publishedLocations = operationalConfig(studio,venues).reservation.locations;
   const departmentManagesSelection = isManagedDefenseLocation(locationChoice,venues);
+  const canEditReservation=editableReservation&&(!handoff||Boolean(advisorViewerEmail));
   const alert = reservationStatusAlert(process, canEditReservation ? 'author' : isAuthenticated ? 'other' : 'visitor', advisorViewerEmail,venues);
   const webmailUrl = alert?.awaitsViewerResponse
     ? webmailByDomain.get(advisorViewerEmail?.split('@')[1] || '')
@@ -130,6 +136,7 @@ export const ProcessSummaryCard: React.FC<ProcessSummaryProps> = ({
     reservationBaseline.current=process;
     const previousFailed = process.defesa.reservationChangeRequest?.status === 'SEND_FAILED'
       ? process.defesa.reservationChangeRequest : null;
+    setJustification(process.defesa.defenseWeek?.justification||'');
     setRequested(dateTimeForInput(previousFailed?.startAt || process.defesa?.startAt || ''));
     setLocationChoice(previousFailed?.locationChoice || (
       process.defesa?.local && locations.includes(process.defesa.local)
@@ -160,6 +167,7 @@ export const ProcessSummaryCard: React.FC<ProcessSummaryProps> = ({
     setReservationOpen(false);setReservationNeedsRefresh(false);setReservationBaseRevision(result.dataRevision);setError('');
     const message=readback?'A alteração da reserva foi confirmada no processo. Acompanhe a situação atual do pedido.'
       :!result.reservationRestarted?'Nenhuma alteração de data, horário ou local foi registrada.'
+      :result.defesa?.departmentResponse?.attribution==='DEFENSE_WEEK'?'Reserva confirmada pela pré-autorização da Semana de Defesas.'
       :result.workflowProcessing?'Reserva alterada e salva. O envio automático do novo pedido está em processamento.'
       :result.workflowPending?'Reserva alterada. O novo pedido aguarda envio; acompanhe a situação no processo.'
       :'Novo pedido enviado ao responsável. Aguarde o aceite ou a recusa da reserva.';
@@ -182,7 +190,13 @@ export const ProcessSummaryCard: React.FC<ProcessSummaryProps> = ({
       setError('Informe o nome ou endereço completo do outro local.');return;
     }
     const before=reservationBaseline.current;
+    const issue=checkBooking(week,requested.date,justification);
+    if(issue){setError(issue);return;}
+    if(handoff&&!week?.preapproved&&departmentManagesSelection){
+      setError('Escolha um local alternativo que não exija novo pedido à secretaria.');return;
+    }
     const proposal={date:requested.date,time:requested.time,locationChoice,
+      ...(week?.outside?{justification}:{}),
       customLocation:isOtherDefenseLocation(locationChoice)?customLocation:'',expectedDataRevision:reservationBaseRevision};
     reservationInFlight.current=true;setReservationSending(true);
     try {
@@ -212,7 +226,7 @@ export const ProcessSummaryCard: React.FC<ProcessSummaryProps> = ({
 
   return (
     <>
-      <section className="rounded-xl border border-slate-300 bg-[#dbe2e6] p-2.5 sm:p-3" aria-labelledby="process-summary-title">
+      <section className="rounded-xl border border-slate-300 bg-[var(--portal-surface-panel)] p-2.5 sm:p-3" aria-labelledby="process-summary-title">
         <h3 id="process-summary-title" className="mb-2 text-[12px] font-black text-slate-950">Dados do processo</h3>
         <div className="grid min-w-0 grid-cols-1 gap-x-3 gap-y-2 sm:grid-cols-12">
           <div className={`${compactField} sm:col-span-2`}>
@@ -248,7 +262,7 @@ export const ProcessSummaryCard: React.FC<ProcessSummaryProps> = ({
                 </button>
               </div>
             ) : (
-              <div className="rounded-md border border-slate-300 bg-white/60 px-2 py-1.5 text-center text-[11px] font-semibold text-slate-900">{process.titulo}</div>
+              <div className="rounded-md border border-slate-300 bg-[var(--portal-surface-inner)] px-2 py-1.5 text-center text-[11px] font-semibold text-slate-900">{process.titulo}</div>
             )}
           </div>
           <div className={`${compactField} sm:col-span-2`}>
@@ -289,10 +303,11 @@ export const ProcessSummaryCard: React.FC<ProcessSummaryProps> = ({
             )}
           </div>}
         </div>
+        {isAuthenticated&&process.defesa.defenseWeek?.justification&&<p className="mt-2 break-words text-xs"><strong>Justificativa da defesa fora da semana</strong> {process.defesa.defenseWeek.justification}</p>}
         {confirmed && (
           <p role="status" className="mx-auto mt-2 w-fit max-w-full rounded-lg border text-center border-[var(--portal-brand-action-border)] bg-[var(--portal-brand-sage)] px-3 py-2 text-[11px] leading-4 text-[var(--portal-text-dark)]">
             <strong>Reserva confirmada.</strong>
-            {canEditReservation && ' Se precisar mudar a data, o horário ou o local, use “Alterar reserva”. A mudança inicia uma nova solicitação, que precisa ser confirmada.'}
+            {canEditReservation && (process.defesa.defenseWeek ? ' Use “Alterar reserva” para mudar a data, o horário ou o local. O Portal verificará as condições da nova reserva.' : ' Se precisar mudar a data, o horário ou o local, use “Alterar reserva”. A mudança inicia uma nova solicitação, que precisa ser confirmada.')}
           </p>
         )}
         {alert && (
@@ -319,8 +334,11 @@ export const ProcessSummaryCard: React.FC<ProcessSummaryProps> = ({
       >
         <form id="reservation-change-form" onSubmit={(event) => void submitReservationChange(event)} className="space-y-3">
           <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-[11px] leading-4 text-amber-950">
-            {locationChoice ? <>Antes de enviar, consulte {departmentManagesSelection ? 'o Departamento de Enfermagem' : 'seu orientador'} para conciliar a defesa com aulas, eventos ou outras reservas dos espaços.</> : 'Selecione o local da defesa para saber quem deve confirmar a reserva.'} O envio cria uma <strong>nova solicitação</strong> ao responsável pelo local e invalida a confirmação anterior. O novo local e horário ficam bloqueados no Portal por 1h30 de defesa enquanto aguardam aceite ou recusa.
+            {week?.preapproved?'O local está pré-autorizado para a Semana de Defesas. A reserva depende da disponibilidade.':handoff?'Escolha um local que não dependa de novo pedido à secretaria.':<>{locationChoice ? <>Antes de enviar, consulte {departmentManagesSelection ? 'o Departamento de Enfermagem' : 'seu orientador'} para conciliar a defesa com aulas, eventos ou outras reservas dos espaços.</> : 'Selecione o local da defesa para saber quem deve confirmar a reserva.'} O envio cria uma <strong>nova solicitação</strong> ao responsável pelo local e invalida a confirmação anterior. O novo local e horário ficam bloqueados no Portal por 1h30 de defesa enquanto aguardam aceite ou recusa.</>}
           </p>
+          {week?.outside&&<label className={compactField}>{reasonLabel}
+            <textarea className="portal-input" required maxLength={1000} value={justification} onChange={event=>setJustification(event.target.value)}/>
+          </label>}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <label className={compactField}>
               <span className={fieldLabel}>Nova data *</span>
@@ -349,7 +367,11 @@ export const ProcessSummaryCard: React.FC<ProcessSummaryProps> = ({
           )}
           <div className="flex items-center gap-1.5 text-[11px] text-slate-700">
             <MapPin className="h-3.5 w-3.5 shrink-0 text-emerald-800" aria-hidden="true" />
-            {locationChoice && (departmentManagesSelection
+            {locationChoice && (week?.preapproved
+              ? 'O Portal verificará a disponibilidade sem enviar pedido à secretaria.'
+              : handoff && departmentManagesSelection
+              ? 'Este local exige uma nova solicitação à secretaria. Selecione outro espaço.'
+              : departmentManagesSelection
               ? 'A solicitação será enviada ao Departamento de Enfermagem.'
               : 'A confirmação será solicitada ao orientador cadastrado.')}
           </div>
@@ -362,7 +384,7 @@ export const ProcessSummaryCard: React.FC<ProcessSummaryProps> = ({
             <button type="button" disabled={reservationSending} onClick={closeReservation} className="rounded-full bg-slate-200 px-4 py-2 text-xs font-semibold text-slate-800 disabled:opacity-50">Cancelar</button>
             {reservationNeedsRefresh && <button type="button" disabled={reservationSending} onClick={async()=>{setReservationSending(true);try{await refreshReservation();}catch{setError('Não foi possível atualizar os dados. Seu preenchimento continua preservado. Tente novamente.');}finally{setReservationSending(false);}}} className="rounded-full bg-slate-200 px-4 py-2 text-xs font-semibold text-slate-800 disabled:opacity-50">Atualizar dados</button>}
             <button type="submit" disabled={reservationSending || reservationNeedsRefresh} className="rounded-full bg-emerald-800 px-4 py-2 text-xs font-bold text-white disabled:opacity-50">
-              {reservationSending ? 'Aguarde…' : reservationReview ? 'Enviar solicitação após revisão' : 'Enviar nova solicitação'}
+              {reservationSending ? 'Aguarde…' : week?.preapproved?'Confirmar reserva':reservationReview ? 'Enviar solicitação após revisão' : 'Enviar nova solicitação'}
             </button>
           </div>
         </form>

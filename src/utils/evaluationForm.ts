@@ -160,6 +160,7 @@ export function evaluationReviewRows(process: ProcessData, studio?: Partial<Inte
   const rows: Array<[string, string]> = [
     ['Trabalho', process.titulo], ['Aluno autor', person(process.aluno1)],
     ...(process.aluno2 ? [['Aluno autor', person(process.aluno2)] as [string,string]] : []),
+    ...(process.aluno3 ? [['Aluno autor', person(process.aluno3)] as [string,string]] : []),
     ['Orientador', person(process.orientador)],
     ['Coorientador', process.coorientador ? person(process.coorientador) : 'Não possui'],
     ...process.banca.filter(p=>p.funcao!=='ORIENTADOR').map((p): [string, string] => ['Examinador', person(p)]),

@@ -6,7 +6,7 @@ export function publicProcessDetail(data: any): { process: ProcessData; document
   const person = (value: any) => value ? { ...value, email: '' } : null;
   const process = {
     ...data,
-    aluno1: person(data.aluno1), aluno2: person(data.aluno2),
+    aluno1: person(data.aluno1), aluno2: person(data.aluno2), aluno3: person(data.aluno3),
     orientador: person(data.orientador), coorientador: person(data.coorientador),
     banca: (data.banca || []).map(person),
     avaliacao: data.avaliacao || { status: 'PENDENTE' },

@@ -1,3 +1,4 @@
+import {calendarError} from './defenseWeek';
 import {nativeWorkflowActivity} from './nativeWorkflowActivities';
 import {isWorkflowExecutionEvent,workflowExecutionEvent} from './workflowExecutionTrigger';
 import {validateSignatureRecipientRoles} from './signatureRecipientRoles';
@@ -89,6 +90,7 @@ const BUILT_IN_WORKFLOW_VARIABLES = new Set([
   'PROCESS_ID', 'TCC_ID', 'TCC_CODIGO', 'PROTOCOLO', 'TITULO',
   'ALUNO_1_NOME', 'ALUNO_1_EMAIL', 'ALUNO_1_MATRICULA', 'ALUNO_NOME', 'ALUNO_EMAIL',
   'ALUNO_2_NOME', 'ALUNO_2_EMAIL', 'ALUNO_2_MATRICULA',
+  'ALUNO_3_NOME', 'ALUNO_3_EMAIL', 'ALUNO_3_MATRICULA',
   'ORIENTADOR_NOME', 'ORIENTADOR_EMAIL', 'COORIENTADOR_NOME', 'COORIENTADOR_EMAIL',
   'COORIENTADOR_SIAPE', 'COORIENTADOR_INSTITUICAO',
   'EXAMINADOR_2_NOME', 'EXAMINADOR_2_EMAIL', 'EXAMINADOR_2_SIAPE', 'EXAMINADOR_2_INSTITUICAO',
@@ -108,7 +110,7 @@ const BUILT_IN_WORKFLOW_VARIABLES = new Set([
 // mas nunca podem transformar o portal em encaminhador de anexos sigilosos.
 export const SAFE_EMAIL_RECIPIENT_VARIABLES = new Set([
   'DEPARTAMENTO_EMAIL',
-  'ALUNO_EMAIL', 'ALUNO_1_EMAIL', 'ALUNO_2_EMAIL',
+  'ALUNO_EMAIL', 'ALUNO_1_EMAIL', 'ALUNO_2_EMAIL', 'ALUNO_3_EMAIL',
   'ORIENTADOR_EMAIL', 'COORIENTADOR_EMAIL', 'EXAMINADOR_2_EMAIL', 'EXAMINADOR_3_EMAIL', 'BANCA_EMAILS',
   'PARTICIPANTES_EMAILS', 'ATOR_EMAIL'
 ]);
@@ -187,6 +189,8 @@ export function validateCourseStudio(studio: Partial<IntegrationStudioSettings>)
   const operations=operationalConfig(studio);
   const policy=workflowPolicy(studio);
   const policyErrors:string[]=[];
+  const periodError=calendarError(operations.reservation.defensePeriods);
+  if(periodError)policyErrors.push(periodError);
   if(!Number.isInteger(policy.draftExpiryDays)||policy.draftExpiryDays<1||policy.draftExpiryDays>180)policyErrors.push('Rascunhos: expiração entre 1 e 180 dias.');
   if(!Array.isArray(policy.weekdays)||!policy.weekdays.length||policy.weekdays.some(day=>!Number.isInteger(day)||day<0||day>6))policyErrors.push('Selecione dias úteis válidos.');
   if(!Array.isArray(policy.holidays)||policy.holidays.some(date=>!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date))policyErrors.push('Feriados devem ter datas válidas.');

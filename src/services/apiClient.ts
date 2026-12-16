@@ -374,6 +374,7 @@ export const apiClient = {
   getProcessDetail: (id: string, includeAudit = true) => fetchApi<{
     process: ProcessData;
     documents: ProcessDocument[];
+    defensePeriods?:import('../utils/defenseWeek').DefensePeriod[];
     signatureRequiresInstitutionalLogin: boolean;
     signatures: SignatureJob[];
     reservationReceipts?: import('../types/workflowOperations').ReservationReceiptSummary[];
@@ -398,7 +399,7 @@ export const apiClient = {
   }),
   requestReservationChange: (
     id: string,
-    data: { date: string; time: string; locationChoice: string; customLocation?: string; expectedDataRevision: number },
+    data: { date: string; time: string; locationChoice: string; customLocation?: string; justification?:string; expectedDataRevision: number },
   ) => fetchApi<WorkflowProcessResponse & {reservationRestarted?:boolean}>(
     `/api/processes/${encodeURIComponent(id)}/reservation-change`,
     { method: 'POST', body: JSON.stringify(data) },

@@ -1,3 +1,4 @@
+import {joinAuthorNames} from '../../src/utils/personPresentation';
 import {renderBlankAttendanceReferencePdf} from './googleDocsRenderer';
 import type {PublicBlankPdfArtifact} from '../../src/types';
 import {defenseEndAt} from '../../src/utils/defenseSchedule';
@@ -441,7 +442,7 @@ export async function synchronizeDefenseCalendar(input:{accessToken:string;proce
   const sameLocation=(left:string|undefined,right:string)=>String(left||'').normalize('NFC').trim()===right.normalize('NFC').trim();
   let created=0,changed=false;
   for(const process of input.processes.filter(item=>item.defesa?.startAt&&item.defesa.localStatus==='CONFIRMADO')){
-    const students=[process.aluno1.nome,process.aluno2?.nome].filter(Boolean).join(' e ');
+    const students=joinAuthorNames([process.aluno1.nome,process.aluno2?.nome,process.aluno3?.nome].filter(Boolean));
     const payload={summary:`Defesa de TCC — ${students}`,description:[`Trabalho: ${process.titulo}`,`Orientador: ${process.orientador.nome}`,process.coorientador?`Coorientador: ${process.coorientador.nome}`:'',`Banca: ${process.banca.map(member=>member.nome).join(', ')}`,`Protocolo: ${process.protocolo}`].filter(Boolean).join('\n'),location:process.defesa.local,start:{dateTime:process.defesa.startAt},end:{dateTime:defenseEndAt(process.defesa.startAt)},extendedProperties:{private:{portalTccProtocol:process.protocolo,portalTccProcessId:process.id}}};
     const references=new Set([process.protocolo,...(process.previousProtocols||[]).filter(reference=>!protocolOwners.has(reference)||protocolOwners.get(reference)===process.id)]);
     const existing=eventsByProcessId.get(process.id)||(current.items||[]).find(event=>event.id&&event.status!=='cancelled'&&!event.extendedProperties?.private?.portalTccProcessId&&references.has(event.extendedProperties?.private?.portalTccProtocol||'')&&sameInstant(event.start?.dateTime,payload.start.dateTime)&&sameInstant(event.end?.dateTime,payload.end.dateTime)&&sameLocation(event.location,payload.location));

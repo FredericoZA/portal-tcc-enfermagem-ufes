@@ -79,15 +79,31 @@ test('temporary Google copy receives grammar and body formatting corrections for
   const p=fixture(),source=(opening[documentType]||'')+'do(a)(s) graduando(a)(s) Maria da Silva. o(a) Prof(ª). Dr(ª). Maria Oliveira. Aprovado. O estudo atende aos objetivos. Nada mais havendo a tratar, foi encerrada a sessão e lavrada a presente ata que será assinada por quem de direito.';
   p.banca=[{id:'b2',nome:'Beatriz Oliveira Santos',email:'beatriz@example.invalid',tratamento:'Professora',titulacao:'Mestra',funcao:'EXAMINER_2'},{id:'b3',nome:'Rafael Almeida Lima',email:'rafael@example.invalid',tratamento:'Professor',titulacao:'Doutor',funcao:'EXAMINER_3'}];
   let text=source+'\nExaminadora Professora Mestra Beatriz Oliveira Santos\nExaminador Professor Doutor Rafael Almeida Lima\n',revision=0,deleted=false;const styles:any[]=[];
+  const rightAligned:string[]=[];
+  if(documentType==='DECLARACAO'){
+   p.coorientador={nome:'Paulo Henrique Souza',email:'paulo@example.invalid',tratamento:'Professor',titulacao:'Mestre'};
+   text+='Vitória - ES, quinta-feira, 15 de outubro de 2026.\nComissão de Trabalho de Conclusão de Curso do\nDepartamento de Enfermagem\nComissão de Trabalho de Conclusão de Curso\nDepartamento de Enfermagem\nCurso de Enfermagem e Obstetrícia — CCS/UFES\n';
+  }
   const json=(v:any)=>new Response(JSON.stringify(v),{headers:{'content-type':'application/json'}});
   const fetchImpl=(async(resource:any,init:any={})=>{
    const url=String(resource),method=init.method||'GET';
    if(url.includes('/files/sourceTemplate123?fields='))return json({id:'sourceTemplate123',name:'Modelo.docx',mimeType:'application/vnd.google-apps.document',capabilities:{canCopy:true}});
    if(url.includes('/copy?'))return json({id:'temporaryCopy123'});
-   if(url.includes('/documents/temporaryCopy123?'))return json({documentId:'temporaryCopy123',revisionId:String(revision),body:{content:[{startIndex:1,endIndex:text.length+1,paragraph:{elements:[{startIndex:1,textRun:{content:text}}]}}]}});
+   if(url.includes('/documents/temporaryCopy123?')){
+    const lines=documentType==='DECLARACAO'?text.match(/[^\n]*\n/g)!:[text];
+    let offset=1;
+    const content=lines.map(content=>{
+     const startIndex=offset;offset+=content.length;
+     return {startIndex,endIndex:offset,paragraph:{elements:[{startIndex,textRun:{content}}]}};
+    });
+    return json({documentId:'temporaryCopy123',revisionId:String(revision),body:{content}});
+   }
    if(url.endsWith('/documents/temporaryCopy123:batchUpdate')){
     const body=JSON.parse(init.body);assert.equal(body.writeControl.requiredRevisionId,String(revision));
-    for(const request of body.requests){if(request.deleteContentRange){const r=request.deleteContentRange.range;text=text.slice(0,r.startIndex-1)+text.slice(r.endIndex-1);}else if(request.insertText){const r=request.insertText;text=text.slice(0,r.location.index-1)+r.text+text.slice(r.location.index-1);}else if(request.updateTextStyle)styles.push({...request.updateTextStyle,rendered:text.slice(request.updateTextStyle.range.startIndex-1,request.updateTextStyle.range.endIndex-1)});else if(request.updateDocumentStyle){assert.equal(documentType,'ATA');assert.equal(request.updateDocumentStyle.documentStyle.marginLeft.magnitude,42.52);}else assert.fail('Unexpected request');}
+    for(const request of body.requests){if(request.deleteContentRange){const r=request.deleteContentRange.range;text=text.slice(0,r.startIndex-1)+text.slice(r.endIndex-1);}else if(request.insertText){const r=request.insertText;text=text.slice(0,r.location.index-1)+r.text+text.slice(r.location.index-1);}else if(request.updateTextStyle)styles.push({...request.updateTextStyle,rendered:text.slice(request.updateTextStyle.range.startIndex-1,request.updateTextStyle.range.endIndex-1)});else if(request.updateParagraphStyle&&documentType==='DECLARACAO'){
+      const {range,paragraphStyle}=request.updateParagraphStyle;
+      if(paragraphStyle.alignment==='END')rightAligned.push(text.slice(range.startIndex-1,range.endIndex-1).trim());
+    }else if(request.updateDocumentStyle){assert.equal(documentType,'ATA');assert.equal(request.updateDocumentStyle.documentStyle.marginLeft.magnitude,42.52);}else assert.fail('Unexpected request');}
     revision++;return json({documentId:'temporaryCopy123'});
    }
    if(url.includes('/files/temporaryCopy123/export?'))return new Response(pdfBytes);
@@ -105,6 +121,13 @@ test('temporary Google copy receives grammar and body formatting corrections for
     const effective=styles.filter(style=>style.range.startIndex<=index&&style.range.endIndex>=index+value.length&&style.textStyle.bold!==undefined).at(-1);
     assert.equal(effective?.textStyle.bold,false,`${documentType}: ${value} uses normal weight`);
    }
+  }
+  if(documentType==='DECLARACAO'){
+   assert.equal(text.match(/Comissão de Trabalho/g)?.length,1);
+   assert.equal(text.match(/Departamento de Enfermagem/g)?.length,1);
+   assert.match(text,/Rafael Almeida Lima\nParticipou também das atividades como coorientador Prof\. Me\. Paulo Henrique Souza\.\n\nVitória.*\n\n\nComissão/);
+   assert.ok(rightAligned.includes('Comissão de Trabalho de Conclusão de Curso'));
+   assert.ok(rightAligned.includes('Departamento de Enfermagem'));
   }
   if(documentType==='ATA'){assert.match(text,/às 15:00/);assert.doesNotMatch(text,/por quem de direito/);}
  }

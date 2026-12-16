@@ -13,14 +13,14 @@ test('historical documents omit the nonexistent reservation receipt and invitati
  for(const master of [false,true]){
   const html=render([],master);
   assert.doesNotMatch(html,/Comprovante de reserva|Carta-Convite da Banca/);
-  assert.match(html,/4 documento\(s\)/);
+  assert.match(html,/0 documentos disponíveis/);
   assert.match(html,/Instrumento de avaliação/);
   assert.match(html,/>Ata</);
  }
 });
 test('visitor cannot open invitations or evaluation instruments supplied as public documents',()=>{
  const html=render([invitation(),invitation({type:'AVALIACAO' as any,title:'Instrumento de avaliação'})]);
- assert.doesNotMatch(html,/Carta-Convite da Banca/);assert.match(html,/4 documento\(s\)/);
+ assert.doesNotMatch(html,/Carta-Convite da Banca/);assert.match(html,/0 documentos disponíveis/);
  const instrument=html.match(/<article[\s\S]*?<\/article>/g)!.find(card=>card.includes('>Instrumento de avaliação<'))!;
  assert.match(instrument,/Acesso restrito/);assert.equal((instrument.match(/<button[^>]*disabled/g)||[]).length,2);
  assert.doesNotMatch(html,/Comprovante de reserva/);

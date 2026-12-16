@@ -1,6 +1,6 @@
 import type {GlobalSettings, ProcessData} from '../../src/types';
 import {formatDateWithWeekday, formatDateTimeWithWeekday, formatTime24h} from '../../src/utils/formatters';
-import {authorNames} from '../../src/utils/personPresentation';
+import {authorNames,joinAuthorNames} from '../../src/utils/personPresentation';
 import {hasReservationReceiptTemplateFields} from '../../src/utils/reservationReceiptTemplateFields';
 import {ensurePortalRenderFolder, readReferenceDocumentModelVersion} from '../integrations/googleWorkspace';
 import {renderGoogleDriveTemplateToPdf} from '../integrations/googleDocsRenderer';
@@ -31,7 +31,7 @@ export function reservationReceiptTemplateValues(process: ProcessData): Record<s
   return {
     PROTOCOLO: process.protocolo,
     TITULO: value('Título') || process.titulo,
-    ALUNOS: authors.join(' e ') || authorNames(process),
+    ALUNOS: joinAuthorNames(authors) || authorNames(process),
     RESERVA_RESULTADO: response.decision === 'CONFIRMED' ? 'Reserva confirmada' : 'Reserva recusada',
     DEFESA_LOCAL: response.local || value('Local') || process.defesa.local,
     DEFESA_DATA: formatDateWithWeekday(response.startAt),

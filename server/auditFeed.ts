@@ -57,7 +57,7 @@ type AuditFeedInput = {criticalOnly?: boolean; logs: AuditLog[]; deliveries: Ema
 function auditFeedProjector(input:AuditFeedInput) {
   const processes = new Map(input.processes.map(p => [p.id, p]));
   const nameOf = (email: string, process?: Partial<ProcessData>): string | undefined => {
-    const people = [process?.aluno1, process?.aluno2, process?.orientador, process?.coorientador, ...(process?.banca || [])];
+    const people = [process?.aluno1, process?.aluno2, process?.aluno3, process?.orientador, process?.coorientador, ...(process?.banca || [])];
     return people.find(person => person?.email?.trim().toLowerCase() === email.trim().toLowerCase())?.nome;
   };
   const deletions = new Map((input.deletionTasks || []).map(task => [task.id, task]));

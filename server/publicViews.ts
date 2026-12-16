@@ -54,6 +54,7 @@ export function publicCalendarView(process: ProcessData, jobs: readonly Signatur
     status: process.status,
     aluno1: personName(process.aluno1),
     aluno2: personName(process.aluno2),
+    ...(process.aluno3?{aluno3:personName(process.aluno3)}:{}),
     orientador: personName(process.orientador,true),
     coorientador: personName(process.coorientador,true),
     banca: process.banca.map((member) => ({
@@ -120,6 +121,7 @@ export function publicRepositoryView(process: ProcessData) {
     status: process.status,
     aluno1: personName(process.aluno1),
     aluno2: personName(process.aluno2),
+    ...(process.aluno3?{aluno3:personName(process.aluno3)}:{}),
     orientador: personName({
       ...process.orientador,
       instituicao: DEFAULT_INSTALLATION_PROFILE.institutionName,

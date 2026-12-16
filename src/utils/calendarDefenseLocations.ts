@@ -3,7 +3,7 @@ import {calendarEventMatchesProcess, isDefenseOnCalendar} from './defenseReserva
 import {formatStudentsString} from './formatters';
 import {CUSTOM_DEFENSE_LOCATION, findDefenseVenue, knownDefenseLocation, publishedDefenseLocations, type DefenseVenue} from './reservationLocation';
 
-type CalendarProcess = Pick<ProcessData, 'id' | 'protocolo' | 'defesa'> & Partial<Pick<ProcessData,'titulo'|'aluno1'|'aluno2'>>;
+type CalendarProcess = Pick<ProcessData, 'id' | 'protocolo' | 'defesa'> & Partial<Pick<ProcessData,'titulo'|'aluno1'|'aluno2'|'aluno3'>>;
 type CalendarEvent = Pick<GoogleCalendarSyncedEvent, 'id' | 'start'> & Partial<Pick<GoogleCalendarSyncedEvent,'portalTccProtocol'|'summary'|'description'|'location'>>;
 export type CalendarLocationOption = {key: string; label: string};
 /** null means all, including a location added by a later live update; [] explicitly selects none. */
@@ -33,7 +33,7 @@ export function calendarGoogleEventDuplicatesDefense(event: CalendarEvent, proce
   return processes.some(process=>{
     if(!isDefenseOnCalendar(process)||new Date(process.defesa.startAt).toDateString()!==day)return false;
     const student=process.aluno1?.nome||process.aluno2?.nome
-      ? formatStudentsString(process.aluno1||{nome:''},process.aluno2).toLowerCase() : '';
+      ? formatStudentsString(process.aluno1||{nome:''},process.aluno2,process.aluno3).toLowerCase() : '';
     const title=(process.titulo||'').toLowerCase(),summary=(event.summary||'').toLowerCase(),description=(event.description||'').toLowerCase();
     return Boolean((student&&summary.includes(student)) || (title&&(summary.includes(title)||description.includes(title))));
   });

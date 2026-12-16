@@ -25,6 +25,7 @@ export interface ProcessDataReviewInput {
   titulo?: string;
   aluno1?: ReviewedAuthor;
   aluno2?: ReviewedAuthor | null;
+  aluno3?: ReviewedAuthor | null;
   authorOrder?: 'ALUNO_1_FIRST' | 'ALUNO_2_FIRST';
   orientador?: ReviewedFaculty;
   coorientador?: ReviewedFaculty | null;

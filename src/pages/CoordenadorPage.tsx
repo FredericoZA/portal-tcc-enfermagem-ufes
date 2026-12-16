@@ -510,6 +510,7 @@ export const CoordenadorPage: React.FC<CoordenadorPageProps> = ({ onSelectProces
                 <>
                   <div className={`${styles.cellWeightClass} ${styles.cellTextColorClass} ${styles.cellFontSizeClass} ${styles.cellWrapClass}`}>
                     {formatCellText('aluno2', cleanPersonName(proc.aluno2.nome), coordTextFormat)}
+                    {proc.aluno3?.nome && <div className="mt-1"><strong>Aluno 3 · </strong>{formatCellText('aluno2', cleanPersonName(proc.aluno3.nome), coordTextFormat)}</div>}
                   </div>
                 </>
               ) : (

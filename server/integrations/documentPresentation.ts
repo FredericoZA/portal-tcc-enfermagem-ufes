@@ -1,4 +1,6 @@
-import {academicName,orderedAuthors,facultyRole,recordedAcademicName} from '../../src/utils/personPresentation';
+import {declarationAcknowledgment,declarationLayoutText} from './institutionalClosing';
+import {COMMISSION_NAME} from '../../src/utils/institutionalIdentity';
+import {academicName,orderedAuthors,facultyRole,plainPersonName} from '../../src/utils/personPresentation';
 import type {ProcessData} from '../../src/types';
 import {adaptDocumentLanguage} from '../../src/utils/documentLanguage';
 import {documentMainBody,bodyEditRequests} from './googleDocsBody';
@@ -78,7 +80,7 @@ export function optionalAuthorBlockRequests(document:any,process:ProcessData):an
 
 /** Compact only the authorization signature area; preserve body, letterhead and date. */
 export function authorizationSignatureLayoutRequests(document:any,process:ProcessData):any[]{
- const names=new Set([process.orientador,process.aluno1,process.aluno2].filter(Boolean).flatMap((person:any)=>[person.nome.trim(),academicName(person,'abbreviated'),academicName(person,'full')]).filter(Boolean));
+ const names=new Set([process.orientador,process.aluno1,process.aluno2,process.aluno3].filter(Boolean).flatMap((person:any)=>[person.nome.trim(),academicName(person,'abbreviated'),academicName(person,'full')]).filter(Boolean));
  const groups:Array<{index:number;request:any}>=[];
  const walk=(node:any,tabId?:string)=>{
   if(!node||typeof node!=='object')return;
@@ -116,20 +118,39 @@ const declarationMention = /^Participou também das atividades como coorientador
 /** Separate the optional acknowledgment from the board, then right-align the date. */
 export function declarationDateLayoutRequests(document:any):any[]{
  const groups:Array<{index:number;request:any}>=[];
+ const rowText=(row:any)=>declarationLayoutText(row?.paragraph?.elements?.map((e:any)=>e.textRun?.content||'').join('').trim()||'');
  const walk=(node:any,tabId?:string)=>{
   if(!node||typeof node!=='object')return;
   if(Array.isArray(node)){node.forEach(value=>walk(value,tabId));return;}
   const scope=node.tabProperties?.tabId||tabId,content=node.body?.content;
   if(Array.isArray(content))for(let i=0;i<content.length;i++){
-   const entry=content[i],text=entry.paragraph?.elements?.map((e:any)=>e.textRun?.content||'').join('').trim()||'';
+   const entry=content[i],text=rowText(entry);
    const isMention=declarationMention.test(text);
    if(!isMention&&!/^[\p{L} .’'-]+(?:[-–]\s*[A-Z]{2})?[, -]+(?:(?:(?:segunda|terça|quarta|quinta|sexta)-feira|sábado|domingo),\s*)?\d{1,2} de [\p{L}]+ de \d{4}\.?$/u.test(text))continue;
    const range=(value:any)=>({startIndex:value.startIndex,endIndex:value.endIndex,...(scope?{tabId:scope}:{})});
-   groups.push({index:entry.startIndex,request:{updateParagraphStyle:{range:range(entry),paragraphStyle:{alignment:isMention?'START':'END',spaceAbove:{magnitude:12,unit:'PT'},spaceBelow:{magnitude:isMention?0:6,unit:'PT'},lineSpacing:100},fields:'alignment,spaceAbove,spaceBelow,lineSpacing'}}});
-   for(let j=i-1;j>=0;j--){
-    const previous=content[j],before=previous.paragraph?.elements;
-    if(!before?.length||!before.every((element:any)=>element.textRun&&!element.textRun.content.trim()))break;
-    groups.push({index:previous.startIndex,request:{deleteContentRange:{range:range(previous)}}});
+   groups.push({index:entry.startIndex,request:{updateParagraphStyle:{range:range(entry),paragraphStyle:{alignment:isMention?'START':'END',spaceAbove:{magnitude:isMention?12:0,unit:'PT'},spaceBelow:{magnitude:0,unit:'PT'},lineSpacing:100},fields:'alignment,spaceAbove,spaceBelow,lineSpacing'}}});
+   const blank=(row:any)=>{
+    const elements=row?.paragraph?.elements;
+    return elements?.length&&elements.every((e:any)=>e.textRun&&!e.textRun.content.trim());
+   };
+   // Keep existing blank lines where possible. Only edit plain, empty paragraphs.
+   const spacing=(from:number,until:number,wanted:number)=>{
+    const missing=wanted-(until-from);
+    if(missing>0){
+     const index=content[until].startIndex;
+     groups.push({index,request:{insertText:{location:{index,...(scope?{tabId:scope}:{})},text:'\n'.repeat(missing)}}});
+    }
+    for(let j=from+wanted;j<until;j++){
+     groups.push({index:content[j].startIndex,request:{deleteContentRange:{range:range(content[j])}}});
+    }
+   };
+   let first=i;
+   while(first>0&&blank(content[first-1]))first--;
+   spacing(first,i,isMention||first===0?0:1);
+   if(!isMention){
+    let next=i+1;
+    while(blank(content[next]))next++;
+    if(rowText(content[next])===COMMISSION_NAME)spacing(i+1,next,2);
    }
   }
   for(const[key,value]of Object.entries(node))if(!['body','table','headers','footers'].includes(key))walk(value,scope);
@@ -141,7 +162,7 @@ export function declarationDateLayoutRequests(document:any):any[]{
  * Paragraph spacing avoids inserting a phantom author or changing the template text.
  */
 export function ataStudentSignatureLayoutRequests(document:any,process:ProcessData):any[]{
- const authors=new Set([process.aluno1,process.aluno2].filter(Boolean).map(person=>person!.nome.trim()));
+ const authors=new Set([process.aluno1,process.aluno2,process.aluno3].filter(Boolean).map(person=>person!.nome.trim()));
  const requests:any[]=[];
  const walk=(node:any,tabId?:string)=>{
   if(!node||typeof node!=='object')return;
@@ -288,20 +309,23 @@ export function coadvisorIdentificationRequests(document:any,process:ProcessData
  walk(document);
  const text=(node:any)=>node.paragraph.elements.map((element:any)=>element.textRun?.content||'').join('');
  if(type==='CONVITE'&&co&&paragraphs.some(({node})=>text(node).includes(co.nome.trim())))return [];
- const examiners=process.banca.filter(person=>person.email!==process.orientador.email&&person.email!==co?.email);
- const declarationDate=type==='DECLARACAO'?paragraphs.findIndex(({node})=>/^(?:Vitória\s*[-–—,]|Data:)/iu.test(text(node).trim())):-1;
+ const examiners=process.banca.filter(person=>(type==='DECLARACAO'&&!person.email)||(person.email!==process.orientador.email&&person.email!==co?.email));
+ const normalized=(node:any)=>declarationLayoutText(text(node).trim());
+ const declarationDate=type==='DECLARACAO'?paragraphs.findIndex(({node})=>/^(?:Vitória\s*[-–—,]|Data:)/iu.test(normalized(node))):-1;
  const board=declarationDate>=0?paragraphs.slice(0,declarationDate):paragraphs;
- const last=board.filter(({node})=>examiners.some(person=>person.nome.trim()&&[person.nome.trim(),academicName(person,'abbreviated')].some(name=>name&&text(node).includes(name)))).at(-1);
+ const last=board.filter(({node})=>examiners.some(person=>{
+  if(type==='CONVITE')return person.nome.trim()&&[person.nome.trim(),academicName(person,'abbreviated')].some(name=>name&&text(node).includes(name));
+  const name=plainPersonName(person);
+  return name&&normalized(node).includes(declarationLayoutText(name));
+ })).at(-1);
  if(!last)return [];
  const index=last.node.endIndex-1,scope=last.tabId?{tabId:last.tabId}:{};
  const role=facultyRole(co,'coorientador').toLocaleLowerCase('pt-BR');
- const mention=co?.nome.trim()
-  ?`Participou também das atividades como ${facultyRole(recordedAcademicName(co),'coorientador').toLocaleLowerCase('pt-BR')} ${academicName(co,'abbreviated')}.`
-  :'';
+ const mention=type==='DECLARACAO'?declarationAcknowledgment(process):'';
  if(type==='DECLARACAO'){
   const existing=board.filter(({node,tabId})=>{
    if(tabId!==last.tabId||node.startIndex<=index)return false;
-   const line=text(node).trim();
+   const line=normalized(node);
    return /^Coorientador(?:a)?(?:[ :]|$)/iu.test(line)||declarationMention.test(line);
   });
   // Some templates include a role line as well as a separate acknowledgment.

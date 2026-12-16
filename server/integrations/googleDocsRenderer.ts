@@ -1,4 +1,4 @@
-import {institutionalClosingRequests,institutionalClosingStyleRequests,assertInvitationIdentification} from './institutionalClosing';
+import {institutionalClosingRequests,institutionalClosingStyleRequests,assertInvitationIdentification,assertDeclarationIdentification} from './institutionalClosing';
 import {institutionalLogoRequests,institutionalHeadingRequests} from './institutionalLogo';
 import {ataPageLayoutRequests,numberAtaLines} from '../documents/ataLayout';
 import {ataSignatureColumnRequests,assertAtaSignatureColumnReadback,assertAtaSignatureTabs,ataSignatureTextBlock} from './ataSignatureColumns';
@@ -400,8 +400,8 @@ export async function renderGoogleDriveTemplateToPdf(input: GoogleTemplateRender
       }
       const coIdentification=coadvisorIdentificationRequests(mergedDocument,input.presentation.process,input.presentation.documentType);
       if(coIdentification.length){await googleRequest(fetchImpl,input.accessToken,`${DOCS_API}/documents/${encodeURIComponent(temporaryFileId)}:batchUpdate`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({requests:coIdentification,...(mergedDocument.revisionId?{writeControl:{requiredRevisionId:mergedDocument.revisionId}}:{})})},'Falha ao identificar o coorientador');mergedDocument=await readCurrent();}
-      if(['ATA','TERMO','DECLARACAO'].includes(input.presentation.documentType)){
-        const layout=input.presentation.documentType==='ATA'?ataStudentSignatureLayoutRequests(mergedDocument,input.presentation.process):input.presentation.documentType==='TERMO'?[...authorizationSignatureLayoutRequests(mergedDocument,input.presentation.process),...authorizationOptionsLayoutRequests(mergedDocument)]:declarationDateLayoutRequests(mergedDocument);
+      if(['ATA','TERMO'].includes(input.presentation.documentType)){
+        const layout=input.presentation.documentType==='ATA'?ataStudentSignatureLayoutRequests(mergedDocument,input.presentation.process):[...authorizationSignatureLayoutRequests(mergedDocument,input.presentation.process),...authorizationOptionsLayoutRequests(mergedDocument)];
         if(layout.length){await googleRequest(fetchImpl,input.accessToken,`${DOCS_API}/documents/${encodeURIComponent(temporaryFileId)}:batchUpdate`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({requests:layout,...(mergedDocument.revisionId?{writeControl:{requiredRevisionId:mergedDocument.revisionId}}:{})})},'Falha ao organizar o espaçamento do documento');mergedDocument=await readCurrent();}
       }
       if(['ATA','TERMO'].includes(input.presentation.documentType)){
@@ -421,6 +421,11 @@ export async function renderGoogleDriveTemplateToPdf(input: GoogleTemplateRender
         if(input.presentation.signatureSigners)configuredAtaSignatureRows=columns.signatureRows;
         if(columns.length){await googleRequest(fetchImpl,input.accessToken,`${DOCS_API}/documents/${encodeURIComponent(temporaryFileId)}:batchUpdate`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({requests:columns,...(mergedDocument.revisionId?{writeControl:{requiredRevisionId:mergedDocument.revisionId}}:{})})},'Falha ao organizar as assinaturas da ata em duas colunas');mergedDocument=await readCurrent();assertAtaSignatureColumnReadback(mergedDocument,columns.signatureRows||[]);}
       }
+      // Normalize spacing only after duplicate issuer blocks have been removed.
+      if(input.presentation.documentType==='DECLARACAO'){
+        const layout=declarationDateLayoutRequests(mergedDocument);
+        if(layout.length){await googleRequest(fetchImpl,input.accessToken,`${DOCS_API}/documents/${encodeURIComponent(temporaryFileId)}:batchUpdate`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({requests:layout,...(mergedDocument.revisionId?{writeControl:{requiredRevisionId:mergedDocument.revisionId}}:{})})},'Falha ao organizar o espaçamento do documento');mergedDocument=await readCurrent();}
+      }
       if(input.presentation.signatureSigners&&['TERMO','DECLARACAO'].includes(input.presentation.documentType)){
         const blocks=configuredSignatureBlockRequests(mergedDocument,input.presentation.process,input.presentation.documentType,input.presentation.signatureSigners);
         if(blocks.length){await googleRequest(fetchImpl,input.accessToken,`${DOCS_API}/documents/${encodeURIComponent(temporaryFileId)}:batchUpdate`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({requests:blocks,...(mergedDocument.revisionId?{writeControl:{requiredRevisionId:mergedDocument.revisionId}}:{})})},'Falha ao organizar os signatários configurados');mergedDocument=await readCurrent();}
@@ -429,7 +434,7 @@ export async function renderGoogleDriveTemplateToPdf(input: GoogleTemplateRender
       const p=input.presentation.process;
       // Grammar adaptation may insert abbreviated prefixes after marker replacement.
       // Reapply emphasis to the complete participant names as well as the opinion.
-      const names=[p.aluno1?.nome,p.aluno2?.nome,...[p.orientador,p.coorientador,...(p.banca||[])].filter(Boolean).map(person=>academicName(person,'abbreviated'))].filter((value):value is string=>Boolean(value));
+      const names=[p.aluno1?.nome,p.aluno2?.nome,p.aluno3?.nome,...[p.orientador,p.coorientador,...(p.banca||[])].filter(Boolean).map(person=>academicName(person,'abbreviated'))].filter((value):value is string=>Boolean(value));
       const emphasis=[...(input.presentation.documentType==='DECLARACAO'||input.institutionalCrestUrl?.endsWith('/national-arms.png')?institutionalClosingStyleRequests(mergedDocument,input.presentation.documentType):[]),...(['ATA','TERMO'].includes(input.presentation.documentType)?individualAuthorSignatureStyleRequests(mergedDocument,p):[]),...(['CONVITE','DECLARACAO'].includes(input.presentation.documentType)?[]:buildValueBoldRequests(mergedDocument,[...names,p.avaliacao?.resultadoLabel||'',personPresentationVariables(p).RESULTADO_CONCORDANTE,p.avaliacao?.parecer||''])),...(input.presentation.documentType==='TERMO'?[...buildAuthorizationChoiceStyleRequests(mergedDocument),...buildAuthorizationBodyStyleRequests(mergedDocument)]:[]),...(input.presentation.documentType==='DECLARACAO'?buildDeclarationBodyNormalRequests(mergedDocument):[]),...(input.presentation.documentType==='ATA'?[...buildAtaCoadvisorRoleNormalRequests(mergedDocument),...buildAtaNarrativeStyleRequests(mergedDocument)]:[])];
       if(emphasis.length)await googleRequest(fetchImpl,input.accessToken,`${DOCS_API}/documents/${encodeURIComponent(temporaryFileId)}:batchUpdate`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({requests:emphasis,...(mergedDocument.revisionId?{writeControl:{requiredRevisionId:mergedDocument.revisionId}}:{})})},'Falha ao formatar resultado e parecer');
       documentText=documentMainBody(mergedDocument)?.text||documentText;
@@ -475,6 +480,7 @@ export async function renderGoogleDriveTemplateToPdf(input: GoogleTemplateRender
       documentText=documentMainBody(mergedDocument)?.text;
     }
     const unresolvedMarkers = input.documentText!==undefined?findUnresolvedTemplateMarkers({textRun:{content:documentText||input.documentText}}):findUnresolvedTemplateMarkers(mergedDocument);
+    if(input.presentation?.documentType==='DECLARACAO')assertDeclarationIdentification(mergedDocument,input.presentation.process);
     if(input.invitationLayout&&input.presentation)assertInvitationIdentification(mergedDocument,input.presentation.process);
     if(input.invitationLayout){
       const layoutRequests=buildOfficialInvitationParagraphStyles(mergedDocument);

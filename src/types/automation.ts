@@ -86,6 +86,7 @@ export interface WorkflowActionExecution {
 export interface WorkflowSimulationScenario {
   publication?: boolean;
   secondAuthor?: boolean;
+  thirdAuthor?: boolean;
   locationOutcome?: 'CONFIRMED' | 'PENDING' | 'UNAVAILABLE';
   locationConfirmed?: boolean;
   failActionId?: string;

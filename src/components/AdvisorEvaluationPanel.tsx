@@ -261,7 +261,7 @@ export function AdvisorEvaluationPanel({ publicReadOnly = false, process, canEva
         ? <p role="status" className="text-center text-sm">Conceito e ata ainda não disponíveis.</p>
         : process.avaliacao?.status === 'CONCLUIDO' || process.legacyRecord ? <>
         <dl className="grid gap-4 sm:grid-cols-2"><div><dt>Conceito</dt><dd className="font-semibold">{process.avaliacao.resultadoLabel || process.avaliacao.resultadoCode || 'Não informado'}</dd></div>{!publicReadOnly&&<div><dt>Responsável pelo registro</dt><dd>{process.avaliacao.submittedBy}</dd></div>}</dl>
-        <p className="whitespace-pre-wrap">{process.avaliacao.parecer || (process.legacyRecord ? 'Parecer não informado no acervo importado.' : '')}</p>
+        <p className="whitespace-pre-wrap rounded-lg border border-[var(--portal-border)] bg-[var(--portal-surface-inner)] p-3 empty:hidden">{process.avaliacao.parecer || (process.legacyRecord ? 'Parecer não informado no acervo importado.' : '')}</p>
 
       </> : !canFillConcept ? !released && canEvaluate
         ? <p role="status" className="mx-auto w-fit max-w-full text-center text-sm">{releaseBlocker}</p>

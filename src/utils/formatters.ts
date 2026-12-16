@@ -318,19 +318,22 @@ export function formatTimeExtenso(timeStrOrIso: string): string {
 /**
  * Sorts student list alphabetically by name, ensuring equal importance (no primary/secondary distinction).
  */
-export function getSortedStudents<T extends { nome: string; matricula?: string }>(aluno1?: T | null, aluno2?: T | null): T[] {
+export function getSortedStudents<T extends { nome: string; matricula?: string }>(aluno1?: T | null, aluno2?: T | null, aluno3?: T | null): T[] {
   const list: T[] = [];
   if (aluno1 && aluno1.nome && aluno1.nome.trim()) list.push(aluno1);
   if (aluno2 && aluno2.nome && aluno2.nome.trim()) list.push(aluno2);
+  if (aluno3?.nome.trim()) list.push(aluno3);
   return list.sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR', { sensitivity: 'base' }));
 }
 
 /** Format student names in alphabetical order for document headers and tables. */
 export function formatStudentsString(
   aluno1: { nome: string },
-  aluno2?: { nome: string } | null
+  aluno2?: { nome: string } | null,
+  aluno3?: { nome: string } | null
 ): string {
-  const names = getSortedStudents(aluno1, aluno2).map(student => formatNameTitleCase(student.nome));
+  const names = getSortedStudents(aluno1, aluno2, aluno3).map(student => formatNameTitleCase(student.nome));
+  if (names.length===3) return names[0]+', '+names[1]+' e '+names[2];
   return names.join(' e ') || 'Discente não informado';
 }
 

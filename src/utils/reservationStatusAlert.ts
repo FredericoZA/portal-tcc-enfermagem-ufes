@@ -31,6 +31,7 @@ export function reservationStatusAlert(
   // Recusa registrada tem precedência: nunca exibir, junto dela, a observação de espera.
   if (DENIAL_STATUSES.has(requestStatus) || DENIAL_STATUSES.has(localStatus)) {
     const message = 'A solicitação de reserva do local para a defesa não foi aprovada.';
+    if(process.defesa.defenseWeek)return {kind:'denied',text:message+' O orientador deve escolher outro local em “Refazer reserva”, no mesmo processo.'};
     const instruction = access === 'visitor'
       ? ' Para enviar uma nova solicitação, o aluno deverá fazer login no Portal TCC e clicar em “Refazer reserva”.'
       : access === 'author' ? ' Para enviar uma nova solicitação, clique em “Refazer reserva”.' : '';

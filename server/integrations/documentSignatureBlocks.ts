@@ -4,7 +4,7 @@ import {academicName,facultyRole} from '../../src/utils/personPresentation';
 import {documentMainBody,bodyEditRequests} from './googleDocsBody';
 
 export function signaturePresentation(process:ProcessData,signer:SignatureSignerSnapshot,type:string):{name:string;role:string}{
- const people=[process.aluno1,process.aluno2,process.orientador,process.coorientador,...(process.banca||[])].filter(Boolean);
+ const people=[process.aluno1,process.aluno2,process.aluno3,process.orientador,process.coorientador,...(process.banca||[])].filter(Boolean);
  const person=people.find(person=>person!.email.trim().toLowerCase()===signer.email.trim().toLowerCase());
  const cap=(value:string)=>value.replace(/^\p{L}/u,c=>c.toLocaleUpperCase('pt-BR'));
  let role:string;
@@ -30,7 +30,7 @@ export function configuredSignatureBlockRequests(document:any,process:ProcessDat
  if(!signers.length)throw new Error('O documento precisa de signatários antes da geração.');
  const body=documentMainBody(document);if(!body)throw new Error('Não foi possível conferir o bloco de assinaturas do modelo.');
  const blocks=signers.map(signer=>signaturePresentation(process,signer,type));
- const names=new Set([...blocks.map(block=>block.name),...[process.aluno1,process.aluno2,process.orientador,process.coorientador,...(process.banca||[])].filter(Boolean).flatMap(person=>[person!.nome.trim(),academicName(person,'abbreviated'),academicName(person,'full')])]);
+ const names=new Set([...blocks.map(block=>block.name),...[process.aluno1,process.aluno2,process.aluno3,process.orientador,process.coorientador,...(process.banca||[])].filter(Boolean).flatMap(person=>[person!.nome.trim(),academicName(person,'abbreviated'),academicName(person,'full')])]);
  const lines=body.text.split('\n');
  const first=lines.findIndex((line,i)=>names.has(line.trim())&&signatureRole.test(lines[i+1]?.trim()||''));
  if(first<0)throw new Error('O modelo não contém um bloco de assinaturas identificável. Confira o modelo antes de gerar o documento.');

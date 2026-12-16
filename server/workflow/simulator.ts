@@ -11,6 +11,7 @@ export async function simulateWorkflow(studio: IntegrationStudioSettings, scenar
     id: 'simulation', protocolo: 'TCC-SIMULACAO-001', titulo: 'Pesquisa fictícia para validação do fluxo', createdByEmail: 'aluno@example.invalid',
     aluno1: { nome: 'Aluno de Demonstração', email: 'aluno@example.invalid', matricula: '0000001' },
     aluno2: scenario.secondAuthor ? { nome: 'Segunda Autora de Demonstração', email: 'autora@example.invalid', matricula: '0000002' } : null,
+    aluno3: scenario.secondAuthor && scenario.thirdAuthor ? { nome: 'Terceira Autora de Demonstração', email: 'terceira@example.invalid', matricula: '0000003' } : null,
     orientador: { nome: 'Orientador de Demonstração', email: 'orientador@example.invalid', siape: '0000000' }, coorientador: null,
     banca: [2,3].map(n => ({ id: `b-${n}`, nome: `Avaliador Fictício ${n}`, email: `banca${n}@example.invalid`, funcao: `EXAMINER_${n}` as any })),
     defesa: { startAt: '2026-09-01T17:00:00Z', endAt: '2026-09-01T18:30:00Z', local: operationalConfig(studio).reservation.locations[0], alternateLocation: operationalConfig(studio).reservation.locations[1], localStatus: 'PENDENTE' },

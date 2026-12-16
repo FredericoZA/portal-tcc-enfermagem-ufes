@@ -28,6 +28,7 @@ import {consolidateProcessForms} from '../utils/processFormConsolidation';
 import { portalConfirm, portalPrompt } from '../services/portalDialogs';
 import { retryAfterPortalReauthentication } from '../services/reauthentication';
 import { upgradeStudioDraft } from '../utils/studioUpgrade';
+import {DefenseWeekSettings} from './DefenseWeekSettings';
 import { OperationalDesignerPanel } from './OperationalDesignerPanel';
 import {REGISTRATION_QUESTIONS} from '../utils/operationalConfig';
 import { registrationQuestions, operationalConfig as resolveOperationalConfig } from '../utils/operationalConfig';
@@ -1558,6 +1559,14 @@ export const IntegrationStudioPanel: React.FC<IntegrationStudioPanelProps> = (pr
 
         {activeTab === 'forms' && selectedForm && (
           <div className="min-h-0 bg-[var(--portal-surface-page)]" data-portal-form-direct-editor="true">
+            {selectedForm.id==='form-reserva-aluno'&&<div className="mx-auto max-w-[810px]">
+              <DefenseWeekSettings periods={operationalConfig.reservation.defensePeriods}
+                locations={operationalConfig.reservation.locations} venues={contactSettings?.defenseLocationCatalog?.entries}
+                change={defensePeriods=>{
+                  setOperationalConfig(old=>({...old,reservation:{...old.reservation,defensePeriods}}));
+                  setIsDirty(true);
+                }}/>
+            </div>}
             <SettingsWorkspaceHeaderPortal>
               <div className="flex min-w-0 items-center gap-1.5">
                 {hideTabs&&initialTab==='workflow'&&<button type="button" onClick={()=>setActiveTab('workflow')} className="portal-settings-header-pill" title="Voltar à etapa do Fluxo" aria-label="Voltar a Fluxos"><ChevronLeft className="h-3.5 w-3.5"/>Voltar a Fluxos</button>}

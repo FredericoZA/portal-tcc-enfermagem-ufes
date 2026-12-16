@@ -125,7 +125,7 @@ export function buildTccStatisticalSnapshot(input: Pick<StatisticalSnapshotInput
     },
     totals: {
       processes: total,
-      authors: processes.reduce((sum, process) => sum + (process.aluno2 ? 2 : 1), 0),
+      authors: processes.reduce((sum, process) => sum + (process.aluno3 ? 3 : process.aluno2 ? 2 : 1), 0),
       coauthoredProcesses: coauthored,
       defended: processes.filter(process=>recordedDefense(process,generatedAtMs)!==null).length,
       completed,

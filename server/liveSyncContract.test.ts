@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { PORTAL_LIVE_UPDATE_EVENT, PORTAL_LIVE_POLL_INTERVAL_MS, PORTAL_PUBLIC_POLL_INTERVAL_MS } from '../src/utils/portalLiveEvents';
+import { noteSuccessfulSync, reservationRefreshDue, PORTAL_LIVE_UPDATE_EVENT, PORTAL_LIVE_POLL_INTERVAL_MS, PORTAL_PUBLIC_POLL_INTERVAL_MS } from '../src/utils/portalLiveEvents';
 
 const read=(path:string)=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
 
@@ -63,4 +63,16 @@ test('alteração tardia do título é bloqueada pela revisão esperada',()=>{
   assert.match(server,/code:'STALE_DATA_REVISION'/);
   assert.match(card,/expectedDataRevision:\s*titleBaseRevision/);
   assert.match(card,/if\(titleEditing \|\| reservationOpen\)return/);
+});
+
+test('detalhe de reserva inativa reduz consultas, mantendo recuperação sem sincronização',()=>{
+  let reads=0,last=0;
+  for(let minute=1;minute<=60;minute++){
+    const now=1_800_000_000_000+minute*60000;
+    noteSuccessfulSync(now-32000);
+    if(reservationRefreshDue(last,now)){reads++;last=now;}
+  }
+  assert.equal(reads,12);
+  const now=1_800_000_000_000+60*60000;
+  assert.ok(reservationRefreshDue(now,now+60000));
 });

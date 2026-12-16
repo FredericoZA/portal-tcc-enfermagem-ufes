@@ -1,6 +1,7 @@
 import {displayDefenseLocation,type DefenseLocationCatalog} from './reservationLocation';
 import type { ProcessData } from '../types';
 import type { LegacyAcademicRecord } from '../types/legacyArchive';
+import {joinAuthorNames} from './personPresentation';
 import {normalizePersonName} from './personNameCase';
 
 export const DRIVE_ACADEMIC_FOLDER_NAMES = {documents:'Documentos',processes:'Processos'} as const;
@@ -15,8 +16,8 @@ function clean(value:unknown):string {
 /** Sort only the label; never reorder the academic author record. */
 export function driveProcessAuthorLabel(studentNames:readonly string[]):string {
   const particles=new Set(['de','da','do','das','dos','e']);
-  return studentNames.map(name=>clean(name)).filter(Boolean).sort((a,b)=>a.localeCompare(b,'pt-BR'))
-    .map(name=>normalizePersonName(name.split(/\s+/).filter(part=>!particles.has(part.toLowerCase())).slice(0,2).join(' '))).filter(Boolean).join(' e ');
+  return joinAuthorNames(studentNames.map(name=>clean(name)).filter(Boolean).sort((a,b)=>a.localeCompare(b,'pt-BR'))
+    .map(name=>normalizePersonName(name.split(/\s+/).filter(part=>!particles.has(part.toLowerCase())).slice(0,2).join(' '))).filter(Boolean));
 }
 
 export function buildDriveProcessFolderName(input:{protocol:string;studentNames:readonly string[];legacy?:boolean}):string {
@@ -173,7 +174,7 @@ function legacySpreadsheetMarkdown(record:LegacyAcademicRecord):string[] {
 /** Explicit academic projection: never serialize raw process/provenance, contacts or credentials. */
 export function buildDriveProcessDataMarkdown(record:ProcessData|LegacyAcademicRecord,catalog?:DefenseLocationCatalog):string {
   const legacy='autores' in record;
-  const authors=legacy?record.autores:[record.aluno1?.nome,record.aluno2?.nome].filter(Boolean) as string[];
+  const authors=legacy?record.autores:[record.aluno1?.nome,record.aluno2?.nome,record.aluno3?.nome].filter(Boolean) as string[];
   const advisor=legacy?record.orientador:record.orientador?.nome;
   const coadvisor=legacy?record.coorientador:record.coorientador?.nome;
   const board=legacy?record.examinadores:record.banca;

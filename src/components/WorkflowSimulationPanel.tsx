@@ -87,7 +87,8 @@ export function WorkflowSimulationPanel({ studio, showTrace = false }: { studio:
           <option value="CONFIRMED">Aceita</option><option value="PENDING">Aguardando resposta</option><option value="UNAVAILABLE">Recusada</option>
         </select></label>
         <div className="flex flex-wrap gap-3 sm:col-span-2">
-          <label className="flex items-center gap-1.5"><input type="checkbox" checked={scenario.secondAuthor === true} onChange={event => changeScenario({ secondAuthor: event.target.checked })}/>Dois autores</label>
+          <label className="flex items-center gap-1.5"><input type="checkbox" checked={scenario.secondAuthor === true} onChange={event => changeScenario({ secondAuthor: event.target.checked, thirdAuthor: false })}/>Segundo autor</label>
+          {scenario.secondAuthor && <label className="flex items-center gap-1.5"><input type="checkbox" checked={scenario.thirdAuthor === true} onChange={event => changeScenario({ thirdAuthor: event.target.checked })}/>Terceiro autor</label>}
           <label className="flex items-center gap-1.5"><input type="checkbox" checked={scenario.publication !== false} onChange={event => changeScenario({ publication: event.target.checked })}/>Autoriza publicação</label>
           <label className="flex items-center gap-1.5"><input type="checkbox" checked={scenario.ataSignaturePending === true} onChange={event => changeScenario({ ataSignaturePending: event.target.checked })}/>Ata com assinatura pendente</label>
         </div>
