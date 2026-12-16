@@ -98,7 +98,8 @@ function Question({ field, value, readOnly, onChange,optionLabels,recent=[], pre
       </span>}
     {identityField(field.fieldKey)&&<datalist id={`registration-${field.fieldKey}`}>{suggestions.map(item=><option key={item} value={item}/>)}</datalist>}
     {issue&&<span role="alert" className="mt-1 block text-xs text-red-800">{issue}</span>}
-    {(field.fieldKey==='TITULO'||/_INSTITUICAO$/.test(field.fieldKey))&&<span className="mt-1 block text-sm opacity-80">{INSTITUTION_ACRONYM_HELP}</span>}
+    {field.fieldKey==='TITULO'&&!hasUppercaseTitlePassage(String(value??''))&&<span className="mt-1 block text-sm opacity-80">{UPPERCASE_TCC_TITLE_MESSAGE}</span>}
+    {/_INSTITUICAO$/.test(field.fieldKey)&&<span className="mt-1 block text-sm opacity-80">{INSTITUTION_ACRONYM_HELP}</span>}
     {institutionalEmailRule&&!issue&&<span className="mt-1 block text-sm opacity-80">{institutionalEmailRule.hint}</span>}
     {!institutionalEmailRule&&helpText&&field.fieldKey!=='DEFESA_LOCAL_PERSONALIZADO'&&<span className="mt-1 block text-sm opacity-80">{field.fieldKey==='ALUNO_1_EMAIL'?'Use o e-mail cadastrado na lista de acesso.':helpText.replace(/depois do Aluno 1/gi,'após o primeiro nome informado')}</span>}
     {allowsCapitalizationChoice(field.fieldKey)&&!readOnly&&<CapitalizationReview value={String(value??'')} kind={field.fieldKey==='TITULO'?'title':'institution'} confirmed={confirmedCase} onApply={suggestion=>{onChange(suggestion);onConfirmCase(suggestion);}} onKeep={onConfirmCase}/> }

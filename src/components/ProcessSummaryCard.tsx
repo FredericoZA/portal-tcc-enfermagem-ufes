@@ -8,7 +8,7 @@ import { apiClient, ApiRequestError } from '../services/apiClient';
 import { PortalModalShell } from './PortalModalShell';
 import { CapitalizationReview } from './CapitalizationReview';
 import { RegistrationFieldPreview } from './RegistrationFieldPreview';
-import { hasUppercaseTitlePassage, normalizeReviewedTccTitle, UPPERCASE_TCC_TITLE_MESSAGE } from '../utils/reviewedTccTitle';
+import { correctUppercaseTitlePassages, hasUppercaseTitlePassage, normalizeReviewedTccTitle, UPPERCASE_TCC_TITLE_MESSAGE } from '../utils/reviewedTccTitle';
 import { formatDateWithWeekday, formatDateNumericWithWeekday, formatTime24h } from '../utils/formatters';
 import { isOtherDefenseLocation, OTHER_DEFENSE_LOCATION, renderCustomLocationName } from '../utils/customDefenseLocation';
 import { operationalConfig } from '../utils/operationalConfig';
@@ -257,12 +257,12 @@ export const ProcessSummaryCard: React.FC<ProcessSummaryProps> = ({
                   title="Editar título do trabalho"
                   className="portal-inline-field-trigger justify-center text-center text-[11px] font-semibold text-slate-900"
                 >
-                  <span className="portal-inline-field-value">{process.titulo}</span>
+                  <span className="portal-inline-field-value">{correctUppercaseTitlePassages(process.titulo || '')}</span>
                   <Pencil className="portal-inline-field-pencil" size={13} aria-hidden="true" />
                 </button>
               </div>
             ) : (
-              <div className="rounded-md border border-slate-300 bg-[var(--portal-surface-inner)] px-2 py-1.5 text-center text-[11px] font-semibold text-slate-900">{process.titulo}</div>
+              <div className="rounded-md border border-slate-300 bg-[var(--portal-surface-inner)] px-2 py-1.5 text-center text-[11px] font-semibold text-slate-900">{correctUppercaseTitlePassages(process.titulo || '')}</div>
             )}
           </div>
           <div className={`${compactField} sm:col-span-2`}>

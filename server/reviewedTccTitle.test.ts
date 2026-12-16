@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {hasUppercaseTitlePassage,normalizeReviewedTccTitle,suggestSentenceTitle} from '../src/utils/reviewedTccTitle';
+import {correctUppercaseTitlePassages,hasUppercaseTitlePassage,normalizeReviewedTccTitle,suggestSentenceTitle} from '../src/utils/reviewedTccTitle';
 
 test('reviewed titles preserve proper names, natural case and mathematical symbols',()=>{
   const title='A convivência em Vitória: Maria e João no CAPS III — cuidado + vínculo';
@@ -46,4 +46,21 @@ test('academic instrument acronyms retain their hyphenated variant', () => {
   assert.equal(hasUppercaseTitlePassage(uppercase), true);
   assert.equal(suggestSentenceTitle(uppercase), 'Estudo de qualidade de vida com WHOQOL-BREF no SUS');
   assert.equal(hasUppercaseTitlePassage('ESTUDO-QUALITATIVO: Uma revisão'), true);
+});
+
+test('título e subtítulo são conferidos separadamente e a correção é estável', () => {
+  for (const [raw, expected] of [
+    ['ETARISMO NA UNIVERSIDADE: Uma revisão integrativa', 'Etarismo na universidade: Uma revisão integrativa'],
+    ['ETARISMO: Uma revisão integrativa', 'Etarismo: Uma revisão integrativa'],
+    ['Acesso ao SUS: REVISÃO INTEGRATIVA', 'Acesso ao SUS: Revisão integrativa'],
+    ['SAÚDE NA UFES E NO IFES: Perspectivas do SUS', 'Saúde na UFES e no IFES: Perspectivas do SUS'],
+  ]) {
+    assert.equal(hasUppercaseTitlePassage(raw), true);
+    assert.equal(correctUppercaseTitlePassages(raw), expected);
+    assert.equal(suggestSentenceTitle(raw), expected);
+    assert.equal(hasUppercaseTitlePassage(expected), false);
+  }
+  for (const title of ['SUS: UFES e IFES', 'WHOQOL-BREF: estudo em Vitória', 'PrEP e HIV: o cuidado no SUS']) {
+    assert.equal(correctUppercaseTitlePassages(title), title);
+  }
 });

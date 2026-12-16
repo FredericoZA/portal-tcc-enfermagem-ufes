@@ -4,7 +4,7 @@ import {PortalModalShell} from './PortalModalShell';
 import {apiClient} from '../services/apiClient';
 import {portalNotice} from '../services/portalDialogs';
 import type {ReservationReceiptSummary} from '../types/workflowOperations';
-import type {SignatureSignerSnapshot} from '../types/signatures';
+import type {ProcessDocument} from '../types';
 import {formatDateNumericWithWeekday, formatTime24h} from '../utils/formatters';
 import {documentCountLabel} from '../utils/finalDeliveryPresentation';
 import {openDriveDocument} from '../utils/driveDocumentAccess';
@@ -19,7 +19,7 @@ export function ProcessDocumentActions({available, working = false, onView, onDo
 /** Shared presentation for current process documents and imported originals. */
 export function ProcessDocumentCard({title, signerLabel = 'Assinatura', signerNote, signers, status, statusDescription, tone = 'pending', available, unavailable = !available, working = false, onView, onDownload, viewRef, children}: {
   key?: string; title: React.ReactNode; signerLabel?: string; signerNote: string;
-  signers?: readonly Pick<SignatureSignerSnapshot,'id'|'name'|'status'>[];
+  signers?: ProcessDocument['signatureChecklist'];
   status: string; statusDescription?: string; tone?: 'available' | 'pending' | 'progress' | 'error' | 'denied';
   available: boolean; unavailable?: boolean; working?: boolean;
   onView: () => void; onDownload: () => void; viewRef?: React.Ref<HTMLButtonElement>; children?: React.ReactNode;
@@ -38,11 +38,11 @@ export function ProcessDocumentCard({title, signerLabel = 'Assinatura', signerNo
       {signers && signers.length > 0 && <section aria-labelledby={`${titleId}-signers`} className="rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs">
         <h4 id={`${titleId}-signers`} className="font-semibold">Quem assinou?</h4>
         <ul className="mt-1 divide-y divide-slate-100">
-          {signers.map(signer => {
-            const signed = signer.status === 'SIGNED';
-            return <li key={signer.id} className="flex items-center justify-between gap-2 py-1">
+          {signers.map((signer,index) => {
+            const signed = signer.signed;
+            return <li key={index} className="flex items-center justify-between gap-2 py-1">
               <span className="min-w-0 break-words font-medium">{signer.name}</span>
-              <span role="checkbox" aria-label={signer.name} aria-checked={signed} aria-disabled="true"
+              <span role="checkbox" aria-label={signer.name + (signed ? ', assinou' : ', assinatura pendente')} aria-checked={signed} aria-disabled="true"
                 className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-sm border ${signed ? 'border-[var(--portal-brand-header)] bg-[var(--portal-brand-header)] text-white' : 'border-slate-500 bg-white'}`}>
                 {signed && <Check aria-hidden="true" className="h-3 w-3" />}
               </span>

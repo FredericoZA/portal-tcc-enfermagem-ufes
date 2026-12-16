@@ -20,6 +20,7 @@ export function publicProcessDetail(data: any): { process: ProcessData; document
     return {
       id: published?.id || `public-${type}`, type, title: administrativeDocumentLabels[type].title,
       signatureProgress:data.documentProgress?.[type],
+      signatureChecklist: data.documentChecklists?.[type],
       status: published?.status || (data.documentProgress?.[type]?.generated?'AGUARDANDO_ASSINATURA':'NAO_DISPONIVEL'), currentVersion: published?.version || 1,
       visibleToRoles: [], requiresSignature: type !== 'CONVITE',
       createdAt: data.createdAt, updatedAt: data.updatedAt,

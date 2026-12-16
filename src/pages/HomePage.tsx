@@ -1,4 +1,4 @@
-import {displayParticipantInstitution} from '../utils/institutionName';
+import { displayParticipantInstitution, matchesParticipantInstitution } from '../utils/institutionName';
 import {academicName} from '../utils/personPresentation';
 import {matchesRepositoryQuery} from '../utils/repositoryQuery';
 import {
@@ -8,7 +8,6 @@ import {
 } from '../utils/repositoryDocuments';
 import {PORTAL_MANAGED_COLUMN_EVENT,copyPortalTableView,type ManagedColumnChange} from '../utils/portalTableDom';
 import {openDriveDocument} from '../utils/driveDocumentAccess';
-import {institutionSearchText} from '../utils/institutionName';
 import {createPortal, flushSync} from 'react-dom';
 import {createRoot} from 'react-dom/client';
 import {buildCalendarMonthGrid,CALENDAR_WEEKDAY_LABELS} from '../utils/calendarMonthGrid';
@@ -1060,13 +1059,11 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
     const orientador = (proc.orientador?.nome || '').toLowerCase();
     const title = (proc.titulo || '').toLowerCase();
     const protocol = (proc.protocolo || '').toLowerCase();
-    const institutions=[proc.orientador,proc.coorientador,...(proc.banca||[])].map(person=>institutionSearchText(person?.instituicao || '')).join(' ');
-    const institutionTerm=term.normalize('NFD').replace(/[\u0300-\u036f]/g,'');
     return (
       title.includes(term) ||
       students.includes(term) ||
       orientador.includes(term) ||
-      protocol.includes(term) || institutions.includes(institutionTerm)
+      protocol.includes(term) || matchesParticipantInstitution(proc, term)
     );
   });
 
@@ -1246,7 +1243,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
         const studentMatch = formatStudentsString(proc.aluno1, proc.aluno2,proc.aluno3).toLowerCase().includes(term);
         const advisorMatch = (proc.orientador?.nome || '').toLowerCase().includes(term);
         const protocolMatch = (proc.protocolo || '').toLowerCase().includes(term);
-        if (!titleMatch && !studentMatch && !advisorMatch && !protocolMatch) return false;
+        if (!titleMatch && !studentMatch && !advisorMatch && !protocolMatch && !matchesParticipantInstitution(proc, term)) return false;
       }
 
       if (period) {
@@ -1336,7 +1333,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
       );
     };
 
-    const renderDefensesBodyCell = (colKey: string, proc: any, progress: any, defenseState: DefenseState, ev1: any, ev2: any, cleanInst: (s?: string) => string) => {
+    const renderDefensesBodyCell = (colKey: string, proc: any, progress: any, defenseState: DefenseState, ev1: any, ev2: any) => {
       const widthClass = `${getColWidthClass(colKey, defensesColumnWidths, colKey === 'resumo' ? 'w-[100px] min-w-[88px]' : 'min-w-[95px]')} ${getColumnWeightClass(colKey, defensesTextFormat)}`;
       const alignClass = defStyles.cellAlignClass;
 
@@ -1423,8 +1420,8 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
                 <div className={`${defStyles.cellWeightClass} ${defStyles.cellTextColorClass} ${defStyles.cellFontSizeClass} leading-tight ${defStyles.cellWrapClass}`}>
                   {formatCellText('orientador', academicName(proc.orientador, 'abbreviated'), defensesTextFormat, '')}
                 </div>
-                <div className="text-[9px] text-slate-600 font-mono font-normal mt-1 leading-tight break-words">
-                  {formatCellText('orientador', cleanInst(proc.orientador?.instituicao || (proc.legacyRecord?'Não informado':installationProfile.defaultInstitutionName)), defensesTextFormat, '')}
+                <div data-portal-institution="" className="text-[9px] text-slate-600 font-mono font-normal mt-1 leading-tight break-words">
+                  {formatCellText('orientador', displayParticipantInstitution(proc.orientador?.instituicao || (proc.legacyRecord?'Não informado':installationProfile.defaultInstitutionName)), defensesTextFormat, '')}
                 </div>
               </div>
             </td>
@@ -1438,8 +1435,8 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
                     <div className={`font-normal ${defStyles.cellTextColorClass} ${defStyles.cellFontSizeClass} leading-tight ${defStyles.cellWrapClass}`}>
                       {formatCellText('membro1', academicName(ev1,'abbreviated'), defensesTextFormat, '')}
                     </div>
-                    <div className="text-[9px] text-slate-600 font-mono mt-1 leading-tight break-words">
-                      {formatCellText('membro1', cleanInst(ev1.instituicao || (proc.legacyRecord?'Não informado':installationProfile.defaultInstitutionName)), defensesTextFormat, '')}
+                    <div data-portal-institution="" className="text-[9px] text-slate-600 font-mono mt-1 leading-tight break-words">
+                      {formatCellText('membro1', displayParticipantInstitution(ev1.instituicao || (proc.legacyRecord?'Não informado':installationProfile.defaultInstitutionName)), defensesTextFormat, '')}
                     </div>
                   </div>
                 ) : (
@@ -1457,8 +1454,8 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
                     <div className={`font-normal ${defStyles.cellTextColorClass} ${defStyles.cellFontSizeClass} leading-tight ${defStyles.cellWrapClass}`}>
                       {formatCellText('membro2', academicName(ev2,'abbreviated'), defensesTextFormat, '')}
                     </div>
-                    <div className="text-[9px] text-slate-600 font-mono mt-1 leading-tight break-words">
-                      {formatCellText('membro2', cleanInst(ev2.instituicao || (proc.legacyRecord?'Não informado':'Instituição Externa')), defensesTextFormat, '')}
+                    <div data-portal-institution="" className="text-[9px] text-slate-600 font-mono mt-1 leading-tight break-words">
+                      {formatCellText('membro2', displayParticipantInstitution(ev2.instituicao || (proc.legacyRecord?'Não informado':'Instituição Externa')), defensesTextFormat, '')}
                     </div>
                   </div>
                 ) : (
@@ -1476,8 +1473,8 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
                     <div className={`${defStyles.cellWeightClass} ${defStyles.cellTextColorClass} ${defStyles.cellFontSizeClass} leading-tight ${defStyles.cellWrapClass}`}>
                       {formatCellText('coorientador', academicName(proc.coorientador, 'abbreviated'), defensesTextFormat, '')}
                     </div>
-                    <div className="text-[9px] text-slate-600 font-mono font-normal mt-1 leading-tight break-words">
-                      {formatCellText('coorientador', cleanInst(proc.coorientador.instituicao || (proc.legacyRecord?'Não informado':'Instituição Externa')), defensesTextFormat, '')}
+                    <div data-portal-institution="" className="text-[9px] text-slate-600 font-mono font-normal mt-1 leading-tight break-words">
+                      {formatCellText('coorientador', displayParticipantInstitution(proc.coorientador.instituicao || (proc.legacyRecord?'Não informado':'Instituição Externa')), defensesTextFormat, '')}
                     </div>
                   </div>
                 ) : (
@@ -1527,17 +1524,12 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
             const ev1 = evalMembers[0];
             const ev2 = evalMembers[1];
 
-            const cleanInst = (str?: string) => {
-              if (!str) return '';
-              return displayParticipantInstitution(str);
-            };
-
             return (
               <tr
                 key={proc.id}
                 className={`transition-all duration-200 ${defStyles.rowZebraClass} ${defStyles.cellTextColorClass}`}
               >
-                {columnOrder.map((colKey) => renderDefensesBodyCell(colKey, proc, progress, defenseState, ev1, ev2, cleanInst))}
+                {columnOrder.map((colKey) => renderDefensesBodyCell(colKey, proc, progress, defenseState, ev1, ev2))}
               </tr>
             );
           })}
@@ -2414,7 +2406,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
             );
           };
 
-          const renderAcervoBodyCell = (colKey: string, proc: ProcessData, progress: any, ev1: any, ev2: any, cleanInst: (s?: string) => string) => {
+          const renderAcervoBodyCell = (colKey: string, proc: ProcessData, progress: any, ev1: any, ev2: any) => {
             const widthClass = `${getColWidthClass(colKey, acervoColumnWidths, colKey === 'resumo' ? 'w-[100px] min-w-[88px]' : 'min-w-[95px]')} ${getColumnWeightClass(colKey, acervoTextFormat)}`;
             const alignClass = acervoStyles.cellAlignClass;
 
@@ -2514,8 +2506,8 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
                       <div className={`${acervoStyles.cellWeightClass} ${acervoStyles.cellTextColorClass} ${acervoStyles.cellFontSizeClass} leading-tight ${acervoStyles.cellWrapClass}`}>
                         {formatCellText('orientador', academicName(proc.orientador, 'abbreviated'), acervoTextFormat, '')}
                       </div>
-                      <div className="text-[9px] text-slate-600 font-mono font-normal mt-1 leading-tight break-words">
-                        {formatCellText('orientador', cleanInst(proc.orientador?.instituicao || installationProfile.institutionName), acervoTextFormat, '')}
+                      <div data-portal-institution="" className="text-[9px] text-slate-600 font-mono font-normal mt-1 leading-tight break-words">
+                        {formatCellText('orientador', displayParticipantInstitution(proc.orientador?.instituicao || installationProfile.institutionName), acervoTextFormat, '')}
                       </div>
                     </div>
                   </td>
@@ -2529,8 +2521,8 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
                           <div className={`font-normal ${acervoStyles.cellTextColorClass} ${acervoStyles.cellFontSizeClass} leading-tight ${acervoStyles.cellWrapClass}`}>
                             {formatCellText('membro1', academicName(ev1,'abbreviated'), acervoTextFormat, '')}
                           </div>
-                          <div className="text-[9px] text-slate-600 font-mono mt-1 leading-tight break-words">
-                            {formatCellText('membro1', cleanInst(ev1.instituicao || (proc.legacyRecord?'Não informado':installationProfile.defaultInstitutionName)), acervoTextFormat, '')}
+                          <div data-portal-institution="" className="text-[9px] text-slate-600 font-mono mt-1 leading-tight break-words">
+                            {formatCellText('membro1', displayParticipantInstitution(ev1.instituicao || (proc.legacyRecord?'Não informado':installationProfile.defaultInstitutionName)), acervoTextFormat, '')}
                           </div>
                         </div>
                       ) : (
@@ -2548,8 +2540,8 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
                           <div className={`font-normal ${acervoStyles.cellTextColorClass} ${acervoStyles.cellFontSizeClass} leading-tight ${acervoStyles.cellWrapClass}`}>
                             {formatCellText('membro2', academicName(ev2,'abbreviated'), acervoTextFormat, '')}
                           </div>
-                          <div className="text-[9px] text-slate-600 font-mono mt-1 leading-tight break-words">
-                            {formatCellText('membro2', cleanInst(ev2.instituicao || (proc.legacyRecord?'Não informado':'Instituição Externa')), acervoTextFormat, '')}
+                          <div data-portal-institution="" className="text-[9px] text-slate-600 font-mono mt-1 leading-tight break-words">
+                            {formatCellText('membro2', displayParticipantInstitution(ev2.instituicao || (proc.legacyRecord?'Não informado':'Instituição Externa')), acervoTextFormat, '')}
                           </div>
                         </div>
                       ) : (
@@ -2569,8 +2561,8 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
                               {formatCellText('coorientador', academicName(proc.coorientador, 'abbreviated'), acervoTextFormat, '')}
                             </div>
                           )}
-                          <div className="text-[9px] text-slate-600 font-mono font-normal mt-1 leading-tight break-words">
-                            {formatCellText('coorientador', cleanInst(proc.coorientador.instituicao || (proc.legacyRecord?'Não informado':'Instituição Externa')), acervoTextFormat, '')}
+                          <div data-portal-institution="" className="text-[9px] text-slate-600 font-mono font-normal mt-1 leading-tight break-words">
+                            {formatCellText('coorientador', displayParticipantInstitution(proc.coorientador.instituicao || (proc.legacyRecord?'Não informado':'Instituição Externa')), acervoTextFormat, '')}
                           </div>
                         </div>
                       ) : (
@@ -2632,17 +2624,12 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
                   const ev1 = evalMembers[0];
                   const ev2 = evalMembers[1];
 
-                  const cleanInst = (str?: string) => {
-                    if (!str) return '';
-                    return displayParticipantInstitution(str);
-                  };
-
                   return (
                     <tr
                       key={proc.id}
                       className={`${acervoStyles.rowZebraClass} hover:bg-slate-100/60 transition-colors ${acervoStyles.cellTextColorClass}`}
                     >
-                      {columnOrder.map((colKey) => renderAcervoBodyCell(colKey, proc, progress, ev1, ev2, cleanInst))}
+                      {columnOrder.map((colKey) => renderAcervoBodyCell(colKey, proc, progress, ev1, ev2))}
                     </tr>
                   );
                 })}

@@ -1,5 +1,5 @@
 import React from 'react';
-import { formatTccTitle } from '../utils/formatters';
+import { hasUppercaseTitlePassage, normalizeReviewedTccTitle } from '../utils/reviewedTccTitle';
 import { renderInstitutionName } from '../utils/institutionName';
 import { renderCustomLocationName } from '../utils/customDefenseLocation';
 
@@ -17,13 +17,13 @@ export function RegistrationFieldPreview({
   value: string | null | undefined;
 }) {
   const input = String(value || '').trim();
-  if (!input) return null;
+  if (!input || (kind === 'title' && hasUppercaseTitlePassage(input))) return null;
 
   const formatted = kind === 'institution'
     ? renderInstitutionName(input)
     : kind === 'location'
       ? renderCustomLocationName(input)
-      : input;
+      : normalizeReviewedTccTitle(input);
 
   if (!formatted) return null;
 

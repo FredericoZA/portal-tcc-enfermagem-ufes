@@ -1,3 +1,4 @@
+import { matchesInstitution } from './institutionName';
 import {TABLE_PREFERENCE_EVENT} from './tablePreferences';
 import { normalizePortalTableText, readPortalHeaderLabel, slugPortalTableText, stableTableIdentity } from './portalTableIdentity';
 
@@ -72,6 +73,11 @@ function keyForHeader(header: HTMLTableCellElement, index: number) {
 
 function cellValue(row: HTMLTableRowElement, index: number) {
   const cell = row.cells[index];
+  const institution = cell?.querySelector('[data-portal-institution]');
+  if (institution && !cell.dataset.portalFilterValue) {
+    const name = institution.previousElementSibling?.textContent?.trim();
+    return [name, institution.textContent?.trim()].filter(Boolean).join(' · ') || '—';
+  }
   return (cell?.dataset.portalFilterValue || cell?.textContent || '—').replace(/\s+/g, ' ').trim() || '—';
 }
 
@@ -245,12 +251,18 @@ function openColumnMenu(table: HTMLTableElement, header: HTMLTableCellElement, a
   list.className = 'portal-core-filter-values';
   popup.appendChild(list);
 
+  const hasInstitutions = table.querySelector(`tbody td:nth-child(${index + 1}) [data-portal-institution]`) !== null;
   const renderValues = (term = '') => {
     list.replaceChildren();
     const allowed = selectedValues();
     const normalizedTerm = normalizePortalTableText(term);
     values
-      .filter((value) => normalizePortalTableText(value).includes(normalizedTerm))
+      .filter((value) => {
+        const separator = hasInstitutions ? value.lastIndexOf(' · ') : -1;
+        if (separator < 0) return normalizePortalTableText(value).includes(normalizedTerm);
+        return normalizePortalTableText(value.slice(0, separator)).includes(normalizedTerm)
+          || matchesInstitution(value.slice(separator + 3), normalizedTerm);
+      })
       .forEach((value) => {
         const labelNode = document.createElement('label');
         labelNode.className = 'portal-core-filter-value';

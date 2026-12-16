@@ -1078,8 +1078,12 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
     if (doc.status === 'COM_ERRO') statusDescription = 'A comissão deve conferir a pendência de assinatura.';
 
     const progress=doc.signatureProgress||documentSignatureProgress(process,doc,signatureJobs);
-    const showSignerChecklist = (type === 'ATA' || type === 'TERMO') && signatureOpen && signatureAccessConfirmed && !isDownloadable && signingJob &&
-      hasPendingSigners(signingJob) && (!progress || progress.signed < progress.total);
+    const showSignerChecklist = (doc.type === 'ATA' || doc.type === 'TERMO') &&
+      !isDownloadable && !termDeclined && doc.status === 'AGUARDANDO_ASSINATURA' &&
+      (!progress || progress.signed < progress.total);
+    const checklist = signingJob && signatureOpen && hasPendingSigners(signingJob)
+      ? signingJob.signers.map(({name,status})=>({name,signed:status==='SIGNED'}))
+      : doc.signatureChecklist;
     const pendingSignature=Boolean(progress?.generated&&!isDownloadable&&!termDeclined);
     if(pendingSignature&&progress){
       status=type==='ATA'?'Ata gerada — pendente de assinatura':`${docInfo.generated} — pendente de assinatura`;
@@ -1091,7 +1095,7 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
     return <ProcessDocumentCard key={doc.id}
       title={docInfo.title}
       signerNote={signatureSignerNote(signingJob,docInfo.signer)}
-      signers={showSignerChecklist ? signingJob.signers : undefined}
+      signers={showSignerChecklist ? checklist : undefined}
       status={status}
       statusDescription={statusDescription}
       tone={termDeclined?'denied':pendingSignature?'progress':isDownloadable?'available':'pending'}
@@ -1323,8 +1327,6 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
       {/* ========================================================================= */}
       {process.legacyRecord && localFormat.showSectionDocs !== false && isTabVisible('docs') && <LegacyAdministrativeDocuments key={legacyAccessKey} processId={process.id} canAccessOriginals={isAuthenticated&&isMasterAdmin} canAccessEvaluation={isAuthenticated&&process.canAccessLegacyEvaluation===true} publicDocuments={documents}/>}
       {!process.legacyRecord && localFormat.showSectionDocs !== false && isTabVisible('docs') && (repositoryReopenNotice?<aside role="status" className="portal-instruction p-3 text-sm"><p>{repositoryReopenNotice}</p><button type="button" disabled={isSubmittingAcervo} className="portal-action mt-2" onClick={()=>void retryRepositoryDocuments()}>Atualizar documentos</button></aside>:<ProcessDocumentsPanel count={showDownloadPicker ? undefined : downloadOptions.length} notices={<>
-            {readOnly && documents.some(doc => (doc.type === 'ATA' || doc.type === 'TERMO') && doc.signatureProgress?.generated && doc.status !== 'ASSINADO') &&
-              <p className="portal-instruction p-3 text-xs">Para consultar quem já assinou, entre com uma conta vinculada e abra o trabalho em Meus TCCs.</p>}
             {signatureRequiresInstitutionalLogin && <p className="portal-instruction p-3 text-sm">Entre com o e-mail institucional para acessar as ações de assinatura.</p>}
             {!signatureRequiresInstitutionalLogin&&!readOnly&&documents.some(doc=>doc.requiresSignature&&doc.status!=='ASSINADO'&&doc.status!=='NAO_DISPONIVEL')&&<aside className="portal-instruction p-3 text-xs"><p className="font-semibold">Orientações</p><ul className="mt-1 list-disc space-y-1 pl-5">{!publicationDeclined(process)&&<li>O termo de autorização e publicação deve ser assinado pelos autores e pelo orientador.</li>}<li>{ASTEN_SIGNATURE_GUIDANCE}</li><li>A geração do documento e o envio do e-mail com o link de assinatura pela ASTEN podem levar alguns minutos.</li><li>Se a Asten falhar, selecione Gov.br no cartão do documento. Baixe o PDF e, se for responsável pela devolução, envie o mesmo arquivo com todas as assinaturas exigidas.</li></ul></aside>}
             {documentSignatureNotice}

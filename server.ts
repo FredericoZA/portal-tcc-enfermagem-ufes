@@ -1,3 +1,4 @@
+import {documentChecklists, visibleSignatureCards} from './server/documentChecklists';
 import { isDeepStrictEqual } from 'node:util';
 import { finalDeliveryBlocker } from './src/utils/finalDeliveryGate';
 import { advisorInstitutionResolver } from './server/ufesFacultyInstitution';
@@ -5278,7 +5279,7 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
       ? EVALUATION_OUTCOMES.find(option=>option.code===p.avaliacao.resultadoCode)
       : undefined;
     const avaliacao=outcome?{...view.avaliacao,resultadoCode:outcome.code,resultadoLabel:outcome.label}:view.avaliacao;
-    res.setHeader('Cache-Control','private, no-store');res.json({...view,avaliacao,defesa:{...view.defesa,invitationSentAt:p.defesa.invitationSentAt},canAccessPrivate,...(canAccessPrivate?{privateProcessId:p.id}:{}),documents,documentProgress,reservationReceipts:reservationReceipts(p).map(item=>item.summary)});
+    res.setHeader('Cache-Control','private, no-store');res.json({...view,avaliacao,defesa:{...view.defesa,invitationSentAt:p.defesa.invitationSentAt},canAccessPrivate,...(canAccessPrivate?{privateProcessId:p.id}:{}),documents,documentProgress,documentChecklists:documentChecklists(p,allDocuments,signatureJobsStore,view),reservationReceipts:reservationReceipts(p).map(item=>item.summary)});
   });
   app.get('/api/public/processes/:id/reservation-receipts',(req,res)=>{
     const p=findProcessByReference(req.params.id);
@@ -7247,7 +7248,7 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
   const processDocumentsFor = (process:ProcessData,email:string) => {
     const roles=getActiveProcessRoles(email,process.id);
     const admin=hasFullAdministration(email);
-    return generateDefaultDocuments(process,'participants').filter(doc=>admin||doc.visibleToRoles.some(role=>roles.includes(role)));
+    return visibleSignatureCards(process,generateDefaultDocuments(process,'participants'),signatureJobsStore,roles,admin);
   };
   const processSignaturesFor = (processId:string,processAccess:boolean) => signatureJobsStore
     .filter(job=>visibleProcessSignatureEvidence(job)&&job.processId===processId&&(processAccess||job.documentType==='DECLARACAO'))

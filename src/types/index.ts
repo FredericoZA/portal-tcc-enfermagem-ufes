@@ -347,6 +347,7 @@ export interface DocumentVersion {
 }
 
 export interface ProcessDocument {
+  signatureChecklist?: ReadonlyArray<{name: string; signed: boolean}>;
   signatureProgress?: import('./signatures').DocumentSignatureProgress;
   id: string;
   type: DocumentType;

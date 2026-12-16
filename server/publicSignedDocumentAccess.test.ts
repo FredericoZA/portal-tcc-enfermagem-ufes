@@ -33,7 +33,14 @@ test('HTTP: PDF arquivado do Asten fica público sem regravar assinatura ou libe
   const file=storeReviewPdf({processId:processData.id,artifactType:'ATA',fileName:'ata-assinada.pdf',pdf:bytes,sha256:hash});
   const job={id:'archived-asten-fixture',processId:processData.id,protocol:processData.protocolo,documentType:'ATA',documentTitle:'Ata',documentVersion:1,sourceDataRevision:processData.dataRevision,provider:'ASTEN',status:'ARCHIVED',driveSignedFileId:file.id,signedSha256:hash,contentSha256:hash,createdAt:'2026-11-04T12:00:00Z',updatedAt:'2026-11-04T12:00:00Z',completedAt:'2026-11-04T12:00:00Z',signers:[]} as SignatureJob;
   const pending=structuredClone(processData);pending.id='pending-public-fixture';pending.protocolo='TCC-2026-7712';pending.status='AGUARDANDO_ASSINATURA';pending.etapaAtual='ASSINATURA';
+  pending.orientador.email='private-signer@example.invalid';
+  pending.banca[0].email='private-pending@example.invalid';
   const pendingJob={...job,id:'pending-asten-fixture',processId:pending.id,protocol:pending.protocolo,status:'PARTIALLY_SIGNED',driveSignedFileId:undefined,signers:[{id:'private-signer',name:'PRIVATE SIGNER',email:'private-signer@example.invalid',role:'ADVISOR',status:'SIGNED',signingOrder:1},{id:'private-pending',name:'PRIVATE PENDING',email:'private-pending@example.invalid',role:'EXAMINER',status:'WAITING',signingOrder:1}]} as SignatureJob;
+  const termProcess=structuredClone(pending);
+  termProcess.id='pending-term-fixture';termProcess.protocolo='TCC-2026-7715';
+  termProcess.acervo={...termProcess.acervo,publishFullWork:true,authorizationConfirmedAt:job.createdAt,submittedAt:job.createdAt} as typeof termProcess.acervo;
+  const termJob:SignatureJob={...pendingJob,id:'private-term-job',documentType:'TERMO',processId:termProcess.id,protocol:termProcess.protocolo,
+    signers:[{...pendingJob.signers[0],role:'STUDENT',email:termProcess.aluno1.email,status:'VIEWED'},{...pendingJob.signers[1],role:'ADVISOR',email:termProcess.orientador.email,status:'SIGNED'}]};
   const restricted={...structuredClone(processData),id:'restricted-signed-fixture',protocolo:'TCC-2026-7713'};
   const restrictedBytes=await fixturePdf('Ata da defesa de Ana Silva. Matricula: 9988776655.\nE-mail da signataria: docente@example.invalid.');
   const restrictedHash=createHash('sha256').update(restrictedBytes).digest('hex');
@@ -43,7 +50,7 @@ test('HTTP: PDF arquivado do Asten fica público sem regravar assinatura ou libe
   awaitingSchedule.defesa={...awaitingSchedule.defesa,startAt:'',endAt:'',localStatus:'PENDENTE'};
   awaitingSchedule.acervo={...processData.acervo!,resumoSintese:'Resumo ainda em edição',palavrasChave:['palavra-privada']};
   const draft={...awaitingSchedule,id:'private-draft-fixture',protocolo:'TCC - 00003',status:'EM_RASCUNHO' as const};
-  await writeFile(path.join(dir,'portal-state.json'),JSON.stringify({settings:INITIAL_SETTINGS,processes:[processData,pending,restricted,awaitingSchedule,draft],signatureJobs:[job,pendingJob,restrictedJob],memberships:[]}));
+  await writeFile(path.join(dir,'portal-state.json'),JSON.stringify({settings:INITIAL_SETTINGS,processes:[processData,pending,termProcess,restricted,awaitingSchedule,draft],signatureJobs:[job,pendingJob,termJob,restrictedJob],memberships:[]}));
   const bootstrap=path.join(dir,'start-fixture.mjs');
   await writeFile(bootstrap,`import dotenv from ${JSON.stringify(import.meta.resolve('dotenv'))};dotenv.config=()=>({parsed:{}});await import(${JSON.stringify(pathToFileURL(path.join(process.cwd(),'server.ts')).href)});`);
   child=spawn(process.execPath,['--import','tsx',bootstrap],{cwd:process.cwd(),env,stdio:'ignore'});
@@ -69,6 +76,16 @@ test('HTTP: PDF arquivado do Asten fica público sem regravar assinatura ou libe
   assert.equal(authorized.status,200);
   assert.deepEqual(Buffer.from(await authorized.arrayBuffer()),restrictedBytes);
   const pendingDetail=await (await fetch(`${base}/api/public/processes/${pending.protocolo}`)).json();assert.equal(pendingDetail.documents.some((document:{type:string})=>document.type==='ATA'),false);assert.deepEqual(pendingDetail.avaliacao,{status:'CONCLUIDO',parecer:'Parecer registrado da ata'});assert.equal(pendingDetail.documentProgress.ATA.signed,1);assert.equal(pendingDetail.documentProgress.ATA.total,2);assert.equal(pendingDetail.documentProgress.ATA.emailSent,true);assert.doesNotMatch(JSON.stringify(pendingDetail),/PRIVATE SIGNER|private-signer|private-pending|providerEnvelope|driveUnsigned|driveSigned|signers/);assert.ok(Array.isArray(pendingDetail.reservationReceipts));
+  assert.deepEqual(pendingDetail.documentChecklists.ATA,[
+    {name:pendingDetail.orientador.nome,signed:true},{name:pendingDetail.banca[0].nome,signed:false},
+  ]);
+  assert.deepEqual(publicData.documentChecklists,{});
+  const publicTerm=await (await fetch(`${base}/api/public/processes/${termProcess.protocolo}`)).json();
+  assert.deepEqual(publicTerm.documentChecklists.TERMO,[
+    {name:publicTerm.aluno1.nome,signed:false},{name:publicTerm.orientador.nome,signed:true},
+  ]);
+  assert.doesNotMatch(JSON.stringify(publicTerm),/PRIVATE SIGNER|private-signer|private-pending|private-term-job|providerEnvelope|driveUnsigned|driveSigned|signers|@example.invalid|VIEWED/);
+  assert.equal((await fetch(`${base}/api/public/processes/${termProcess.protocolo}/documents/doc-termo/download`)).status,404);
   assert.equal((await fetch(`${base}/api/public/processes/${pending.protocolo}/documents/doc-ata/download`)).status,404);
   assert.equal((await fetch(`${base}/api/public/processes/${processData.protocolo}/documents/doc-termo/download`)).status,404);
   assert.equal((await fetch(`${base}/api/public/processes/${processData.protocolo}/files/trabalho-completo/download`)).status,404);
