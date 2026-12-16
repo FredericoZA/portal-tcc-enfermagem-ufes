@@ -102,7 +102,9 @@ test('conceito, entrega e assinatura respeitam os caminhos e as condições reai
   assert.match(advisor, /primeira entrega final bloqueia a reabertura/);
   assert.match(student, /exatamente cinco palavras-chave/);
   assert.match(student, /não autoriza sua publicação/);
-  assert.match(student, /Sem nenhuma caixa assinalada, nenhum PDF será publicado e não haverá termo/);
+  assert.match(student, /Para o TCC, escolha “Não autorizar”, “Autorizar” ou “Autorizar com embargo”/);
+  assert.match(student, /Para o resumo expandido, escolha “Autorizar” ou “Não autorizar”, sem embargo/);
+  assert.match(student, /Se não autorizar nenhum dos dois, nenhum PDF será publicado e o Portal dispensará o termo/);
   assert.match(student, /Confirmar entrega e ir para documentos/);
   assert.match(student, /Enviar nova solicitação/);
   assert.match(student, /sem os botões reservados ao responsável/);
