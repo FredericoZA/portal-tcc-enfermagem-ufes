@@ -93,7 +93,11 @@ jobs:
                 --data '{"email":"production-smoke-probe@example.invalid"}' \
                 --output "$login_probe_body" --write-out '%{http_code}' "$origin/api/auth/request-code" || true)"
               [ "$login_probe_code" = "200" ] || { echo "Solicitação pública de acesso respondeu HTTP ${login_probe_code:-000}." >&2; cat "$login_probe_body" >&2; exit 1; }
-              grep -Eq '"sent"[[:space:]]*:[[:space:]]*true' "$login_probe_body" || { echo 'Solicitação pública de acesso não devolveu o contrato esperado.' >&2; cat "$login_probe_body" >&2; exit 1; }
+              # The reserved probe address cannot receive a login code.
+              jq -e '.sent == false and .code == "EMAIL_NOT_REGISTERED" and .expiresInMinutes == 0' "$login_probe_body" >/dev/null || {
+                echo 'A verificação de acesso com endereço não cadastrado recebeu uma resposta inesperada.' >&2
+                exit 1
+              }
 
               profile_code="$(curl --silent --show-error --location \
                 --connect-timeout 10 --max-time 20 \
