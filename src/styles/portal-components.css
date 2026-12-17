@@ -2617,13 +2617,13 @@ form[aria-labelledby="registration-title"] .portal-input[readonly] { background-
 .portal-members-table tbody th { font-weight: 600; color: var(--portal-text-muted); }
 .portal-members-table tbody tr:last-child > * { border-bottom: 0; }
 /* Dados do processo e dos membros compartilham a mesma escala de cinza. */
-.portal-tcc-cadastral .portal-members-table-scroll { border-color: var(--portal-surface-table-heading); }
+.portal-tcc-cadastral .portal-members-table-scroll { border-color: var(--portal-surface-header); }
 .portal-tcc-cadastral .portal-members-table thead th {
-  background: var(--portal-surface-table-heading);
+  background: var(--portal-surface-header);
   color: var(--portal-text-dark);
 }
 .portal-tcc-cadastral .portal-members-table tbody tr > :is(th,td) {
-  background: var(--portal-surface-header);
+  background: var(--portal-surface-card);
   color: var(--portal-text-dark);
   border-bottom-color: var(--portal-surface-panel);
 }
@@ -2657,7 +2657,7 @@ form[aria-labelledby="registration-title"] .portal-input[readonly] { background-
     align-self: stretch;
     display: grid;
     align-items: center;
-    background: var(--portal-surface-table-heading);
+    background: var(--portal-surface-header);
     font-weight: 700;
     padding: 10px 4px;
   }
@@ -2691,7 +2691,7 @@ form[aria-labelledby="registration-title"] .portal-input[readonly] { background-
  .portal-members-table[data-public-contacts] tbody tr > th {
    position: static;
    grid-column: 1 / -1;
-   background: var(--portal-surface-table-heading);
+   background: var(--portal-surface-header);
    color: var(--portal-text-dark);
  }
  .portal-members-table[data-public-contacts] td:nth-child(2) { grid-column: 1 / -1; padding-top: 7px; }
