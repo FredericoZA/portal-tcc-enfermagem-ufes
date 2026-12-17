@@ -96,14 +96,14 @@ export function buildAtaNarrativeStyleRequests(document:any):any[]{
 }
 
 /** Clear inherited bold in the authorization text, keeping the title and signatures. */
-export function buildAuthorizationBodyStyleRequests(document: any): any[] {
+export function buildAuthorizationBodyStyleRequests(document: any, priorAccessText?: string): any[] {
   const requests: any[] = [];
   const styleBody = (body: any, tabId?: string) => {
     for (const entry of body?.content || []) {
       const runs = (entry.paragraph?.elements || []).filter((run: any) =>
         typeof run.textRun?.content === 'string' && Number.isInteger(run.startIndex));
       const text = runs.map((run: any) => run.textRun.content).join('').trim();
-      if (!/^(?:Nós,|Eu,|[☒☐]|A autorização se limita\b|Vitória\s*[-–—]\s*ES,)/iu.test(text)) continue;
+      if (text !== priorAccessText && !/^(?:Nós,|Eu,|[☒☐]|A autorização se limita\b|Vitória\s*[-–—]\s*ES,)/iu.test(text)) continue;
       for (const run of runs) {
         const length = run.textRun.content.trimEnd().length;
         if (!length) continue;

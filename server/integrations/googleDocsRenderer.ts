@@ -257,18 +257,6 @@ async function removeTemporaryFile(fetchImpl: FetchLike, accessToken: string, fi
   if (!fallback.ok && fallback.status !== 404) throw new Error('Não foi possível remover o documento temporário criado para a geração.');
 }
 
-export function priorAccessStyleRequests(document: unknown, process: Pick<ProcessData,'acervo'>) {
-  const warning = recordedRestriction(process.acervo?.publicationChange);
-  if (!warning) return [];
-  return buildValueBoldRequests(document, [warning.heading, warning.text]).map(({updateTextStyle}) => ({
-    updateTextStyle: {
-      range: updateTextStyle.range,
-      textStyle: {bold: true, underline: false, backgroundColor: {color: {rgbColor: {red: 1, green: 0.94, blue: 0.68}}}},
-      fields: 'bold,underline,backgroundColor',
-    },
-  }));
-}
-
 /** Center the receipt heading only in the temporary document, including tabbed Docs. */
 export function buildReservationReceiptTitleStyles(document:unknown):any[]{
  const requests:any[]=[];
@@ -449,7 +437,7 @@ export async function renderGoogleDriveTemplateToPdf(input: GoogleTemplateRender
       // Grammar adaptation may insert abbreviated prefixes after marker replacement.
       // Reapply emphasis to the complete participant names as well as the opinion.
       const names=[p.aluno1?.nome,p.aluno2?.nome,p.aluno3?.nome,...[p.orientador,p.coorientador,...(p.banca||[])].filter(Boolean).map(person=>academicName(person,'abbreviated'))].filter((value):value is string=>Boolean(value));
-      const emphasis=[...(input.presentation.documentType==='DECLARACAO'||input.institutionalCrestUrl?.endsWith('/national-arms.png')?institutionalClosingStyleRequests(mergedDocument,input.presentation.documentType):[]),...(['ATA','TERMO'].includes(input.presentation.documentType)?individualAuthorSignatureStyleRequests(mergedDocument,p):[]),...(['CONVITE','DECLARACAO'].includes(input.presentation.documentType)?[]:buildValueBoldRequests(mergedDocument,[...names,p.avaliacao?.resultadoLabel||'',personPresentationVariables(p).RESULTADO_CONCORDANTE,p.avaliacao?.parecer||''])),...(input.presentation.documentType==='TERMO'?[...buildAuthorizationChoiceStyleRequests(mergedDocument),...buildAuthorizationBodyStyleRequests(mergedDocument),...priorAccessStyleRequests(mergedDocument,p)]:[]),...(input.presentation.documentType==='DECLARACAO'?buildDeclarationBodyNormalRequests(mergedDocument):[]),...(input.presentation.documentType==='ATA'?[...buildAtaCoadvisorRoleNormalRequests(mergedDocument),...buildAtaNarrativeStyleRequests(mergedDocument)]:[])];
+      const emphasis=[...(input.presentation.documentType==='DECLARACAO'||input.institutionalCrestUrl?.endsWith('/national-arms.png')?institutionalClosingStyleRequests(mergedDocument,input.presentation.documentType):[]),...(['ATA','TERMO'].includes(input.presentation.documentType)?individualAuthorSignatureStyleRequests(mergedDocument,p):[]),...(['CONVITE','DECLARACAO'].includes(input.presentation.documentType)?[]:buildValueBoldRequests(mergedDocument,[...names,p.avaliacao?.resultadoLabel||'',personPresentationVariables(p).RESULTADO_CONCORDANTE,p.avaliacao?.parecer||''])),...(input.presentation.documentType==='TERMO'?[...buildAuthorizationChoiceStyleRequests(mergedDocument),...buildAuthorizationBodyStyleRequests(mergedDocument, recordedRestriction(p.acervo?.publicationChange)?.text)]:[]),...(input.presentation.documentType==='DECLARACAO'?buildDeclarationBodyNormalRequests(mergedDocument):[]),...(input.presentation.documentType==='ATA'?[...buildAtaCoadvisorRoleNormalRequests(mergedDocument),...buildAtaNarrativeStyleRequests(mergedDocument)]:[])];
       if(emphasis.length)await googleRequest(fetchImpl,input.accessToken,`${DOCS_API}/documents/${encodeURIComponent(temporaryFileId)}:batchUpdate`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({requests:emphasis,...(mergedDocument.revisionId?{writeControl:{requiredRevisionId:mergedDocument.revisionId}}:{})})},'Falha ao formatar resultado e parecer');
       documentText=documentMainBody(mergedDocument)?.text||documentText;
     }

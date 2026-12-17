@@ -107,7 +107,7 @@ export function createPublicationDeclaration(p: ProcessData, settings: GlobalSet
             ? 'Novo termo assinado e registrado.' : 'Dispensado. Nenhum arquivo teve a publicação autorizada.',wide:true},
       ]},
     ],
-    warning,
+    priorAccessText:warning.text,
     footer:'Registro da solicitação no Portal de TCC',
   },recordBrand(settings));
 }
@@ -121,7 +121,7 @@ function recordBrand(settings:GlobalSettings) {
  };
 }
 
-async function renderBrandedRecordPdf(input:{title:string;protocol:string;revision?:number;issuedAt?:string;sections:Section[];warning?:{heading:string;text:string};note?:string;footer?:string},{institution,course,hex}:ReturnType<typeof recordBrand>):Promise<Buffer>{
+async function renderBrandedRecordPdf(input:{title:string;protocol:string;revision?:number;issuedAt?:string;sections:Section[];priorAccessText?:string;note?:string;footer?:string},{institution,course,hex}:ReturnType<typeof recordBrand>):Promise<Buffer>{
  const green=rgb(parseInt(hex.slice(1,3),16)/255,parseInt(hex.slice(3,5),16)/255,parseInt(hex.slice(5,7),16)/255);
  const ink=rgb(.09,.15,.13),muted=rgb(.36,.42,.40),line=rgb(.81,.85,.83),panel=rgb(.94,.96,.95);
  const doc=await PDFDocument.create();doc.registerFontkit(fontkit);
@@ -169,7 +169,7 @@ async function renderBrandedRecordPdf(input:{title:string;protocol:string;revisi
  };
  header();
  for(const section of input.sections){
-  if(input.warning) y-=13;
+  if(input.priorAccessText) y-=13;
   let sectionHeight=29;
   for(let index=0;index<section.fields.length;index++){
    const current=section.fields[index],next=section.fields[index+1];
@@ -185,16 +185,11 @@ async function renderBrandedRecordPdf(input:{title:string;protocol:string;revisi
   }
   y-=5;
  }
- if(input.warning){
-  const lines=wrap(input.warning.text,normal,11,width-36);
-  const height=52+lines.length*17;
-  ensure(height);
-  const brown=rgb(.37,.19,.03);
-  page.drawRectangle({x:margin,y:y-height,width,height,color:rgb(1,.975,.88),borderColor:rgb(.94,.68,.17),borderWidth:.8});
-  page.drawRectangle({x:margin,y:y-height,width:5,height,color:rgb(.91,.56,.05)});
-  text(input.warning.heading,margin+18,y-24,13,bold,brown);
-  lines.forEach((value,i)=>text(value,margin+18,y-46-i*17,11,normal,brown));
-  y-=height+12;
+ if(input.priorAccessText){
+  const lines=wrap(input.priorAccessText,normal,9,width);
+  ensure(lines.length*13+12);
+  lines.forEach((value,i)=>text(value,margin,y-i*13));
+  y-=lines.length*13+12;
  }
  if(input.note){ensure(35);page.drawRectangle({x:margin,y:y-27,width,height:35,color:rgb(1,.98,.91)});text(input.note,margin+10,y-8,9,normal,ink);}
  const pages=doc.getPages();for(let index=0;index<pages.length;index++){

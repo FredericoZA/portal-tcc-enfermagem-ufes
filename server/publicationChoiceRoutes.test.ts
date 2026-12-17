@@ -1,7 +1,7 @@
 import test from 'node:test';
 import { recordedRestriction } from '../src/utils/publicationRestriction';
 import { publicationAuthorizationVariables,termMatchesAuthorization } from '../src/utils/publicationAuthorization';
-import { priorAccessStyleRequests } from './integrations/googleDocsRenderer';
+import { buildAuthorizationBodyStyleRequests } from './integrations/googleDocsStyles';
 import { createPublicationDeclaration } from './documents/registrationSnapshot';
 import { INITIAL_SETTINGS } from '../src/services/demoSeed';
 import assert from 'node:assert/strict';
@@ -371,7 +371,8 @@ test('mudança para embargo só gera o novo termo após a retirada confirmada e 
     const doc=await task.promise;
     assert.equal(doc.numPages,1);
     const text=(await (await doc.getPage(1)).getTextContent()).items.map(i=>'str' in i?i.str:'').join(' ');
-    assert.match(text,/acesso público anterior/);
+    assert.doesNotMatch(text,/acesso público anterior/i);
+    assert.match(text,/O TCC estava disponível/);
     assert.match(text,/cópias/);
     assert.match(text,/31\/12\/2098/);
     assert.doesNotMatch(text,/example.com|full_original/);
@@ -424,9 +425,16 @@ test('o aviso do termo acompanha somente os arquivos públicos restringidos e n�
     assert.equal(warning.text.includes('O TCC'),mode!=='resumo');
     assert.equal(warning.text.includes('resumo expandido'),mode!=='trabalho');
     assert.ok(!termMatchesAuthorization(next,text.replace(warning.text,'')));
-    const body={content:[warning.heading,warning.text].map(content=>({paragraph:{elements:[{startIndex:1,textRun:{content}}]}}))};
-    const styles=priorAccessStyleRequests({body},next);
+    assert.ok(!text.includes(warning.heading));
+    assert.ok(text.endsWith('\n\n'+warning.text));
+    const body={content:['A autorização se limita aos itens assinalados.',warning.text].map(content=>({
+      paragraph:{elements:[{startIndex:1,textRun:{content}}]},
+    }))};
+    const styles=buildAuthorizationBodyStyleRequests({body},warning.text);
     assert.equal(styles.length,2);
-    assert.ok(styles.every(s=>s.updateTextStyle.textStyle.bold&&s.updateTextStyle.textStyle.backgroundColor));
+    for(const {updateTextStyle} of styles){
+      assert.deepEqual(updateTextStyle.textStyle,{bold:false});
+      assert.equal(updateTextStyle.fields,'bold');
+    }
   }
 });

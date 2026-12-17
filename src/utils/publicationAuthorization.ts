@@ -13,7 +13,7 @@ export function publicationAuthorizationVariables(p:Pick<ProcessData,'acervo'>):
  }
  if(abstract)items.push('☒ Resumo expandido do artigo produzido — Publicação autorizada.');
  const warning=recordedRestriction(p.acervo?.publicationChange);
- if(items.length&&warning)items.push('',warning.heading,warning.text);
+ if(items.length&&warning)items.push('',warning.text);
  return {
   PUBLICACAO_TRABALHO_MARCA:work?'☒':'',PUBLICACAO_RESUMO_MARCA:abstract?'☒':'',
   AUTORIZACAO_PUBLICACAO_ITENS:items.join('\n')
