@@ -179,7 +179,15 @@ export const AuditLogsPage: React.FC<{ embedded?: boolean; processId?:string; pr
   </div>;
 
   return <div id="audit-logs-page" data-process-audit={processId ? true : undefined} data-settings-sheet="true" data-embedded={embedded ? 'true' : 'false'} className={embedded ? 'flex min-h-0 flex-col' : 'space-y-0 overflow-hidden rounded-2xl border border-slate-300 shadow-sm'} style={{ backgroundColor: embedded ? 'var(--portal-surface-panel)' : 'var(--portal-surface-page)' }}>
-    {embedded&&!processId ? <SettingsWorkspaceHeaderPortal>{toolbar}</SettingsWorkspaceHeaderPortal> : <header className="flex flex-wrap items-center justify-between gap-3 border-b-[16px] border-white px-4 py-3 text-white" style={{ backgroundColor: 'var(--portal-brand-header)' }}><div className="flex items-center gap-2"><FileCheck2 className="h-5 w-5 shrink-0"/><h1 className="text-sm font-black normal-case tracking-wide">{processId?'Registro de logs deste TCC':'Registro de logs'}</h1></div>{toolbar}</header>}
+    {embedded && !processId ? <SettingsWorkspaceHeaderPortal>{toolbar}</SettingsWorkspaceHeaderPortal> : (
+      <header className={`flex flex-wrap items-center justify-between gap-3 py-3 ${processId ? 'px-2 sm:px-4' : 'px-4 border-b-[16px] border-white bg-[var(--portal-brand-header)] text-white'}`}>
+        <div className="flex items-center gap-2">
+          <FileCheck2 className="h-5 w-5 shrink-0" />
+          <h1 className="text-sm font-black normal-case tracking-wide">{processId ? 'Registro de logs deste TCC' : 'Registro de logs'}</h1>
+        </div>
+        {toolbar}
+      </header>
+    )}
 
     <div className="portal-audit-table-shell flex min-h-0 flex-1 flex-col">
       {view.showCount && <p role="status" className={processId ? 'sr-only' : 'px-3 py-1 text-center text-[10px] font-semibold text-slate-700'}>{shown.length} de {total} registros</p>}

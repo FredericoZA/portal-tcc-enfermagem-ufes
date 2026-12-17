@@ -215,7 +215,7 @@ export default function App() {
         </div>
 
         {selectedProcessId && (
-          <div className="portal-modal-backdrop fixed inset-0 z-[1000001] flex items-start justify-center overflow-y-auto p-2 animate-fadeIn sm:py-4 md:py-6 md:px-3" onClick={handleCloseProcess}>
+          <div className="portal-modal-backdrop fixed inset-0 z-[1000001] flex items-start justify-center overflow-y-auto px-[clamp(8px,3vw,96px)] py-2 animate-fadeIn sm:py-4 md:py-6" onClick={handleCloseProcess}>
             <div
               ref={processDialogRef}
               role="dialog"

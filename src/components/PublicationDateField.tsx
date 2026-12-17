@@ -2,11 +2,11 @@ import React from 'react';
 import {embargoNotice,publicationDay,validPublicationDate,publicationDateLabel,earliestEmbargoRelease,publicationDateError} from '../utils/publicationDate';
 
 type FullWorkChoice='private'|'public'|'embargo';
-function Option({name,value,label,selected,onSelect,disabled=false}:{
-  name:string;value:string;label:string;selected:boolean;onSelect:()=>void;disabled?:boolean;
+function Option({name,value,label,selected,onSelect}:{
+  name:string;value:string;label:string;selected:boolean;onSelect:()=>void;
 }){
   return <label className="portal-repository-choice flex items-center gap-2 rounded-lg border border-[var(--portal-border)] px-3 py-2">
-    <input type="radio" name={name} value={value} checked={selected} disabled={disabled} onChange={onSelect}/>
+    <input type="radio" name={name} value={value} checked={selected} onChange={onSelect}/>
     <span>{label}</span>
   </label>;
 }
@@ -40,12 +40,13 @@ export function FullWorkPublicationField({authorized,date,onChange,locked,publis
 export function AbstractPublicationField({authorized,attached,locked,onChange}:{
   authorized:boolean;attached:boolean;locked:boolean;onChange:(authorized:boolean)=>void;
 }){
-  return <fieldset className="portal-publication-options" disabled={locked}>
+  return <fieldset className="portal-publication-options" disabled={locked || !attached}>
     <legend>Publicação do resumo expandido</legend>
     <div className="portal-publication-radios">
-      <Option name="abstractPublication" value="private" label="Não autorizar" selected={!authorized} onSelect={()=>onChange(false)}/>
-      <Option name="abstractPublication" value="public" label="Autorizar" selected={authorized} disabled={!attached} onSelect={()=>onChange(true)}/>
+      <Option name="abstractPublication" value="private" label="Não autorizar" selected={attached && !authorized} onSelect={()=>onChange(false)}/>
+      <Option name="abstractPublication" value="public" label="Autorizar" selected={attached && authorized} onSelect={()=>onChange(true)}/>
     </div>
-    <p>{!attached&&'Anexe o resumo para autorizar a publicação. '}O embargo do TCC não se aplica ao resumo expandido.</p>
+    <p>{attached ? 'O embargo do TCC não se aplica ao resumo expandido.'
+      : locked ? 'Resumo expandido não anexado.' : 'Anexe o PDF do resumo expandido para escolher uma opção.'}</p>
   </fieldset>;
 }

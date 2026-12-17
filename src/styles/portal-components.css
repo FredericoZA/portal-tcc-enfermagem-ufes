@@ -1776,13 +1776,42 @@ button[aria-label^="Configurar exibição"],
   :where([data-process-audit]) th[data-portal-column-key="options"] { width: 104px; }
 }
 
+[data-process-audit] {
+  padding: 10px;
+  border: 1px solid var(--portal-border);
+  border-radius: 9px;
+}
+
+[data-process-audit] > header {
+  border-radius: 7px 7px 0 0;
+  border-bottom: 1px solid var(--portal-surface-panel);
+}
+
+[data-process-audit] .portal-audit-toolbar > .portal-action {
+  background: var(--portal-surface-inner);
+  border-color: var(--portal-border);
+  color: var(--portal-text-dark);
+}
+
 [data-process-audit] .portal-spreadsheet-pager {
-  background: var(--portal-brand-header);
+  border-radius: 0 0 7px 7px;
+}
+
+[data-process-audit] > header,
+[data-process-audit] .portal-audit-table thead th,
+[data-process-audit] .portal-spreadsheet-pager {
+  background: var(--portal-surface-header);
+  color: var(--portal-text-dark);
+}
+
+[data-process-audit] .portal-audit-table tbody td {
+  background: var(--portal-surface-card);
+  border-color: var(--portal-surface-panel);
 }
 
 [data-process-audit] .portal-spreadsheet-pager button[aria-current="page"] {
   background: var(--portal-surface-inner);
-  color: var(--portal-brand-header);
+  color: var(--portal-text-dark);
 }
 
 [data-process-audit] .portal-spreadsheet-pager button:disabled {
@@ -2555,6 +2584,12 @@ button:has(svg[class*="lucide-trash"]) svg[class*="lucide-trash"] {
 
 
 /* Align publication choices before the optional attachment rows. */
+[data-abstract-missing] .portal-publication-options { color: var(--portal-text-muted); }
+[data-abstract-missing] .portal-repository-choice {
+  background-color: var(--portal-surface-panel);
+  opacity: .65;
+}
+[data-abstract-missing] .portal-repository-file-label { opacity: .65; }
 .portal-repository-file-card { display: grid; align-content: start; gap: 12px; }
 @media (min-width: 640px) {
   @supports (grid-template-rows: subgrid) {
