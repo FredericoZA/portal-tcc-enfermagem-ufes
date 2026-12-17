@@ -1776,8 +1776,15 @@ button[aria-label^="Configurar exibição"],
   :where([data-process-audit]) th[data-portal-column-key="options"] { width: 104px; }
 }
 
+[data-process-audit] .portal-audit-table thead th,
 [data-process-audit] .portal-spreadsheet-pager {
-  background: var(--portal-brand-header);
+  background: var(--portal-surface-header);
+  color: var(--portal-text-dark);
+}
+
+[data-process-audit] .portal-audit-table tbody td {
+  background: var(--portal-surface-card);
+  border-color: var(--portal-surface-panel);
 }
 
 [data-process-audit] .portal-spreadsheet-pager button[aria-current="page"] {
