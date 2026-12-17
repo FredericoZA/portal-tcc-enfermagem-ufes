@@ -55,7 +55,6 @@ const webmailByDomain = new Map([
 
 const compactField = 'flex min-w-0 flex-col gap-1';
 const fieldLabel = 'text-[10px] font-semibold text-slate-600';
-const fieldValue = 'text-[11px] font-semibold leading-4 text-slate-900';
 const summaryActionClass = 'inline-flex min-h-9 items-center justify-center gap-1.5 rounded-full border border-red-700 bg-red-700 px-3 py-1.5 text-[10px] font-bold text-white shadow-sm hover:bg-red-800 disabled:cursor-not-allowed disabled:opacity-60';
 
 export const ProcessSummaryCard: React.FC<ProcessSummaryProps> = ({
@@ -224,64 +223,66 @@ export const ProcessSummaryCard: React.FC<ProcessSummaryProps> = ({
     if(reservationReview)void onUpdated().catch(()=>undefined);
   };
 
+  const titleColumn = {
+    label: 'Título do trabalho',
+    width: '36%',
+    className: 'portal-tcc-record-title',
+    value: titleEditing ? (
+      <div className="space-y-1">
+        <input autoFocus type="text" value={title} maxLength={500} onChange={(event) => setTitle(event.target.value)} className="w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 text-[11px] text-slate-900" aria-label="Título completo do TCC" aria-invalid={titleCaseInvalid || undefined} />
+        <CapitalizationReview kind="title" value={title} onApply={value => { setTitle(value); setError(''); }} />
+        {!titleCaseInvalid && <RegistrationFieldPreview kind="title" value={title} />}
+        <div className="flex gap-2">
+          <button type="button" onClick={() => void saveTitle()} disabled={titleSaving || titleCaseInvalid} className="rounded-full bg-emerald-800 px-3 py-1 text-[10px] font-bold text-white disabled:opacity-50">{titleSaving ? 'Salvando…' : 'Salvar título'}</button>
+          <button type="button" disabled={titleSaving} onClick={() => { setTitleEditing(false); setTitle(process.titulo); setError(''); }} className="rounded-full bg-slate-200 px-3 py-1 text-[10px] font-bold text-slate-800">Cancelar</button>
+        </div>
+      </div>
+    ) : canEdit ? (
+      <div className="portal-inline-field">
+        <button
+          type="button"
+          onClick={() => {
+            setTitleBaseRevision(process.dataRevision);
+            setTitleEditing(true);
+          }}
+          aria-label="Editar título do trabalho"
+          title="Editar título do trabalho"
+          className="portal-inline-field-trigger justify-center text-center text-[11px] font-semibold text-slate-900"
+        >
+          <span className="portal-inline-field-value">{correctUppercaseTitlePassages(process.titulo || '')}</span>
+          <Pencil className="portal-inline-field-pencil" size={13} aria-hidden="true" />
+        </button>
+      </div>
+    ) : (
+      <span>{correctUppercaseTitlePassages(process.titulo || '')}</span>
+    ),
+  };
+  const columns: Array<{label: string; width: string; value: React.ReactNode; className?: string}> = [
+    {label: 'Protocolo', width: '11%', value: process.protocolo},
+    titleColumn,
+    {label: 'Data de registro', width: '13%', value: process.createdAt ? formatDateNumericWithWeekday(process.createdAt) : '—'},
+    {label: 'Data da defesa', width: '15%', value: process.defesa?.startAt ? formatDateWithWeekday(process.defesa.startAt) : 'A definir'},
+    {label: 'Horário', width: '7%', value: process.defesa?.startAt && !/^\d{4}-\d{2}-\d{2}$/.test(process.defesa.startAt) ? formatTime24h(process.defesa.startAt) : 'A definir'},
+    {label: 'Local da defesa', width: '18%', value: process.defesa?.local || 'A confirmar'},
+  ];
+
   return (
     <>
-      <section className="rounded-xl border border-slate-300 bg-[var(--portal-surface-panel)] p-2.5 sm:p-3" aria-labelledby="process-summary-title">
-        <h3 id="process-summary-title" className="mb-2 text-[12px] font-black text-slate-950">Dados do processo</h3>
-        <div className="grid min-w-0 grid-cols-1 gap-x-3 gap-y-2 sm:grid-cols-12">
-          <div className={`${compactField} sm:col-span-2`}>
-            <span className={fieldLabel}>Protocolo</span>
-            <span className={fieldValue}>{process.protocolo}</span>
-          </div>
-          <div className={`portal-tcc-record-title ${compactField} sm:col-span-8`}>
-            <span className={fieldLabel}>Título do trabalho</span>
-            {titleEditing ? (
-              <div className="space-y-1">
-                <input autoFocus type="text" value={title} maxLength={500} onChange={(event) => setTitle(event.target.value)} className="w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 text-[11px] text-slate-900" aria-label="Título completo do TCC" aria-invalid={titleCaseInvalid || undefined} />
-                <CapitalizationReview kind="title" value={title} onApply={value => { setTitle(value); setError(''); }} />
-                {!titleCaseInvalid && <RegistrationFieldPreview kind="title" value={title} />}
-                <div className="flex gap-2">
-                  <button type="button" onClick={() => void saveTitle()} disabled={titleSaving || titleCaseInvalid} className="rounded-full bg-emerald-800 px-3 py-1 text-[10px] font-bold text-white disabled:opacity-50">{titleSaving ? 'Salvando…' : 'Salvar título'}</button>
-                  <button type="button" disabled={titleSaving} onClick={() => { setTitleEditing(false); setTitle(process.titulo); setError(''); }} className="rounded-full bg-slate-200 px-3 py-1 text-[10px] font-bold text-slate-800">Cancelar</button>
-                </div>
-              </div>
-            ) : canEdit ? (
-              <div className="portal-inline-field">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTitleBaseRevision(process.dataRevision);
-                    setTitleEditing(true);
-                  }}
-                  aria-label="Editar título do trabalho"
-                  title="Editar título do trabalho"
-                  className="portal-inline-field-trigger justify-center text-center text-[11px] font-semibold text-slate-900"
-                >
-                  <span className="portal-inline-field-value">{correctUppercaseTitlePassages(process.titulo || '')}</span>
-                  <Pencil className="portal-inline-field-pencil" size={13} aria-hidden="true" />
-                </button>
-              </div>
-            ) : (
-              <div className="rounded-md border border-slate-300 bg-[var(--portal-surface-inner)] px-2 py-1.5 text-center text-[11px] font-semibold text-slate-900">{correctUppercaseTitlePassages(process.titulo || '')}</div>
-            )}
-          </div>
-          <div className={`${compactField} sm:col-span-2`}>
-            <span className={fieldLabel}>Data de registro</span>
-            <span className={fieldValue}>{process.createdAt ? formatDateNumericWithWeekday(process.createdAt) : '—'}</span>
-          </div>
-          <div className={`${compactField} sm:col-span-3`}>
-            <span className={fieldLabel}>Data da defesa</span>
-            <span className={fieldValue}>{process.defesa?.startAt ? formatDateWithWeekday(process.defesa.startAt) : 'A definir'}</span>
-          </div>
-          <div className={`${compactField} sm:col-span-2`}>
-            <span className={fieldLabel}>Horário</span>
-            <span className={fieldValue}>{process.defesa?.startAt && !/^\d{4}-\d{2}-\d{2}$/.test(process.defesa.startAt) ? formatTime24h(process.defesa.startAt) : 'A definir'}</span>
-          </div>
-          <div className={`${compactField} ${!hasReservationAction ? 'sm:col-span-7' : webmailUrl && canEditReservation ? 'sm:col-span-3' : 'sm:col-span-5'}`}>
-            <span className={fieldLabel}>Local da defesa</span>
-            <span className={`${fieldValue} break-words`}>{process.defesa?.local || 'A confirmar'}</span>
-          </div>
-          {hasReservationAction && <div className={`flex flex-wrap items-center justify-end gap-2 ${webmailUrl && canEditReservation ? 'sm:col-span-4' : 'sm:col-span-2'}`}>
+      <section className="portal-tcc-data-box" aria-labelledby="process-summary-title">
+        <h2 id="process-summary-title" className="mb-2 text-xs font-bold normal-case">Dados do processo</h2>
+        <div className="portal-members-table-scroll">
+          <table className="portal-members-table portal-process-summary-table" aria-labelledby="process-summary-title">
+            <colgroup>{columns.map(column => <col key={column.label} style={{width:column.width}} />)}</colgroup>
+            <thead><tr>{columns.map(column => <th scope="col" key={column.label}>{column.label}</th>)}</tr></thead>
+            <tbody>
+              <tr>{columns.map(column => (
+                <td key={column.label} className={column.className} data-label={column.label}>{column.value}</td>
+              ))}</tr>
+            </tbody>
+          </table>
+        </div>
+        {hasReservationAction && (
+          <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
             {webmailUrl && (
               <a href={webmailUrl} target="_blank" rel="noopener noreferrer" className="portal-action inline-flex items-center gap-1.5">
                 <Mail className="h-3.5 w-3.5" aria-hidden="true"/>
@@ -301,8 +302,8 @@ export const ProcessSummaryCard: React.FC<ProcessSummaryProps> = ({
                 {denial ? 'Refazer reserva' : 'Alterar reserva'}
               </button>
             )}
-          </div>}
-        </div>
+          </div>
+        )}
         {isAuthenticated&&process.defesa.defenseWeek?.justification&&<p className="mt-2 break-words text-xs"><strong>Justificativa da defesa fora da semana</strong> {process.defesa.defenseWeek.justification}</p>}
         {confirmed && (
           <p role="status" className="mx-auto mt-2 w-fit max-w-full rounded-lg border text-center border-[var(--portal-brand-action-border)] bg-[var(--portal-brand-sage)] px-3 py-2 text-[11px] leading-4 text-[var(--portal-text-dark)]">
