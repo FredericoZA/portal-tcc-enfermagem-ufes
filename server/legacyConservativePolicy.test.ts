@@ -67,7 +67,7 @@ test('unapproved historical publication is rejected before persistence, Drive ch
  const app=express();app.use(express.json());installPublicationChoiceRoutes(app,{authenticate:(_q,_s,n)=>n(),email:()=> 'master@example.invalid',master:()=>true,access:()=>true,process:()=>p,replace:next=>{p=next;},jobs:()=>[],audit:()=>{effects++;},persist:async()=>{effects++;},revoke:async()=>{effects++;},destroyPreviousTerms:async()=>{effects++;},term:async()=>{effects++;},validateChoice:next=>{if(!legacyPublicationScopeAllowed(r,next))throw Error('Keep private');}});
  const server=app.listen(0,'127.0.0.1');await new Promise<void>(resolve=>server.once('listening',resolve));t.after(()=>new Promise<void>((resolve,reject)=>server.close(e=>e?reject(e):resolve())));const addr=server.address();if(!addr||typeof addr==='string')throw Error('address');
  const response=await fetch(`http://127.0.0.1:${addr.port}/api/processes/${r.id}/publication-choice`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({expectedRevision:1,confirmed:true,publishFullWork:true,publishExpandedAbstract:false})});
- assert.equal(response.status,400);assert.equal(p,original);assert.equal(effects,0);
+ assert.equal(response.status,404);assert.equal(p,original);assert.equal(effects,0);
 });
 
 test('archived historical term publishes an approved original, but never an original outside the source boundary',async()=>{

@@ -79,11 +79,11 @@ test('historical context retains an already registered saved folder when older p
   delete record.provenance.publicationProcess;
   assert.equal(historicalPublicationProcess(record).driveFolderId,'');
 });
-test('historical editing is Master only and never fabricates ATA, declaration or a live process', () => {
+test('historical administration stays separate from author consent and never fabricates ATA or declaration', () => {
   const record = fixture(),
     p = historicalPublicationProcess(record);
   assert.equal(p.avaliacao.status, 'PENDENTE');
-  assert.equal(authorMayChangePublication(p, 'master@example.invalid', true, true), true);
+  assert.equal(authorMayChangePublication(p, 'master@example.invalid', true, true), false);
   assert.equal(authorMayChangePublication(p, 'author@example.invalid', true), false);
   const next = beginPublicationChoice(
     p,

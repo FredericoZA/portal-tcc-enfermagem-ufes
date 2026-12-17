@@ -1,3 +1,4 @@
+import {recordedRestriction} from './publicationRestriction';
 import {embargoNotice} from './publicationDate';
 import type {ProcessData} from '../types';
 
@@ -11,6 +12,8 @@ export function publicationAuthorizationVariables(p:Pick<ProcessData,'acervo'>):
   items.push('☒ Trabalho de Conclusão de Curso (TCC completo) — '+notice);
  }
  if(abstract)items.push('☒ Resumo expandido do artigo produzido — Publicação autorizada.');
+ const warning=recordedRestriction(p.acervo?.publicationChange);
+ if(items.length&&warning)items.push('',warning.text);
  return {
   PUBLICACAO_TRABALHO_MARCA:work?'☒':'',PUBLICACAO_RESUMO_MARCA:abstract?'☒':'',
   AUTORIZACAO_PUBLICACAO_ITENS:items.join('\n')

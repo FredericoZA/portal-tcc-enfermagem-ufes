@@ -1,5 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {administrativeDocumentAvailability} from '../src/utils/finalDeliveryPresentation';
 import {publicProcessDetail} from '../src/utils/publicProcessDetail';
 import {DEFAULT_INSTALLATION_PROFILE as profile} from '../src/constants/installation';
 import {publicInstitutionalContacts,publicCalendarView,publicRepositoryView} from './publicViews';
@@ -67,4 +68,39 @@ test('public contacts reject personal, mismatched and malformed addresses withou
  p.aluno1.email='aluna@alunos.example.org';
  p.orientador.email='docente@campus.example.org';
  assert.deepEqual(publicInstitutionalContacts(p,{...profile,studentEmailDomains:['alunos.example.org'],internalEmailDomains:['campus.example.org']}),{aluno1:p.aluno1.email,orientador:p.orientador.email});
+});
+
+test('recusa de publicação tem a mesma apresentação antes e depois da conclusão, sem divulgar arquivos', () => {
+  for (const status of ['AGUARDANDO_ASSINATURA','CONCLUIDO'] as const) {
+    const p=structuredClone(DEMO_PROCESSES[0]);
+    p.status=status;
+    p.acervo={...p.acervo!,submittedAt:'2026-12-17',publishFullWork:false,publishExpandedAbstract:false,
+      trabalhoCompletoFileId:'arquivo-restrito',trabalhoCompletoFileUrl:'/arquivo-restrito'};
+    const {process,documents}=publicProcessDetail(publicRepositoryView(p));
+    const term=documents.find(doc=>doc.type==='TERMO')!;
+    const expected={publicationDeclined:true,available:false};
+    assert.deepEqual(administrativeDocumentAvailability(process,term,true),expected);
+    assert.deepEqual(administrativeDocumentAvailability(p,term,false),expected);
+    assert.doesNotMatch(JSON.stringify(process),/arquivo-restrito/);
+    for(const doc of documents.filter(doc=>doc.type!=='TERMO'))
+      assert.equal(administrativeDocumentAvailability(process,doc,true).publicationDeclined,false);
+    assert.deepEqual(administrativeDocumentAvailability(process,{...term,status:'ASSINADO',driveDownloadUrl:'/termo'},true),
+      {publicationDeclined:false,available:true});
+  }
+});
+
+test('ausência de link público não significa recusa do autor', () => {
+  for(const choice of [
+    {submittedAt:undefined}, {publishFullWork:true}, {publishExpandedAbstract:true},
+    {publishFullWork:true,publicationNotBefore:'2099-01-01'}, {publicationWithdrawnAt:'2026-12-18'},
+    {publicationState:'WITHDRAWN' as const},
+  ]) {
+    const p=structuredClone(DEMO_PROCESSES[0]);
+    p.status='CONCLUIDO';
+    p.acervo={...p.acervo!,submittedAt:'2026-12-17',publishFullWork:false,publishExpandedAbstract:false,...choice};
+    const {process,documents}=publicProcessDetail(publicRepositoryView(p));
+    const term=documents.find(doc=>doc.type==='TERMO')!;
+    assert.equal(administrativeDocumentAvailability(process,term,true).publicationDeclined,false);
+    assert.equal(administrativeDocumentAvailability(p,term,false).publicationDeclined,false);
+  }
 });

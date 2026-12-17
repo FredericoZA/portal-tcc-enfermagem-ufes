@@ -1,3 +1,4 @@
+import {recordedRestriction} from '../../src/utils/publicationRestriction';
 import {institutionalClosingRequests,institutionalClosingStyleRequests,assertInvitationIdentification,assertDeclarationIdentification} from './institutionalClosing';
 import {institutionalLogoRequests,institutionalHeadingRequests} from './institutionalLogo';
 import {ataPageLayoutRequests,numberAtaLines} from '../documents/ataLayout';
@@ -436,7 +437,7 @@ export async function renderGoogleDriveTemplateToPdf(input: GoogleTemplateRender
       // Grammar adaptation may insert abbreviated prefixes after marker replacement.
       // Reapply emphasis to the complete participant names as well as the opinion.
       const names=[p.aluno1?.nome,p.aluno2?.nome,p.aluno3?.nome,...[p.orientador,p.coorientador,...(p.banca||[])].filter(Boolean).map(person=>academicName(person,'abbreviated'))].filter((value):value is string=>Boolean(value));
-      const emphasis=[...(input.presentation.documentType==='DECLARACAO'||input.institutionalCrestUrl?.endsWith('/national-arms.png')?institutionalClosingStyleRequests(mergedDocument,input.presentation.documentType):[]),...(['ATA','TERMO'].includes(input.presentation.documentType)?individualAuthorSignatureStyleRequests(mergedDocument,p):[]),...(['CONVITE','DECLARACAO'].includes(input.presentation.documentType)?[]:buildValueBoldRequests(mergedDocument,[...names,p.avaliacao?.resultadoLabel||'',personPresentationVariables(p).RESULTADO_CONCORDANTE,p.avaliacao?.parecer||''])),...(input.presentation.documentType==='TERMO'?[...buildAuthorizationChoiceStyleRequests(mergedDocument),...buildAuthorizationBodyStyleRequests(mergedDocument)]:[]),...(input.presentation.documentType==='DECLARACAO'?buildDeclarationBodyNormalRequests(mergedDocument):[]),...(input.presentation.documentType==='ATA'?[...buildAtaCoadvisorRoleNormalRequests(mergedDocument),...buildAtaNarrativeStyleRequests(mergedDocument)]:[])];
+      const emphasis=[...(input.presentation.documentType==='DECLARACAO'||input.institutionalCrestUrl?.endsWith('/national-arms.png')?institutionalClosingStyleRequests(mergedDocument,input.presentation.documentType):[]),...(['ATA','TERMO'].includes(input.presentation.documentType)?individualAuthorSignatureStyleRequests(mergedDocument,p):[]),...(['CONVITE','DECLARACAO'].includes(input.presentation.documentType)?[]:buildValueBoldRequests(mergedDocument,[...names,p.avaliacao?.resultadoLabel||'',personPresentationVariables(p).RESULTADO_CONCORDANTE,p.avaliacao?.parecer||''])),...(input.presentation.documentType==='TERMO'?[...buildAuthorizationChoiceStyleRequests(mergedDocument),...buildAuthorizationBodyStyleRequests(mergedDocument, recordedRestriction(p.acervo?.publicationChange)?.text)]:[]),...(input.presentation.documentType==='DECLARACAO'?buildDeclarationBodyNormalRequests(mergedDocument):[]),...(input.presentation.documentType==='ATA'?[...buildAtaCoadvisorRoleNormalRequests(mergedDocument),...buildAtaNarrativeStyleRequests(mergedDocument)]:[])];
       if(emphasis.length)await googleRequest(fetchImpl,input.accessToken,`${DOCS_API}/documents/${encodeURIComponent(temporaryFileId)}:batchUpdate`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({requests:emphasis,...(mergedDocument.revisionId?{writeControl:{requiredRevisionId:mergedDocument.revisionId}}:{})})},'Falha ao formatar resultado e parecer');
       documentText=documentMainBody(mergedDocument)?.text||documentText;
     }
@@ -480,7 +481,7 @@ export async function renderGoogleDriveTemplateToPdf(input: GoogleTemplateRender
       }
       documentText=documentMainBody(mergedDocument)?.text;
     }
-    if(input.presentation?.documentType==='TERMO'&&input.presentation.process.acervo?.publicationNotBefore){
+    if(input.presentation?.documentType==='TERMO' && (input.presentation.process.acervo?.publicationNotBefore || recordedRestriction(input.presentation.process.acervo?.publicationChange))){
       // Read text even when a table or inline image makes the body non-editable.
       const body=mergedDocument.tabs?.[0]?.documentTab?.body??mergedDocument.body;
       documentText=collectGoogleDocumentText(body).join('');

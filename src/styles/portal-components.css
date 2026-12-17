@@ -2469,6 +2469,7 @@ button:has(svg[class*="lucide-trash"]) svg[class*="lucide-trash"] {
 
 .portal-inline-field-trigger { display: inline-flex; align-items: center; gap: 5px; text-align: inherit; min-width: 0; cursor: text; }
 .portal-tcc-members-box { border: 1px solid var(--portal-border); border-radius: 9px; }
+.portal-tcc-data-box,
 .portal-tcc-members-box,
 #evaluation-section > .portal-card,
 .portal-repository-grid > :is(div, section) {
@@ -2615,6 +2616,53 @@ form[aria-labelledby="registration-title"] .portal-input[readonly] { background-
 .portal-members-table tbody > tr > :is(th,td) { background: var(--portal-surface-inner); }
 .portal-members-table tbody th { font-weight: 600; color: var(--portal-text-muted); }
 .portal-members-table tbody tr:last-child > * { border-bottom: 0; }
+/* Dados do processo e dos membros compartilham a mesma escala de cinza. */
+.portal-tcc-cadastral .portal-members-table-scroll { border-color: var(--portal-surface-header); }
+.portal-tcc-cadastral .portal-members-table thead th {
+  background: var(--portal-surface-header);
+  color: var(--portal-text-dark);
+}
+.portal-tcc-cadastral .portal-members-table tbody tr > :is(th,td) {
+  background: var(--portal-surface-card);
+  color: var(--portal-text-dark);
+  border-bottom-color: var(--portal-surface-panel);
+}
+.portal-tcc-cadastral .portal-members-table tr > * + * {
+  border-left: 1px solid color-mix(in srgb, var(--portal-surface-panel) 50%, transparent);
+}
+.portal-tcc-cadastral .portal-members-table :is(.portal-inline-field-trigger,input,select) {
+  background-color: var(--portal-surface-inner);
+}
+.portal-process-summary-table { min-width: 0; }
+.portal-process-summary-table td { font-weight: 600; padding-block: 10px; }
+.portal-process-summary-table .portal-inline-field-trigger { padding: 6px 8px; }
+@media (max-width: 900px) {
+  .portal-process-summary-table colgroup { display: none; }
+  .portal-process-summary-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .portal-process-summary-table :is(tbody,tr) { display: block; }
+  .portal-tcc-cadastral .portal-process-summary-table td {
+    display: grid;
+    grid-template-columns: 32% minmax(0,1fr);
+    align-items: center;
+    gap: 8px;
+    border: 0;
+    padding: 0 8px 0 0;
+  }
+  .portal-tcc-cadastral .portal-process-summary-table tbody tr td + td {
+    border-left: 0;
+    border-top: 1px solid var(--portal-surface-panel);
+  }
+  .portal-process-summary-table td::before {
+    content: attr(data-label);
+    align-self: stretch;
+    display: grid;
+    align-items: center;
+    background: var(--portal-surface-header);
+    font-weight: 700;
+    padding: 10px 4px;
+  }
+  .portal-process-summary-table .portal-tcc-record-title > * { margin-block: 6px; min-width: 0; }
+}
 .portal-members-table .portal-inline-field-trigger { padding: 3px 5px; gap: 3px; }
 /* Keep the institution centered by reserving equal space on both sides of the label. */
 .portal-members-institution .portal-inline-field-trigger {
@@ -2639,6 +2687,7 @@ form[aria-labelledby="registration-title"] .portal-input[readonly] { background-
    padding-bottom: 5px;
  }
  .portal-members-table[data-public-contacts] tbody tr > * { padding: 3px; border: 0; }
+ .portal-tcc-cadastral .portal-members-table[data-public-contacts] tbody tr > * { border-left: 0; }
  .portal-members-table[data-public-contacts] tbody tr > th {
    position: static;
    grid-column: 1 / -1;

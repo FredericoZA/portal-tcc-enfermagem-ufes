@@ -63,7 +63,7 @@ import {renderInstitutionName} from './src/utils/institutionName';
 import {accessImportIssues} from './src/utils/accessImportValidation';
 import {displayDefenseLocation,isManagedDefenseLocation,knownDefenseLocation,processWithDefenseLocationNames} from './src/utils/reservationLocation';
 import {changeDefenseVenueCatalog,readDefenseVenueCatalog} from './server/workflow/defenseVenueCatalog';
-import {prepareRegistrationSnapshot,renderRegistrationSnapshot,registrationSnapshotWithVenueNames,createBrandedTextPdf} from './server/documents/registrationSnapshot';
+import {createPublicationDeclaration,prepareRegistrationSnapshot,renderRegistrationSnapshot,registrationSnapshotWithVenueNames,createBrandedTextPdf} from './server/documents/registrationSnapshot';
 import {beginProcessClosure,confirmClosureEmail,closureDates} from './server/workflow/processClosure';
 import {processWithDisplayPhase,documentSignatureCompleted,defenseAtaGenerated} from './src/utils/documentSignatureState';
 import {createReservationReceiptPdf,reservationReceiptPresentation} from './server/documents/reservationReceipt';
@@ -3489,17 +3489,41 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
       const otherLegacyFiles=legacyAcademicRecordsStore.filter(r=>r.id!==p.id).flatMap(r=>[...r.attachments.map(f=>f.driveFileId),...legacyAdministrativeFiles(r).map(f=>f.driveFileId)]);
       const otherProcessFiles=processesStore.filter(r=>r.id!==p.id).flatMap(r=>[r.acervo?.trabalhoCompletoFileId,r.acervo?.resumoExpandidoFileId]);
       if(ids.some(id=>[...otherLegacyFiles,...otherProcessFiles].includes(id)))throw Error('O termo está referenciado por outro processo.');
-      await destroyPreviousPublicationTerms(p,signatureJobsStore,async files=>{if(files.length)await deleteAuthorizationPdfs(await getGoogleWorkspaceAccessToken(),files);});
+      const change=p.acervo.publicationChange!;
+      await destroyPreviousPublicationTerms(p,signatureJobsStore,async files=>{
+        if(files.length)await deleteAuthorizationPdfs(await getGoogleWorkspaceAccessToken(),files);
+      },{
+        assertCurrent:job=>{
+          if(!currentPublicationProcess(p)||p.dataRevision!==change.revision||p.acervo?.publicationChange!==change||
+             !signatureJobsStore.includes(job)||job.documentType!=='TERMO'||job.processId!==p.id||
+             (job.providerEnvelopeId&&processDeletionTasksStore.some(task=>task.envelopes.includes(job.providerEnvelopeId!))))
+            throw Error('O vínculo do termo anterior mudou. Recarregue o processo.');
+        },
+        persist:persistPortalStateDurably,
+        connect:async()=>{
+          const connection=await getPersistentAstenConnection();
+          if(!connection||!(await getPersistentAstenStatus()).enabled)throw Error('Asten indisponível.');
+          const {token,repositoryId}=connection;
+          return {
+            repositoryId,
+            read:id=>callAsten('getDadosEnvelope',{idEnvelope:id,getLobs:'N'},token,10000),
+            readSigners:id=>callAsten('getSignatariosPorEnvelope',{idEnvelope:id},token,10000),
+            cancel:id=>callAsten('cancelarEnvelope',{idEnvelope:id,motivo:'Alteração da autorização de publicação do TCC.',anularAssinaturas:'S'},token,10000),
+            purge:id=>callAsten('expurgarEnvelope',{idEnvelope:id},token,10000),
+          };
+        },
+      });
       if(p.legacyRecord){const r=legacyAcademicRecordsStore.find(r=>r.id===p.id)!;r.provenance.administrativeDocuments=legacyAdministrativeFiles(r).filter(f=>!ids.includes(f.driveFileId));storeHistoricalPublicationProcess(r,p);}
     };
   installPublicationChoiceRoutes(app,{
+    declaration:p=>createPublicationDeclaration(p,currentSettings),
     authenticate:requireAuthenticated,
     limit:rateLimit({windowMs:60_000,limit:5,keyGenerator:req=>getPortalIdentity(req)!.email,standardHeaders:'draft-8',legacyHeaders:false}),
     email:req=>getPortalIdentity(req)?.email,
     master:email=>hasFullAdministration(email),
     operator:processOperator,
     process:id=>{const live=processesStore.find(p=>p.id===id);if(live)return live;const r=legacyAcademicRecordsStore.find(r=>r.id===id);if(!r)return;return historicalPublicationProcess(r);},
-    access:(email,p)=>hasFullAdministration(email)||canAccessProcess(email,p.id),
+    access:(email,p)=>canAccessProcess(email,p.id)&&getActiveProcessRoles(email,p.id).includes('STUDENT'),
     replace:p=>{if(p.legacyRecord){const r=legacyAcademicRecordsStore.find(r=>r.id===p.id);if(!r)throw Error('Registro não encontrado.');storeHistoricalPublicationProcess(r,p);return;}const index=processesStore.findIndex(row=>row.id===p.id);if(index<0)throw Error('Processo não encontrado.');processesStore[index]=p;},
     jobs:()=>signatureJobsStore,audit:log=>{auditLogsStore.push(log);},persist:persistPortalStateDurably,
     revoke:async ids=>{await withdrawManyPublicDriveFiles(await getGoogleWorkspaceAccessToken(),ids);},
@@ -3512,10 +3536,16 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
       const historical=legacyAcademicRecordsStore.find(r=>r.id===p.id);
       if(historical&&!legacyPublicationScopeAllowed(historical,p))throw Object.assign(Error('Este PDF não consta no conjunto histórico autorizado.'),{code:'LEGACY_PUBLICATION_SCOPE_RESTRICTED'});
       const request=p.acervo!.publicationChange!;
+      if(request.status!=='AWAITING_SIGNATURE'||!request.previousTermsDestroyedAt||
+          !publicationRequested(p)||request.revision!==p.dataRevision||!currentPublicationProcess(p))
+        throw Error('A renovação do termo aguarda a conclusão da retirada anterior.');
       let job=request.signatureJobId?signatureJobsStore.find(j=>j.id===request.signatureJobId):undefined;
       if(!job&&p.legacyRecord){const r=legacyAcademicRecordsStore.find(r=>r.id===p.id)!;const contacts=r.provenance.verifiedPublicationParticipants as any;if(!contacts?.verifiedBy||r.autores.length>2||contacts.authors?.length!==r.autores.length||!contacts.advisor?.email||contacts.authors.some((a:any)=>!a.email))throw Object.assign(Error('Contatos históricos não confirmados.'),{code:'PUBLICATION_CONTACTS_UNVERIFIED'});}
+      if(request.signatureJobId&&!job)throw Error('A versão do novo termo precisa ser conferida.');
       if(!job){job=await createSignatureJob(p,'TERMO',email);request.signatureJobId=job.id;await persistPortalStateDurably();}
-      if(job.sourceDataRevision!==request.revision)throw Error('Versão da assinatura divergente.');
+      if(job.processId!==p.id||job.documentType!=='TERMO'||job.provider!=='ASTEN'||job.status==='CANCELED'||
+         request.previousTermJobIds.includes(job.id)||job.sourceDataRevision!==request.revision||
+         p.dataRevision!==request.revision||!currentPublicationProcess(p))throw Error('Versão da assinatura divergente.');
       if(job.status==='ARCHIVED'){await finishArchivedSignature(job,email);return;}
       await dispatchSignatureJobAutomatically(job);
       if(!acceptedAstenSignature(job))throw Error('A assinatura do novo termo aguarda confirmação.');
@@ -3627,7 +3657,8 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
       const publicationEditing=process.acervo?.publicationChange?.status==='EDITING';
       if(!publicationEditing&&(process.acervo?.submittedAt||finalDocumentFilesLocked(process,signatureJobsStore)))return res.status(409).json({error:'Reabra a entrega antes de enviar novos arquivos finais.',code:'FINAL_FILES_LOCKED_BY_SIGNATURE'});
       const roles=getActiveProcessRoles(identity.email,process.id);
-      if(!roles.includes('STUDENT')&&!(master&&publicationEditing))return res.status(403).json({error:'Apenas o Master ou um dos autores pode anexar os arquivos finais.'});
+      if(process.legacyRecord||!roles.includes('STUDENT')||res.locals?.accountView||master)
+        return res.status(403).json({error:'Somente um dos autores pode anexar os arquivos finais.'});
       const blocker = finalDeliveryBlocker(process, ataArchived(process, signatureJobsStore));
       if (blocker) return res.status(409).json(blocker);
       requesterBinding=sessionUploadBinding(identity);
@@ -7021,7 +7052,8 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
         throw Object.assign(Error('A publicação mudou durante o envio. Atualize os dados antes de tentar novamente.'),{code:'PUBLICATION_UPLOAD_CONFLICT'});
     };
     if(publicationEditing&&req.body?.expectedPublicationRevision!==process.dataRevision)return res.status(409).json({error:'O arquivo mudou. Reabra a edição antes de enviar outra versão.'});
-    if(!roles.includes('STUDENT')&&!(master&&publicationEditing))return res.status(403).json({error:'Apenas o Master ou um dos autores pode anexar os arquivos finais.'});
+    if(process.legacyRecord||!roles.includes('STUDENT')||res.locals?.accountView||master)
+        return res.status(403).json({error:'Somente um dos autores pode anexar os arquivos finais.'});
     const blocker = finalDeliveryBlocker(process, ataArchived(process, signatureJobsStore));
     if (blocker) return res.status(409).json(blocker);
     if(!publicationEditing&&(process.acervo?.submittedAt||finalDocumentFilesLocked(process,signatureJobsStore)))return res.status(409).json({error:'Os arquivos finais ficam bloqueados após a preparação do Termo ou da Declaração. Use o fluxo administrativo de nova versão.',code:'FINAL_FILES_LOCKED_BY_SIGNATURE'});
@@ -7133,7 +7165,7 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
     const operator=processOperator(res,identity.email,getUserRolesForEmail(identity.email).globalRoles);
     const process=processesStore.find(item=>item.id===req.params.id);
     if(!process||!canAccessProcess(identity.email,process.id))return res.status(404).json({error:'Processo não encontrado.'});
-    if(!getActiveProcessRoles(identity.email,process.id).includes('STUDENT'))return res.status(403).json({error:'A entrega é editada por um dos autores.'});
+    if(!getActiveProcessRoles(identity.email,process.id).includes('STUDENT')||operator.context.viewedAccountEmail)return res.status(403).json({error:'A entrega é editada por um dos autores.'});
     if(process.status==='CONCLUIDO'||documentSignatureCompleted(signatureJobsStore,process.id,'DECLARACAO'))return res.status(409).json({error:'Os documentos finais já foram assinados. A entrega está encerrada.',code:'REPOSITORY_CLOSED'});
     if(!process.acervo?.submittedAt)return res.json(process);
     const reason=typeof req.body?.reason==='string'?req.body.reason.trim():'';
@@ -7208,7 +7240,7 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
     if(!canAccessProcess(identity.email,process.id))return res.status(404).json({error:'Processo não encontrado.'});
     const finalDataRoles=getActiveProcessRoles(identity.email,process.id);
     const operator=processOperator(res,identity.email,getUserRolesForEmail(identity.email).memberships.flatMap(m=>m.roles));
-    if(!finalDataRoles.includes('STUDENT'))return res.status(403).json({error:'Somente um dos autores pode confirmar a entrega final.'});
+    if(!finalDataRoles.includes('STUDENT')||operator.context.viewedAccountEmail)return res.status(403).json({error:'Somente um dos autores pode confirmar a entrega final.'});
     const blocker = finalDeliveryBlocker(process, ataArchived(process, signatureJobsStore));
     if (blocker) return res.status(409).json(blocker);
     if(process.status==='CONCLUIDO'||process.acervo?.submittedAt||signatureJobsStore.some(job=>job.processId===process.id&&job.documentType!=='ATA'&&job.sourceDataRevision===process.dataRevision&&job.status!=='CANCELED'))return res.status(409).json({error:'Os dados finais ficam bloqueados após a criação do Termo ou da Declaração. Use o fluxo administrativo de retirada ou gere uma nova versão formal.',code:'FINAL_DATA_LOCKED_BY_SIGNATURE'});
@@ -7291,25 +7323,9 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
     res.json(updated);
   });
 
-  app.post('/api/admin/processes/:id/publication/withdraw',requireAuthenticated,requireAdministrator,async(req,res)=>{
-    const identity=getPortalIdentity(req)!;
-    const index=processesStore.findIndex(process=>process.id===req.params.id);
-    if(index<0)return res.status(404).json({error:'Processo não encontrado.'});
-    const reason=String(req.body?.reason||'').trim();
-    if(reason.length<10)return res.status(400).json({error:'Informe o motivo da retirada com pelo menos 10 caracteres.'});
-    const process=processesStore[index];
-    if(!publicationRequested(process)&&process.acervo?.publicationState!=='WITHDRAWN')return res.status(409).json({error:'Este TCC não possui publicação ativa.'});
-    const now=new Date().toISOString();
-    const before={publishFullWork:process.acervo?.publishFullWork,publishExpandedAbstract:process.acervo?.publishExpandedAbstract,publicFullWorkFileId:process.acervo?.publicFullWorkFileId,publicExpandedAbstractFileId:process.acervo?.publicExpandedAbstractFileId,trabalhoCompletoVersion:process.acervo?.trabalhoCompletoVersion,trabalhoCompletoSha256:process.acervo?.trabalhoCompletoSha256,resumoExpandidoVersion:process.acervo?.resumoExpandidoVersion,resumoExpandidoSha256:process.acervo?.resumoExpandidoSha256};
-    const updated:ProcessData={...process,acervo:{...process.acervo,publishFullWork:false,publishExpandedAbstract:false,isPublic:false,publicationNotBefore:undefined,publicationState:'WITHDRAWN',publicationWithdrawnAt:now,publicationWithdrawnBy:identity.email,publicationWithdrawalReason:reason},dataRevision:process.dataRevision+1,updatedAt:now};
-    processesStore[index]=updated;
-    auditLogsStore.push({id:`log-${Date.now()}`,processId:process.id,actorEmail:identity.email,actorRoles:getUserRolesForEmail(identity.email).globalRoles,action:'RETIRADA_PUBLICACAO_REPOSITORIO',entityType:'publication',entityId:process.id,before,after:{reason,withdrawnAt:now},timestamp:now});
-    try{await persistPortalStateDurably();}catch{return res.status(503).json({error:'A retirada não foi confirmada no banco. Recarregue antes de tentar novamente.'});}
-    try{
-      const accessToken=await getGoogleWorkspaceAccessToken();
-      await withdrawManyPublicDriveFiles(accessToken,[process.acervo?.publicFullWorkFileId,process.acervo?.publicExpandedAbstractFileId,process.acervo?.trabalhoCompletoFileId,process.acervo?.resumoExpandidoFileId].filter(Boolean) as string[]);
-    }catch{return res.status(502).json({error:'A publicação foi bloqueada no Portal. A retirada do acesso público no Drive está pendente; repita a retirada para concluir.',code:'PUBLIC_DRIVE_REVOCATION_PENDING'});}
-    res.json({processId:process.id,withdrawnAt:now,public:false});
+  // The old shortcut bypassed the author's consent and the retirement of the signed term.
+  app.post('/api/admin/processes/:id/publication/withdraw',requireAuthenticated,requireAdministrator,(_req,res)=>{
+    res.status(403).json({error:'Somente os autores podem alterar a publicação no Repositório acadêmico.'});
   });
 
   // Reopen the evaluation before the first final delivery. Retire only its ata.

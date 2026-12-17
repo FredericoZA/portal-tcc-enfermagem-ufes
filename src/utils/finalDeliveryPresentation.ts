@@ -10,10 +10,16 @@ export const administrativeDocumentLabels: Record<DocumentType, {title:string; s
 
 export function publicationDeclined(process:Pick<ProcessData,'acervo'>):boolean{
  const delivery=process.acervo;
- return Boolean(delivery?.submittedAt&&!delivery.publishFullWork&&!delivery.publishExpandedAbstract&&!delivery.publicationWithdrawnAt);
+ const choice=delivery?.publicationChange;
+ if(choice)return choice.status==='COMPLETED' && !choice.publishFullWork && !choice.publishExpandedAbstract
+   && Boolean(choice.previousTermsDestroyedAt) && !delivery.publishFullWork && !delivery.publishExpandedAbstract;
+ return Boolean(delivery?.submittedAt && !delivery.publishFullWork && !delivery.publishExpandedAbstract
+   && !delivery.publicationWithdrawnAt && delivery.publicationState !== 'WITHDRAWN');
 }
-export function administrativeDocumentAvailability(process:Pick<ProcessData,'acervo'>,document:Pick<ProcessDocument,'type'|'status'|'driveDownloadUrl'|'versions'>,publicReadOnly=false):{publicationDeclined:boolean;available:boolean}{
- const declined=!publicReadOnly&&document.type==='TERMO'&&document.status!=='ASSINADO'&&publicationDeclined(process);
+export function administrativeDocumentAvailability(process:Pick<ProcessData,'acervo'|'publicationDeclined'>,document:Pick<ProcessDocument,'type'|'status'|'driveDownloadUrl'|'versions'>,publicReadOnly=false):{publicationDeclined:boolean;available:boolean}{
+ // Public file flags describe current access, not the author's consent (e.g. embargo).
+ const declined=document.type==='TERMO' && document.status!=='ASSINADO'
+   && (publicReadOnly ? process.publicationDeclined===true : publicationDeclined(process));
  const version=document.versions?.find(item=>item.isCurrent)||document.versions?.[0];
  return {publicationDeclined:declined,available:!declined&&Boolean(document.driveDownloadUrl||version?.driveDownloadUrl)&&(document.status==='DISPONIVEL'||document.status==='ASSINADO')};
 }
@@ -26,7 +32,7 @@ export type AdministrativeDownloadOption = {type:string;title:string;detail:stri
 );
 
 export function administrativeDownloadOptions(
-  process:Pick<ProcessData,'acervo'>,
+  process:Pick<ProcessData,'acervo'|'publicationDeclined'>,
   documents:readonly ProcessDocument[],
   receipts:readonly ReservationReceiptSummary[] = [],
   publicReadOnly=false,

@@ -1,4 +1,5 @@
 import {activeEmbargoDate,embargoNotice,publicationReleased} from '../src/utils/publicationDate';
+import {publicationDeclined} from '../src/utils/finalDeliveryPresentation';
 import {processPhase} from '../src/utils/documentSignatureState';
 import {isDeepStrictEqual} from 'node:util';
 import type {LegacyAcademicRecord} from '../src/types/legacyArchive';
@@ -157,6 +158,7 @@ export function publicRepositoryView(process: ProcessData, jobs: readonly Signat
     etapaAtual: process.etapaAtual,
     displayPhase: processPhase(process,jobs),
     ...(process.closureEmailPending ? {closureEmailPending:true} : {}),
+    ...(publicationDeclined(process) ? {publicationDeclined:true} : {}),
     ...(process.acervo?.submittedAt && !process.acervo.publishFullWork && !process.acervo.publishExpandedAbstract ? {termWaived:true} : {}),
     status: process.status,
     aluno1: personName(process.aluno1),

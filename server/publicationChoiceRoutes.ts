@@ -1,4 +1,6 @@
 import type { Express, Request, RequestHandler, Response } from 'express';
+import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
+import { recordedRestriction } from '../src/utils/publicationRestriction';
 import { randomUUID } from 'node:crypto';
 import type { AuditLog, ProcessData, SignatureJob } from '../src/types';
 import {
@@ -22,6 +24,7 @@ interface Ports {
   access: (email: string, p: ProcessData) => boolean;
   replace: (p: ProcessData) => void;
   validateChoice?: (p: ProcessData) => void;
+  declaration?: (p: ProcessData) => Promise<Buffer>;
   jobs: () => SignatureJob[];
   audit: (log: AuditLog) => void;
   persist: () => Promise<void>;
@@ -31,30 +34,48 @@ interface Ports {
 }
 export function installPublicationChoiceRoutes(app: Pick<Express, 'get' | 'post'>, ports: Ports) {
   const running = new Set<string>();
+  // Reads and PDF generation must not exhaust the author's separate amendment quota.
+  const readOptions = {
+    windowMs: 60_000,
+    standardHeaders: 'draft-8' as const,
+    legacyHeaders: false,
+    keyGenerator: (req: Request) => ports.email(req) || ipKeyGenerator(req.ip || ''),
+  };
   const acting = (res: Response, email: string) => {
     const roles: AuditLog['actorRoles'] = ports.master?.(email) ? ['MASTER_ADMIN'] : ['STUDENT'];
     return ports.operator?.(res,email,roles) ?? {email,roles,context:{}};
   };
   const publicationView = (p: ProcessData, operator: ReturnType<typeof acting>) =>
-    publicationChoiceView(p,operator.email,operator.roles.includes('MASTER_ADMIN'));
-  const resolve = (req: Request) => {
+    publicationChoiceView(p,operator.email,operator.roles.includes('MASTER_ADMIN'),ports.jobs());
+  const resolve = (req: Request, res: Response) => {
     const email = ports.email(req);
     const p = ports.process(String(req.params.id));
     return {
       email,
       p,
       allowed: Boolean(
-        email && p && authorMayChangePublication(p, email, ports.access(email, p), ports.master?.(email)),
+        email && p && !acting(res,email).context.viewedAccountEmail && authorMayChangePublication(p, email, ports.access(email, p), ports.master?.(email)),
       ),
     };
   };
-  app.get('/api/processes/:id/publication-choice', ports.authenticate, (req, res) => {
+  app.get('/api/processes/:id/publication-choice', ports.authenticate, rateLimit({ ...readOptions, limit: 60 }), (req, res) => {
     res.setHeader('Cache-Control', 'private, no-store');
-    const { email, p, allowed } = resolve(req);
+    const { email, p, allowed } = resolve(req,res);
     if (!email) return res.status(401).json({ error: 'Entre no Portal para continuar.' });
     if (!p || !allowed)
       return res.status(404).json({ error: 'Solicitação não disponível para este usuário.' });
     return res.json(publicationView(p,acting(res,email)));
+  });
+  app.get('/api/processes/:id/publication-choice/:requestId/declaration', ports.authenticate, rateLimit({ ...readOptions, limit: 10 }), async (req, res) => {
+    res.setHeader('Cache-Control','private, no-store');
+    const {p,allowed} = resolve(req,res);
+    const change = p?.acervo?.publicationChange;
+    if (!allowed || !p || !ports.declaration || !change || change.id !== req.params.requestId ||
+        change.revision !== p.dataRevision || !recordedRestriction(change)) return res.sendStatus(404);
+    const pdf = await ports.declaration(p);
+    if (ports.process(p.id)?.acervo?.publicationChange?.id !== change.id) return res.sendStatus(409);
+    res.attachment('declaracao-publicacao-'+p.protocolo.replace(/[^A-Za-z0-9-]+/g,'')+'.pdf');
+    return res.type('application/pdf').send(pdf);
   });
   app.post(
     '/api/processes/:id/publication-choice/edit',
@@ -62,7 +83,7 @@ export function installPublicationChoiceRoutes(app: Pick<Express, 'get' | 'post'
     ...(ports.limit ? [ports.limit] : []),
     async (req, res) => {
       res.setHeader('Cache-Control', 'private, no-store');
-      const { email, p: initial, allowed } = resolve(req);
+      const { email, p: initial, allowed } = resolve(req,res);
       if (!email || !initial || !allowed)
         return res.status(404).json({ error: 'Solicitação não disponível para este usuário.' });
       if (running.has(initial.id) || req.body?.expectedRevision !== initial.dataRevision)
@@ -118,7 +139,7 @@ export function installPublicationChoiceRoutes(app: Pick<Express, 'get' | 'post'
     ...(ports.limit ? [ports.limit] : []),
     async (req, res) => {
       res.setHeader('Cache-Control', 'private, no-store');
-      const { email, p: initial, allowed } = resolve(req);
+      const { email, p: initial, allowed } = resolve(req,res);
       if (!email) return res.status(401).json({ error: 'Entre no Portal para continuar.' });
       if (!initial || !allowed)
         return res.status(404).json({ error: 'Solicitação não disponível para este usuário.' });
@@ -135,9 +156,12 @@ export function installPublicationChoiceRoutes(app: Pick<Express, 'get' | 'post'
         typeof req.body?.requestId === 'string' &&
         current?.id === req.body.requestId &&
         (current.requestedBy === operator.email || administrative) &&
-        current.status !== 'COMPLETED';
+        current.status !== 'COMPLETED' && current.status !== 'EDITING';
       if (req.body?.requestId && !retry)
         return res.status(409).json({ error: 'Esta solicitação não está mais pendente para este usuário.' });
+      if (retry && (['publishFullWork','publishExpandedAbstract','publicationNotBefore'] as const)
+        .some(key => Object.hasOwn(req.body,key) && req.body[key] !== current[key]))
+        return res.status(409).json({error:'A escolha mudou. Confira os arquivos e confirme a nova solicitação.'});
       let p = initial;
       running.add(p.id);
       try {
@@ -174,6 +198,7 @@ export function installPublicationChoiceRoutes(app: Pick<Express, 'get' | 'post'
             entityId: p.acervo!.publicationChange!.id,
             timestamp: p.updatedAt,
             after: {
+              previouslyPublic: p.acervo!.publicationChange!.previouslyPublic,
               publishFullWork: req.body.publishFullWork,
               publishExpandedAbstract: req.body.publishExpandedAbstract,
               ...(p.acervo!.publicationChange!.publicationNotBefore?{publicationNotBefore:p.acervo!.publicationChange!.publicationNotBefore}:{}),
@@ -183,6 +208,7 @@ export function installPublicationChoiceRoutes(app: Pick<Express, 'get' | 'post'
           await ports.persist();
         }
         const request = p.acervo!.publicationChange!;
+        if (request.revision !== p.dataRevision) return res.status(409).json({error:'A solicitação mudou. Atualize o TCC.'});
         if (request.status === 'REVOKING_DRIVE') {
           try {
             await ports.revoke(request.revokeFileIds);
@@ -196,7 +222,7 @@ export function installPublicationChoiceRoutes(app: Pick<Express, 'get' | 'post'
             await ports.destroyPreviousTerms(p);
             request.previousTermsDestroyedAt = new Date().toISOString();
           } catch {
-            request.lastError = 'O acesso público foi retirado. A exclusão do termo anterior no Drive aguarda conclusão.';
+            request.lastError = 'O acesso público foi retirado. A exclusão do termo anterior na Asten ou no Drive ainda não foi confirmada. Nenhum novo termo foi enviado.';
             await ports.persist();
             return res.status(202).json(publicationView(p,operator));
           }

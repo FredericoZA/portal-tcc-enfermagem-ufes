@@ -1,13 +1,26 @@
 import {publicationDateError,publicationDue} from '../../src/utils/publicationDate';
 import type { ProcessData, SignatureJob } from '../../src/types';
 import type { PublicationChoice, PublicationChoiceView } from '../../src/types/publicationChoice';
+import { publicFileAuthorized } from './publicationAccess';
 import { signatureDocumentRevision } from '../../src/utils/documentSignatureState';
 
-export function publicationChoiceView(process: ProcessData, viewerEmail?: string, administrative = false): PublicationChoiceView {
+// Capture the synchronized Drive publication before editing clears its references.
+// A choice or an unsigned term alone is not evidence of prior public access.
+function previouslyPublic(p: ProcessData, jobs: SignatureJob[]) {
+  const a = p.acervo;
+  const change = a?.publicationChange;
+  if (change && change.status !== 'COMPLETED') return change.previouslyPublic;
+  const fullWork = publicFileAuthorized(p,jobs,'trabalho-completo');
+  const expandedAbstract = publicFileAuthorized(p,jobs,'resumo-expandido');
+  if (fullWork || expandedAbstract) return { fullWork, expandedAbstract };
+}
+
+export function publicationChoiceView(process: ProcessData, viewerEmail?: string, administrative = false, jobs: SignatureJob[] = []): PublicationChoiceView {
   const a = process.acervo,
     request = a?.publicationChange;
   return {
     revision: process.dataRevision,
+    previouslyPublic: previouslyPublic(process,jobs),
     ...(request?.publicationNotBefore||a?.publicationNotBefore?{publicationNotBefore:request?.publicationNotBefore??a?.publicationNotBefore}:{}),
     availableFullWork: Boolean(a?.trabalhoCompletoFileId),
     availableExpandedAbstract: Boolean(a?.resumoExpandidoFileId),
@@ -39,7 +52,8 @@ export function authorMayChangePublication(
     hasAccess &&
     p.status === 'CONCLUIDO' &&
     Boolean(p.acervo?.submittedAt) &&
-    (master || (!p.legacyRecord && (same(p.aluno1.email) || same(p.aluno2?.email) || same(p.aluno3?.email))))
+    !p.legacyRecord && !master &&
+    (same(p.aluno1.email) || same(p.aluno2?.email) || same(p.aluno3?.email))
   );
 }
 export function beginPublicationChoice(
@@ -93,7 +107,7 @@ export function beginPublicationChoice(
     throw Error('A escolha informada já corresponde à publicação atual.');
   const terms = jobs.filter((j) => j.processId === p.id && j.documentType === 'TERMO');
   const previousTermFileIds = [...new Set([
-    ...terms.flatMap((j) => [j.driveSignedFileId, j.driveUnsignedFileId]),
+    ...terms.flatMap((j) => [j.driveSignedFileId, j.driveUnsignedFileId, j.govbrReview?.fileId]),
     ...(p.acervo.publicationAuthorizationFileIds || []),
     ...(!pending?.previousTermsDestroyedAt ? pending?.previousTermFileIds || [] : []),
   ].filter((v): v is string => Boolean(v)))];
@@ -105,7 +119,7 @@ export function beginPublicationChoice(
     p.acervo.resumoExpandidoFileId,
     p.acervo.publicFullWorkFileId,
     p.acervo.publicExpandedAbstractFileId,
-    ...terms.flatMap((j) => [j.driveSignedFileId, j.driveUnsignedFileId]),
+    ...terms.flatMap((j) => [j.driveSignedFileId, j.driveUnsignedFileId, j.govbrReview?.fileId]),
     ...(p.acervo.publicationAuthorizationFileIds || []),
   ].filter((v): v is string => Boolean(v));
   return {
@@ -131,7 +145,10 @@ export function beginPublicationChoice(
       publicExpandedAbstractFileUrl: undefined,
       publicationChange: {
         id,
-        ...choice,
+        publishFullWork: choice.publishFullWork,
+        publishExpandedAbstract: choice.publishExpandedAbstract,
+        ...(choice.publicationNotBefore ? {publicationNotBefore: choice.publicationNotBefore} : {}),
+        previouslyPublic: previouslyPublic(p,jobs),
         requestedBy: actor,
         requestedAt: now,
         revision: p.dataRevision + 1,
@@ -156,6 +173,7 @@ export function finishPublicationRevocation(p: ProcessData, now: string): void {
   if (!a || !request || request.revision !== p.dataRevision || request.status !== 'REVOKING_DRIVE')
     throw Error('Solicitação de publicação desatualizada.');
   const publish = request.publishFullWork || request.publishExpandedAbstract;
+  if (publish) p.signatureProviderPreferences = {...p.signatureProviderPreferences, TERMO:'ASTEN'};
   a.publicationNotBefore = request.publishFullWork?request.publicationNotBefore:undefined;
   a.publishFullWork = request.publishFullWork;
   a.publishExpandedAbstract = request.publishExpandedAbstract;

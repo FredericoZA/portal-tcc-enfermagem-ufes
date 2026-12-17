@@ -72,3 +72,20 @@ test('acervo importado respeita a identidade do processo e a permissão de avali
   input.legacyEvaluation = true;
   assert.ok(processFiles(input).some(f=>f.source.kind==='legacyEvaluation'));
 });
+
+test('o relatório administrativo segue o cartão do termo na consulta pública e privada', () => {
+  for (const readOnly of [true, false]) {
+    const input = fixture();
+    input.readOnly = readOnly;
+    input.process.acervo = { ...input.process.acervo!, submittedAt:'2026-12-17', publicationNotBefore:undefined,
+      publishFullWork:false, publishExpandedAbstract:false };
+    input.process.publicationDeclined = readOnly;
+    const report = () => JSON.stringify(processTabReport(input,'docs',processFiles(input)));
+    assert.match(report(), /Publicação não autorizada/);
+    assert.ok(!processFiles(input).some(file=>file.key==='TERMO'));
+    if (readOnly) {
+      delete input.process.publicationDeclined;
+      assert.doesNotMatch(report(), /Publicação não autorizada/);
+    }
+  }
+});

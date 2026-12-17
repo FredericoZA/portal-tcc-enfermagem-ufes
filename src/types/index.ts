@@ -284,6 +284,8 @@ export interface ProcessData {
   /** Archived process awaiting acceptance of its closing email. Older records remain closed. */
   closureEmailPending?:boolean;
   termWaived?:boolean;
+  /** Display-only decision from the public projection. Never grants file access. */
+  publicationDeclined?:boolean;
   status: ProcessStatus;
   createdByEmail: string;
   academicCycleId?: string;

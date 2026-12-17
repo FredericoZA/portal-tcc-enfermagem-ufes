@@ -3,7 +3,12 @@ export interface PublicationChoice {
   publishFullWork: boolean;
   publishExpandedAbstract: boolean;
 }
+export interface PublicFiles {
+  fullWork: boolean;
+  expandedAbstract: boolean;
+}
 export interface PublicationChoiceRequest extends PublicationChoice {
+  previouslyPublic?: PublicFiles;
   id: string;
   requestedBy: string;
   requestedAt: string;
@@ -19,6 +24,7 @@ export interface PublicationChoiceRequest extends PublicationChoice {
   lastError?: string;
 }
 export interface PublicationChoiceView extends PublicationChoice {
+  previouslyPublic?: PublicFiles;
   availableFullWork: boolean;
   availableExpandedAbstract: boolean;
   revision: number;

@@ -212,24 +212,21 @@ test('Master operates a selected account within its permissions and leaves a Mas
       palavrasChave:['Saúde','Ensino','Planejamento','Enfermagem','Pesquisa'],resumoSintese:'Resumo fictício para a entrega de teste.',
       signatureProvider:'GOV_BR',publishFullWork:true,publishExpandedAbstract:false,
     });
-    assert.ok(finalData.ok,await finalData.clone().text());
-    const finalDataResult=await finalData.json();
-    assert.equal(finalDataResult.acervo.submittedBy,master);
-    assert.equal(finalDataResult.acervo.publishFullWork,true);
-    assert.ok(finalDataResult.acervo.authorizationConfirmedAt);
+    assert.equal(finalData.status,403);
 
     const finishedView=await request(endpoint,viewingDelivery,'POST',{email:finished.aluno1.email});
     const viewingFinished=`${masterSession}; ${cookieFrom(finishedView,'portal_tcc_view')}`;
     const options=await request(`/api/processes/${finished.id}/publication-choice`,viewingFinished);
-    assert.equal(options.status,200);
-    const publication=await request(`/api/processes/${finished.id}/publication-choice`,viewingFinished,'POST',{
-      expectedRevision:(await options.json()).revision,confirmed:true,publishFullWork:true,publishExpandedAbstract:false,
-    });
-    assert.equal(publication.status,202,await publication.clone().text());
+    assert.equal(options.status,404);
+    for(const suffix of ['', '/edit']){
+      const publication=await request(`/api/processes/${finished.id}/publication-choice${suffix}`,viewingFinished,'POST',{
+        expectedRevision:finished.dataRevision,confirmed:true,publishFullWork:true,publishExpandedAbstract:false,
+      });
+      assert.equal(publication.status,404);
+    }
     const savedChoice=JSON.parse(await readFile(statePath,'utf8')).processes.find((item:{id:string})=>item.id===finished.id).acervo;
-    assert.equal(savedChoice.publicationChange.requestedBy,master);
-    assert.equal(savedChoice.publicationChange.publishFullWork,true);
-    assert.equal(savedChoice.isPublic,false);
+    assert.equal(savedChoice.publicationChange,undefined);
+    assert.equal(savedChoice.publishFullWork,false);
 
     const presidentView = await request(endpoint, viewingFinished, 'POST', { email: president });
     const viewingPresident = `${masterSession}; ${cookieFrom(presidentView, 'portal_tcc_view')}`;
@@ -252,9 +249,8 @@ test('Master operates a selected account within its permissions and leaves a Mas
     for(const action of ['CONCLUSAO_AVALIACAO','SOLICITACAO_ASSINATURA']){
       assert.ok(items.some((item:any)=>item.action===action&&item.actorEmail===master&&item.after?.viewedAccountEmail===advisor.email));
     }
-    for(const [action,email] of [['ENVIO_FORMULARIO_PERSONALIZADO',examiner.email],['CONCLUSAO_DADOS_REPOSITORIO',delivery.aluno1.email],['ALTERACAO_PUBLICACAO_SOLICITADA',finished.aluno1.email]]){
-      assert.ok(items.some((item:any)=>item.action===action&&item.actorEmail===master&&item.after?.viewedAccountEmail===email));
-    }
+    assert.ok(items.some((item:any)=>item.action==='ENVIO_FORMULARIO_PERSONALIZADO'&&item.actorEmail===master&&item.after?.viewedAccountEmail===examiner.email));
+    assert.ok(!items.some((item:any)=>['CONCLUSAO_DADOS_REPOSITORIO','ALTERACAO_PUBLICACAO_SOLICITADA'].includes(item.action)&&item.actorEmail===master));
     assert.ok(items.some((item: any) => item.action === 'RETORNO_VISAO_MASTER' && item.entityId === legacyEmail && item.actorEmail === master));
 
     const logout = await request('/api/auth/logout', viewingStudent, 'POST');

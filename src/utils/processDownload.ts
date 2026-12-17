@@ -3,7 +3,7 @@ import type { LegacyAdministrativeFileView, PrivateLegacyAcademicView } from '..
 import type { TccDetailPopupFormat } from '../types/tccDetailFormat';
 import type { ReservationReceiptSummary } from '../types/workflowOperations';
 import type { ProcessSection } from './processLink';
-import { administrativeDocumentLabels, administrativeDownloadOptions, publicationDeclined } from './finalDeliveryPresentation';
+import { administrativeDocumentLabels, administrativeDownloadOptions, administrativeDocumentAvailability } from './finalDeliveryPresentation';
 import { formatDateNumeric, formatTime24h, normalizeEmail } from './formatters';
 import { displayParticipantInstitution } from './institutionName';
 import { normalizeAcademicKeyword } from './academicTextCase';
@@ -152,7 +152,7 @@ export function processTabReport(input:ProcessExportSource,section:ProcessSectio
         rows.push([label.title,change?(change.status==='AWAITING_SIGNATURE'?'Novo termo pendente':'Termo anterior retirado'):label.pending]);
         continue;
       }
-      const status=doc.type==='TERMO'&&!readOnly&&publicationDeclined(p)?'Publicação não autorizada':
+      const status=administrativeDocumentAvailability(p,doc,readOnly).publicationDeclined?'Publicação não autorizada':
         doc.status==='AGUARDANDO_ASSINATURA'?'Aguardando assinatura':doc.status==='GERANDO'?'Em geração':
         doc.status==='COM_ERRO'?'Pendência de assinatura':doc.status==='SUBSTITUIDO'?'Substituído':label.pending;
       const signatures=doc.type==='DECLARACAO'?[]:doc.signatureChecklist?.map(item=>item.name+' · '+(item.signed?'Assinado':'Pendente'));
