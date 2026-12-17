@@ -63,7 +63,7 @@ import {renderInstitutionName} from './src/utils/institutionName';
 import {accessImportIssues} from './src/utils/accessImportValidation';
 import {displayDefenseLocation,isManagedDefenseLocation,knownDefenseLocation,processWithDefenseLocationNames} from './src/utils/reservationLocation';
 import {changeDefenseVenueCatalog,readDefenseVenueCatalog} from './server/workflow/defenseVenueCatalog';
-import {prepareRegistrationSnapshot,renderRegistrationSnapshot,registrationSnapshotWithVenueNames,createBrandedTextPdf} from './server/documents/registrationSnapshot';
+import {createPublicationDeclaration,prepareRegistrationSnapshot,renderRegistrationSnapshot,registrationSnapshotWithVenueNames,createBrandedTextPdf} from './server/documents/registrationSnapshot';
 import {beginProcessClosure,confirmClosureEmail,closureDates} from './server/workflow/processClosure';
 import {processWithDisplayPhase,documentSignatureCompleted,defenseAtaGenerated} from './src/utils/documentSignatureState';
 import {createReservationReceiptPdf,reservationReceiptPresentation} from './server/documents/reservationReceipt';
@@ -3516,6 +3516,7 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
       if(p.legacyRecord){const r=legacyAcademicRecordsStore.find(r=>r.id===p.id)!;r.provenance.administrativeDocuments=legacyAdministrativeFiles(r).filter(f=>!ids.includes(f.driveFileId));storeHistoricalPublicationProcess(r,p);}
     };
   installPublicationChoiceRoutes(app,{
+    declaration:p=>createPublicationDeclaration(p,currentSettings),
     authenticate:requireAuthenticated,
     limit:rateLimit({windowMs:60_000,limit:5,keyGenerator:req=>getPortalIdentity(req)!.email,standardHeaders:'draft-8',legacyHeaders:false}),
     email:req=>getPortalIdentity(req)?.email,

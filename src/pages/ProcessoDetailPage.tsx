@@ -25,7 +25,8 @@ import {publicProcessDetail} from '../utils/publicProcessDetail';
 import {currentAtaArchived,documentSignatureCompleted,signatureDocumentRevision} from '../utils/documentSignatureState';
 import {defenseEndAt} from '../utils/defenseSchedule';
 import {STUDENT_TREATMENTS,FACULTY_TREATMENTS,COMMITTEE_TREATMENTS,ACADEMIC_DEGREES,plainPersonName} from '../utils/personPresentation';
-import {downloadPortalDocument} from '../utils/documentDownload';
+import {publicationRestriction, recordedRestriction} from '../utils/publicationRestriction';
+import {downloadPortalDocument,savePortalDocument} from '../utils/documentDownload';
 import {auditChanges} from '../utils/processAudit';
 import {ProcessDownloadDialog} from '../components/ProcessDownloadDialog';
 import {administrativeDocumentAvailability,administrativeDocumentLabels,publicationDeclined,finalDeliveryMessage} from '../utils/finalDeliveryPresentation';
@@ -615,6 +616,22 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
   const hasReservationReceipt = Boolean(process.defesa.departmentResponse || process.defesa.reservationHistory?.some(item=>item.departmentResponse||item.localConfirmedAt) || (process.defesa as { hasReservationReceipt?: boolean }).hasReservationReceipt);
   const canSubmitAcervo = isAuthenticated && isStudent && !accountView && !isMasterAdmin;
   const canChangePublication=canSubmitAcervo && !process.legacyRecord && process.status==='CONCLUIDO' && isAcervoSubmitted;
+  const restriction = publicationEditing && publicationView
+    ? publicationRestriction(publicationView.previouslyPublic,{publishFullWork:acervoIsPublic,publishExpandedAbstract:acervoExpandedPublic,publicationNotBefore})
+    : undefined;
+  const receipt = canChangePublication && !publicationEditing && recordedRestriction(process.acervo?.publicationChange);
+  const downloadDeclaration = async () => {
+    const request = process.acervo?.publicationChange;
+    if (!receipt || !request || publicationBusy) return;
+    const scope = legacyAccessScope.current;
+    setPublicationBusy(true);
+    try {
+      const file = await apiClient.downloadPublicationDeclaration(processId,request.id);
+      if (scope === legacyAccessScope.current) savePortalDocument(file);
+    } catch {
+      portalNotice('Não foi possível baixar a declaração. Atualize o processo e tente novamente.');
+    } finally { setPublicationBusy(false); }
+  };
   const deliveryBlocker = finalDeliveryBlocker(process, ataIsArchived);
   const acervoFieldsLocked = publicationEditing ? (!canChangePublication||publicationBusy||isSubmittingAcervo||Boolean(acervoUploading)) : !canSubmitAcervo || isAcervoSubmitted || Boolean(deliveryBlocker) || isSubmittingAcervo || Boolean(acervoUploading);
   const openPublicationEditing=async()=>{
@@ -894,7 +911,7 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
           const next=acervoIsPublic||acervoExpandedPublic
             ? 'A Asten enviará um novo termo para todos os autores e o orientador assinarem.'
             : 'Nenhum novo termo será gerado, pois a publicação não foi autorizada.';
-          if(!await portalConfirm('Se houver um termo anterior, ele será excluído definitivamente da Asten e do Drive. '+next,
+          if(!await portalConfirm('Se houver um termo anterior, ele será excluído definitivamente da Asten e do Drive. '+next+(restriction?'\n\n'+restriction.text:''),
             {title:'Alterar publicação dos arquivos',confirmLabel:'Confirmar alteração',cancelLabel:'Cancelar',tone:'warning'}))return;
         }
         setIsSubmittingAcervo(true);
@@ -1365,6 +1382,12 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
         <div id="acervo-digital-section" className="overflow-hidden">
           <div className="portal-repository-content">
             {canChangePublication&&!publicationEditing&&<div className="flex justify-end pb-3"><button type="button" className="portal-action" style={{background:'#b91c1c',borderColor:'#b91c1c',color:'#fff'}} disabled={publicationBusy} onClick={()=>void openPublicationEditing()}>Alterar publicação dos arquivos</button></div>}
+            {receipt && <aside className="portal-instruction mb-3 p-4 text-sm">
+              <strong>{receipt.heading}</strong>
+              <p className="mt-1">{receipt.text}</p>
+              <button type="button" className="portal-action portal-button-primary mt-3" disabled={publicationBusy}
+                onClick={()=>void downloadDeclaration()}>Baixar declaração de alteração da publicação</button>
+            </aside>}
             {readOnly&&!publicationEditing ? (
               <div className="portal-repository-grid">
                 {privateLegacyAccess?.error&&<p role="alert" className="portal-instruction p-3 text-xs">{privateLegacyAccess.error}</p>}
@@ -1520,6 +1543,10 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
 
                 </fieldset>
                 <div className="space-y-3">
+                  {restriction && <aside role="status" className="portal-instruction p-4 text-sm">
+                    <strong>{restriction.heading}</strong>
+                    <p className="mt-1">{restriction.text}</p>
+                  </aside>}
                   <div className="flex justify-center py-2 text-center" aria-label="Confirmação da entrega final">
                     {publicationEditing?<><button type="button" className="portal-action mr-2" disabled={publicationBusy||Boolean(acervoUploading)} onClick={()=>{setPublicationEditing(false);editingSectionRef.current=null;void loadData({quiet:true});}}>Cancelar</button><button type="submit" className="portal-action portal-button-primary" disabled={acervoFieldsLocked}><Save className="h-4 w-4"/>{isSubmittingAcervo?'Salvando…':'Salvar alterações'}</button></>:isAcervoSubmitted ? <>
                       {canSubmitAcervo&&process.status!=='CONCLUIDO'&&!documentSignatureCompleted(signatureJobs,process.id,'DECLARACAO')&&<button type="button" disabled={isSubmittingAcervo} className="portal-action" onClick={()=>void handleReopenRepository()}>Editar entrega{process.acervo?.publishFullWork||process.acervo?.publishExpandedAbstract?' e refazer termo':''}</button>}

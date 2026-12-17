@@ -1,3 +1,5 @@
+import {recordedRestriction} from '../../src/utils/publicationRestriction';
+import {embargoNotice} from '../../src/utils/publicationDate';
 import {DOCUMENT_ISSUER_LINES,documentHeaderLines} from '../../src/utils/institutionalIdentity';
 import {drawInstitutionalPdfHeader} from '../../src/utils/institutionalPdfHeader';
 import {readFile} from 'node:fs/promises';
@@ -74,6 +76,42 @@ export async function createBrandedTextPdf(input:{title:string;protocol:string;b
  return renderBrandedRecordPdf({...input,sections:[{title:'Informações registradas',fields}]},recordBrand(settings));
 }
 
+export function createPublicationDeclaration(p: ProcessData, settings: GlobalSettings) {
+  const change = p.acervo?.publicationChange;
+  const warning = recordedRestriction(change);
+  if (!change || !warning) throw Error('Não há alteração de acesso público registrada.');
+  const author = [p.aluno1,p.aluno2,p.aluno3].find(person =>
+    person?.email?.trim().toLowerCase() === change.requestedBy.trim().toLowerCase());
+  const decision = !change.publishFullWork ? 'Acesso restrito.'
+    : change.publicationNotBefore ? embargoNotice(change.publicationNotBefore) : 'Publicação autorizada sem embargo.';
+  const date = new Intl.DateTimeFormat('pt-BR', {
+    timeZone:'America/Sao_Paulo',dateStyle:'short',timeStyle:'short',
+  }).format(new Date(change.requestedAt));
+  const fields: Field[] = [{label:'Trabalho de conclusão de curso',value:decision,wide:true}];
+  if (p.acervo.resumoExpandidoFileId || change.previouslyPublic?.expandedAbstract)
+    fields.push({label:'Resumo expandido',value:change.publishExpandedAbstract ? 'Publicação autorizada sem embargo.' : 'Acesso restrito.',wide:true});
+  return renderBrandedRecordPdf({
+    title:'Declaração de alteração da publicação', protocol:p.protocolo, revision:change.revision,
+    sections:[
+      {title:'Identificação do trabalho',fields:[
+        {label:'Título',value:p.titulo,wide:true},
+        {label:'Solicitante',value:author?.nome || 'Autor do trabalho'},
+        {label:'Solicitação registrada em',value:date+' (horário de Brasília)'},
+      ]},
+      {title:'Escolha registrada pelo aluno',fields},
+      {title:'Situação do processo',fields:[
+        {label:'Conclusão',value:'O processo continua concluído. A declaração de participação na banca permanece inalterada.',wide:true},
+        {label:'Termo de autorização',value:change.status==='AWAITING_SIGNATURE'
+          ? 'A nova autorização depende das assinaturas e da confirmação do Portal.'
+          : change.publishFullWork || change.publishExpandedAbstract
+            ? 'Novo termo assinado e registrado.' : 'Dispensado. Nenhum arquivo teve a publicação autorizada.',wide:true},
+      ]},
+    ],
+    warning,
+    footer:'Registro da solicitação no Portal de TCC',
+  },recordBrand(settings));
+}
+
 function recordBrand(settings:GlobalSettings) {
  const profile=resolveInstallationProfile(settings),brand=settings.integrationStudio?.brandKit;
  return {
@@ -83,7 +121,7 @@ function recordBrand(settings:GlobalSettings) {
  };
 }
 
-async function renderBrandedRecordPdf(input:{title:string;protocol:string;revision?:number;issuedAt?:string;sections:Section[];note?:string;footer?:string},{institution,course,hex}:ReturnType<typeof recordBrand>):Promise<Buffer>{
+async function renderBrandedRecordPdf(input:{title:string;protocol:string;revision?:number;issuedAt?:string;sections:Section[];warning?:{heading:string;text:string};note?:string;footer?:string},{institution,course,hex}:ReturnType<typeof recordBrand>):Promise<Buffer>{
  const green=rgb(parseInt(hex.slice(1,3),16)/255,parseInt(hex.slice(3,5),16)/255,parseInt(hex.slice(5,7),16)/255);
  const ink=rgb(.09,.15,.13),muted=rgb(.36,.42,.40),line=rgb(.81,.85,.83),panel=rgb(.94,.96,.95);
  const doc=await PDFDocument.create();doc.registerFontkit(fontkit);
@@ -131,6 +169,7 @@ async function renderBrandedRecordPdf(input:{title:string;protocol:string;revisi
  };
  header();
  for(const section of input.sections){
+  if(input.warning) y-=13;
   let sectionHeight=29;
   for(let index=0;index<section.fields.length;index++){
    const current=section.fields[index],next=section.fields[index+1];
@@ -145,6 +184,17 @@ async function renderBrandedRecordPdf(input:{title:string;protocol:string;revisi
    else row([current],section.title);
   }
   y-=5;
+ }
+ if(input.warning){
+  const lines=wrap(input.warning.text,normal,11,width-36);
+  const height=52+lines.length*17;
+  ensure(height);
+  const brown=rgb(.37,.19,.03);
+  page.drawRectangle({x:margin,y:y-height,width,height,color:rgb(1,.975,.88),borderColor:rgb(.94,.68,.17),borderWidth:.8});
+  page.drawRectangle({x:margin,y:y-height,width:5,height,color:rgb(.91,.56,.05)});
+  text(input.warning.heading,margin+18,y-24,13,bold,brown);
+  lines.forEach((value,i)=>text(value,margin+18,y-46-i*17,11,normal,brown));
+  y-=height+12;
  }
  if(input.note){ensure(35);page.drawRectangle({x:margin,y:y-27,width,height:35,color:rgb(1,.98,.91)});text(input.note,margin+10,y-8,9,normal,ink);}
  const pages=doc.getPages();for(let index=0;index<pages.length;index++){

@@ -440,6 +440,7 @@ export const apiClient = {
   }),
   reopenRepository:(id:string,reason:string)=>fetchApi<ProcessData>(`/api/processes/${encodeURIComponent(id)}/repository/reopen`,{method:'POST',body:JSON.stringify({reason})}),
   preparePublicationFileEdit:(id:string,expectedRevision:number)=>fetchApi<import('../types/publicationChoice').PublicationChoiceView>(`/api/processes/${encodeURIComponent(id)}/publication-choice/edit`,{method:'POST',body:JSON.stringify({expectedRevision}),timeoutMs:LONG_REQUEST_TIMEOUT_MS}),
+  downloadPublicationDeclaration:(id:string,requestId:string)=>downloadApiFile(`/api/processes/${encodeURIComponent(id)}/publication-choice/${encodeURIComponent(requestId)}/declaration`),
   getPublicationChoice:(id:string)=>fetchApi<import('../types/publicationChoice').PublicationChoiceView>(`/api/processes/${encodeURIComponent(id)}/publication-choice`),
   changePublicationChoice:(id:string,input:import('../types/publicationChoice').PublicationChoice&{expectedRevision:number;confirmed:true;requestId?:string})=>fetchApi<import('../types/publicationChoice').PublicationChoiceView>(`/api/processes/${encodeURIComponent(id)}/publication-choice`,{method:'POST',body:JSON.stringify(input),timeoutMs:LONG_REQUEST_TIMEOUT_MS}),
   reopenEvaluation: (id: string, reason: string) => fetchApi<ProcessData>(`/api/processes/${id}/reopen`, {

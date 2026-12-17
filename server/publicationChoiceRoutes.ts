@@ -1,4 +1,5 @@
 import type { Express, Request, RequestHandler, Response } from 'express';
+import { recordedRestriction } from '../src/utils/publicationRestriction';
 import { randomUUID } from 'node:crypto';
 import type { AuditLog, ProcessData, SignatureJob } from '../src/types';
 import {
@@ -22,6 +23,7 @@ interface Ports {
   access: (email: string, p: ProcessData) => boolean;
   replace: (p: ProcessData) => void;
   validateChoice?: (p: ProcessData) => void;
+  declaration?: (p: ProcessData) => Promise<Buffer>;
   jobs: () => SignatureJob[];
   audit: (log: AuditLog) => void;
   persist: () => Promise<void>;
@@ -36,7 +38,7 @@ export function installPublicationChoiceRoutes(app: Pick<Express, 'get' | 'post'
     return ports.operator?.(res,email,roles) ?? {email,roles,context:{}};
   };
   const publicationView = (p: ProcessData, operator: ReturnType<typeof acting>) =>
-    publicationChoiceView(p,operator.email,operator.roles.includes('MASTER_ADMIN'));
+    publicationChoiceView(p,operator.email,operator.roles.includes('MASTER_ADMIN'),ports.jobs());
   const resolve = (req: Request, res: Response) => {
     const email = ports.email(req);
     const p = ports.process(String(req.params.id));
@@ -55,6 +57,17 @@ export function installPublicationChoiceRoutes(app: Pick<Express, 'get' | 'post'
     if (!p || !allowed)
       return res.status(404).json({ error: 'Solicitação não disponível para este usuário.' });
     return res.json(publicationView(p,acting(res,email)));
+  });
+  app.get('/api/processes/:id/publication-choice/:requestId/declaration', ports.authenticate, async (req, res) => {
+    res.setHeader('Cache-Control','private, no-store');
+    const {p,allowed} = resolve(req,res);
+    const change = p?.acervo?.publicationChange;
+    if (!allowed || !p || !ports.declaration || !change || change.id !== req.params.requestId ||
+        change.revision !== p.dataRevision || !recordedRestriction(change)) return res.sendStatus(404);
+    const pdf = await ports.declaration(p);
+    if (ports.process(p.id)?.acervo?.publicationChange?.id !== change.id) return res.sendStatus(409);
+    res.attachment('declaracao-publicacao-'+p.protocolo.replace(/[^A-Za-z0-9-]+/g,'')+'.pdf');
+    return res.type('application/pdf').send(pdf);
   });
   app.post(
     '/api/processes/:id/publication-choice/edit',
@@ -177,6 +190,7 @@ export function installPublicationChoiceRoutes(app: Pick<Express, 'get' | 'post'
             entityId: p.acervo!.publicationChange!.id,
             timestamp: p.updatedAt,
             after: {
+              previouslyPublic: p.acervo!.publicationChange!.previouslyPublic,
               publishFullWork: req.body.publishFullWork,
               publishExpandedAbstract: req.body.publishExpandedAbstract,
               ...(p.acervo!.publicationChange!.publicationNotBefore?{publicationNotBefore:p.acervo!.publicationChange!.publicationNotBefore}:{}),

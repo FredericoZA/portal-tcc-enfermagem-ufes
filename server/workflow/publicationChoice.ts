@@ -1,13 +1,26 @@
 import {publicationDateError,publicationDue} from '../../src/utils/publicationDate';
 import type { ProcessData, SignatureJob } from '../../src/types';
 import type { PublicationChoice, PublicationChoiceView } from '../../src/types/publicationChoice';
+import { publicFileAuthorized } from './publicationAccess';
 import { signatureDocumentRevision } from '../../src/utils/documentSignatureState';
 
-export function publicationChoiceView(process: ProcessData, viewerEmail?: string, administrative = false): PublicationChoiceView {
+// Capture the synchronized Drive publication before editing clears its references.
+// A choice or an unsigned term alone is not evidence of prior public access.
+function previouslyPublic(p: ProcessData, jobs: SignatureJob[]) {
+  const a = p.acervo;
+  const change = a?.publicationChange;
+  if (change && change.status !== 'COMPLETED') return change.previouslyPublic;
+  const fullWork = publicFileAuthorized(p,jobs,'trabalho-completo');
+  const expandedAbstract = publicFileAuthorized(p,jobs,'resumo-expandido');
+  if (fullWork || expandedAbstract) return { fullWork, expandedAbstract };
+}
+
+export function publicationChoiceView(process: ProcessData, viewerEmail?: string, administrative = false, jobs: SignatureJob[] = []): PublicationChoiceView {
   const a = process.acervo,
     request = a?.publicationChange;
   return {
     revision: process.dataRevision,
+    previouslyPublic: previouslyPublic(process,jobs),
     ...(request?.publicationNotBefore||a?.publicationNotBefore?{publicationNotBefore:request?.publicationNotBefore??a?.publicationNotBefore}:{}),
     availableFullWork: Boolean(a?.trabalhoCompletoFileId),
     availableExpandedAbstract: Boolean(a?.resumoExpandidoFileId),
@@ -132,7 +145,10 @@ export function beginPublicationChoice(
       publicExpandedAbstractFileUrl: undefined,
       publicationChange: {
         id,
-        ...choice,
+        publishFullWork: choice.publishFullWork,
+        publishExpandedAbstract: choice.publishExpandedAbstract,
+        ...(choice.publicationNotBefore ? {publicationNotBefore: choice.publicationNotBefore} : {}),
+        previouslyPublic: previouslyPublic(p,jobs),
         requestedBy: actor,
         requestedAt: now,
         revision: p.dataRevision + 1,

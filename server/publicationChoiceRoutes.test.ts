@@ -1,4 +1,9 @@
 import test from 'node:test';
+import { recordedRestriction } from '../src/utils/publicationRestriction';
+import { publicationAuthorizationVariables,termMatchesAuthorization } from '../src/utils/publicationAuthorization';
+import { priorAccessStyleRequests } from './integrations/googleDocsRenderer';
+import { createPublicationDeclaration } from './documents/registrationSnapshot';
+import { INITIAL_SETTINGS } from '../src/services/demoSeed';
 import assert from 'node:assert/strict';
 import express from 'express';
 import type { Server } from 'node:http';
@@ -308,6 +313,7 @@ test('o formulário de consentimento não aceita o Master como substituto de um 
 
 test('mudança para embargo só gera o novo termo após a retirada confirmada e preserva a conclusão',async t=>{
   let p=fixture();
+  p.titulo='Teste de restrição';
   let confirmed=false;
   const calls:string[]=[];
   const app=express();
@@ -315,7 +321,8 @@ test('mudança para embargo só gera o novo termo após a retirada confirmada e 
   installPublicationChoiceRoutes(app,{
     authenticate:(_req,_res,next)=>next(),email:req=>req.get('x-user'),access:()=>true,
     master:email=>email==='master@example.com',process:()=>p,replace:next=>{p=next;},
-    jobs:()=>[job('TERMO',7)],audit:()=>{},persist:async()=>{},
+    jobs:()=>[job('ATA',3),job('TERMO',7)],audit:()=>{},persist:async()=>{},
+    declaration:current=>createPublicationDeclaration(current,INITIAL_SETTINGS),
     revoke:async()=>{calls.push('restrict');},
     destroyPreviousTerms:async()=>{
       calls.push('remove');
@@ -341,6 +348,10 @@ test('mudança para embargo só gera o novo termo após a retirada confirmada e 
   assert.deepEqual(calls,[]);
   const pending=await (await post('bob@example.com',change)).json();
   assert.equal(pending.request.status,'REVOKING_DRIVE');
+  const pdf = (email:string,id=pending.request.id)=>fetch(
+    `http://127.0.0.1:${address.port}/api/processes/p1/publication-choice/${id}/declaration`,
+    {headers:{'x-user':email}});
+  assert.equal((await pdf('bob@example.com')).status,404);
   assert.deepEqual(calls,['restrict','remove']);
   assert.equal(p.acervo?.publishFullWork,false);
   const conflict=await post('bob@example.com',{...change,expectedRevision:8,requestId:pending.request.id,publicationNotBefore:'2099-02-01'});
@@ -348,9 +359,74 @@ test('mudança para embargo só gera o novo termo após a retirada confirmada e 
   confirmed=true;
   const resumed=await (await post('bob@example.com',{...change,expectedRevision:8,requestId:pending.request.id})).json();
   assert.equal(resumed.request.status,'AWAITING_SIGNATURE');
+  for(const other of ['master@example.com','advisor@example.com','visitor@example.com'])
+    assert.equal((await pdf(other)).status,404);
+  assert.equal((await pdf('bob@example.com','old')).status,404);
+  const file=await pdf('bob@example.com');
+  assert.equal(file.status,200);
+  assert.match(file.headers.get('cache-control')||'',/no-store/);
+  const {getDocument}=await import('pdfjs-dist/legacy/build/pdf.mjs');
+  const task=getDocument({data:new Uint8Array(await file.arrayBuffer()),verbosity:0});
+  try{
+    const doc=await task.promise;
+    assert.equal(doc.numPages,1);
+    const text=(await (await doc.getPage(1)).getTextContent()).items.map(i=>'str' in i?i.str:'').join(' ');
+    assert.match(text,/acesso público anterior/);
+    assert.match(text,/cópias/);
+    assert.match(text,/31\/12\/2098/);
+    assert.doesNotMatch(text,/example.com|full_original/);
+  }finally{await task.destroy();}
   assert.deepEqual(calls,['restrict','remove','restrict','remove','new']);
   assert.equal(p.status,'CONCLUIDO');
   assert.equal(p.acervo?.publicationNotBefore,'2099-01-01');
   assert.equal((await post('bob@example.com',change)).status,409);
   assert.equal(calls.filter(x=>x==='new').length,1);
+});
+
+test('retirada integral registra a exposição, dispensa termo e não leva o aviso à autorização futura', () => {
+  const now='2026-12-17T12:00:00Z', actor='alice@example.com';
+  const p=fixture();
+  const jobs=[job('ATA',3),job('TERMO',7)];
+  const edit=beginPublicationChoice(p,publicationChoiceView(p,actor,false,jobs),jobs,actor,'ed',now,true);
+  edit.acervo.publicationChange!.status='EDITING';
+  assert.equal(recordedRestriction(edit.acervo.publicationChange),undefined);
+  assert.equal(publicationChoiceView(edit).previouslyPublic?.fullWork,true);
+  const next=beginPublicationChoice(edit,{publishFullWork:false,publishExpandedAbstract:false},[],actor,'no',now);
+  finishPublicationRevocation(next,now);
+  assert.match(recordedRestriction(next.acervo.publicationChange)!.text,/O TCC estava/);
+  assert.equal(publicationAuthorizationVariables(next).AUTORIZACAO_PUBLICACAO_ITENS,'');
+  assert.equal(signatureDocumentRevision(next,'DECLARACAO'),7);
+  const reverse=beginPublicationChoice(next,{publishFullWork:true,publishExpandedAbstract:false},[],actor,'yes',now);
+  finishPublicationRevocation(reverse,now);
+  assert.equal(recordedRestriction(reverse.acervo.publicationChange),undefined);
+  assert.doesNotMatch(publicationAuthorizationVariables(reverse).AUTORIZACAO_PUBLICACAO_ITENS,/cópias/);
+});
+
+test('o aviso do termo acompanha somente os arquivos públicos restringidos e não vence com o embargo',()=>{
+  const now='2024-01-01T12:00:00Z';
+  for(const mode of ['ambos','resumo','trabalho','nenhum','sem-sincronia','sem-termo']){
+    const p=fixture();
+    Object.assign(p.acervo,{publishExpandedAbstract:true,resumoExpandidoFileId:'abs',resumoExpandidoSha256:'b'.repeat(64),publicExpandedAbstractFileId:'abs'});
+    if(mode==='resumo'||mode==='nenhum')Object.assign(p.acervo,{publicationState:'SCHEDULED',publicationNotBefore:'2099-01-01',publicFullWorkFileId:undefined});
+    if(mode==='sem-sincronia')p.acervo.publicationSyncedAt=undefined;
+    const choice={publishFullWork:true,publishExpandedAbstract:mode==='trabalho'||mode==='nenhum',publicationNotBefore:'2025-01-01'};
+    const next=beginPublicationChoice(p,choice,mode==='sem-termo'?[]:[job('ATA',3),job('TERMO',7)],'alice@example.com','test',now);
+    finishPublicationRevocation(next,now);
+    const text=publicationAuthorizationVariables(next).AUTORIZACAO_PUBLICACAO_ITENS;
+    assert.ok(termMatchesAuthorization(next,text));
+    const warning=recordedRestriction(next.acervo.publicationChange);
+    if(mode==='nenhum'||mode==='sem-sincronia'||mode==='sem-termo'){
+      assert.equal(warning,undefined);
+      assert.doesNotMatch(text,/cópias/);
+      continue;
+    }
+    assert.ok(warning);
+    assert.equal(warning.text.includes('O TCC'),mode!=='resumo');
+    assert.equal(warning.text.includes('resumo expandido'),mode!=='trabalho');
+    assert.ok(!termMatchesAuthorization(next,text.replace(warning.text,'')));
+    const body={content:[warning.heading,warning.text].map(content=>({paragraph:{elements:[{startIndex:1,textRun:{content}}]}}))};
+    const styles=priorAccessStyleRequests({body},next);
+    assert.equal(styles.length,2);
+    assert.ok(styles.every(s=>s.updateTextStyle.textStyle.bold&&s.updateTextStyle.textStyle.backgroundColor));
+  }
 });
