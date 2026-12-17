@@ -39,7 +39,8 @@ export function authorMayChangePublication(
     hasAccess &&
     p.status === 'CONCLUIDO' &&
     Boolean(p.acervo?.submittedAt) &&
-    (master || (!p.legacyRecord && (same(p.aluno1.email) || same(p.aluno2?.email) || same(p.aluno3?.email))))
+    !p.legacyRecord && !master &&
+    (same(p.aluno1.email) || same(p.aluno2?.email) || same(p.aluno3?.email))
   );
 }
 export function beginPublicationChoice(
@@ -93,7 +94,7 @@ export function beginPublicationChoice(
     throw Error('A escolha informada já corresponde à publicação atual.');
   const terms = jobs.filter((j) => j.processId === p.id && j.documentType === 'TERMO');
   const previousTermFileIds = [...new Set([
-    ...terms.flatMap((j) => [j.driveSignedFileId, j.driveUnsignedFileId]),
+    ...terms.flatMap((j) => [j.driveSignedFileId, j.driveUnsignedFileId, j.govbrReview?.fileId]),
     ...(p.acervo.publicationAuthorizationFileIds || []),
     ...(!pending?.previousTermsDestroyedAt ? pending?.previousTermFileIds || [] : []),
   ].filter((v): v is string => Boolean(v)))];
@@ -105,7 +106,7 @@ export function beginPublicationChoice(
     p.acervo.resumoExpandidoFileId,
     p.acervo.publicFullWorkFileId,
     p.acervo.publicExpandedAbstractFileId,
-    ...terms.flatMap((j) => [j.driveSignedFileId, j.driveUnsignedFileId]),
+    ...terms.flatMap((j) => [j.driveSignedFileId, j.driveUnsignedFileId, j.govbrReview?.fileId]),
     ...(p.acervo.publicationAuthorizationFileIds || []),
   ].filter((v): v is string => Boolean(v));
   return {
@@ -156,6 +157,7 @@ export function finishPublicationRevocation(p: ProcessData, now: string): void {
   if (!a || !request || request.revision !== p.dataRevision || request.status !== 'REVOKING_DRIVE')
     throw Error('Solicitação de publicação desatualizada.');
   const publish = request.publishFullWork || request.publishExpandedAbstract;
+  if (publish) p.signatureProviderPreferences = {...p.signatureProviderPreferences, TERMO:'ASTEN'};
   a.publicationNotBefore = request.publishFullWork?request.publicationNotBefore:undefined;
   a.publishFullWork = request.publishFullWork;
   a.publishExpandedAbstract = request.publishExpandedAbstract;

@@ -31,6 +31,8 @@ export function processDeletionTask(p:ProcessData,jobs:SignatureJob[],forms:Arra
  const ownJobs=jobs.filter(job=>job.processId===p.id),ownForms=forms.filter(form=>form.processId===p.id);
  const astenReconciliation = new Map<string, DeletionEnvelope>();
  for (const job of ownJobs) {
+  if (job.documentType==='TERMO' && (job.embargoReplacement?.purgedAt ||
+    (job.publicationTermRemoval?.purgedAt && job.publicationTermRemoval.envelopeId===job.providerEnvelopeId))) continue;
   const id = job.provider === 'ASTEN' ? job.providerEnvelopeId?.trim() : undefined;
   if (!id) continue;
   const state = 'PENDING';

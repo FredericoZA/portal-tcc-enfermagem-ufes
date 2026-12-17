@@ -17,7 +17,7 @@ export interface DeletionEnvelope {
   purgeRequestedAt?: string;
 }
 
-interface AstenDeletionPorts {
+export interface AstenDeletionPorts {
   repositoryId: number;
   read: (id: string) => Promise<unknown>;
   readSigners: (id: string) => Promise<unknown>;

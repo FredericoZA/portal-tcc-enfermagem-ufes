@@ -10,8 +10,11 @@ export const administrativeDocumentLabels: Record<DocumentType, {title:string; s
 
 export function publicationDeclined(process:Pick<ProcessData,'acervo'>):boolean{
  const delivery=process.acervo;
+ const choice=delivery?.publicationChange;
+ if(choice)return choice.status==='COMPLETED' && !choice.publishFullWork && !choice.publishExpandedAbstract
+   && Boolean(choice.previousTermsDestroyedAt) && !delivery.publishFullWork && !delivery.publishExpandedAbstract;
  return Boolean(delivery?.submittedAt && !delivery.publishFullWork && !delivery.publishExpandedAbstract
-   && !delivery.publicationWithdrawnAt && delivery.publicationState !== 'WITHDRAWN' && !delivery.publicationChange);
+   && !delivery.publicationWithdrawnAt && delivery.publicationState !== 'WITHDRAWN');
 }
 export function administrativeDocumentAvailability(process:Pick<ProcessData,'acervo'|'publicationDeclined'>,document:Pick<ProcessDocument,'type'|'status'|'driveDownloadUrl'|'versions'>,publicReadOnly=false):{publicationDeclined:boolean;available:boolean}{
  // Public file flags describe current access, not the author's consent (e.g. embargo).

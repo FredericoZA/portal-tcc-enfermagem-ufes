@@ -13,6 +13,8 @@ export interface SignatureSignerSnapshot {
 }
 
 export interface SignatureJob {
+  /** Persisted on the obsolete job so a retry or another author's restriction cannot purge twice. */
+  publicationTermRemoval?:{envelopeId:string;cancelRequestedAt?:string;purgeRequestedAt?:string;purgedAt?:string};
   embargoReplacement?:{release:string;requestedAt:string;cancelRequestedAt?:string;purgeRequestedAt?:string;purgedAt?:string};
   /** Immutable contract for newly prepared minutes; absent on historical board-only jobs. */
   ataSignerPolicy?: 'BOARD_AUTHORS_V1';
