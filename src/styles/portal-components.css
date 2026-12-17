@@ -1776,6 +1776,28 @@ button[aria-label^="Configurar exibição"],
   :where([data-process-audit]) th[data-portal-column-key="options"] { width: 104px; }
 }
 
+[data-process-audit] {
+  padding: 10px;
+  border: 1px solid var(--portal-border);
+  border-radius: 9px;
+}
+
+[data-process-audit] > header {
+  border-radius: 7px 7px 0 0;
+  border-bottom: 1px solid var(--portal-surface-panel);
+}
+
+[data-process-audit] .portal-audit-toolbar > .portal-action {
+  background: var(--portal-surface-inner);
+  border-color: var(--portal-border);
+  color: var(--portal-text-dark);
+}
+
+[data-process-audit] .portal-spreadsheet-pager {
+  border-radius: 0 0 7px 7px;
+}
+
+[data-process-audit] > header,
 [data-process-audit] .portal-audit-table thead th,
 [data-process-audit] .portal-spreadsheet-pager {
   background: var(--portal-surface-header);
@@ -1789,7 +1811,7 @@ button[aria-label^="Configurar exibição"],
 
 [data-process-audit] .portal-spreadsheet-pager button[aria-current="page"] {
   background: var(--portal-surface-inner);
-  color: var(--portal-brand-header);
+  color: var(--portal-text-dark);
 }
 
 [data-process-audit] .portal-spreadsheet-pager button:disabled {
