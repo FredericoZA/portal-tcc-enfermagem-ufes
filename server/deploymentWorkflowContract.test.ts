@@ -14,3 +14,12 @@ for(const name of ['production-smoke.yml','production-security-headers.yml']){
     assert.ok(yaml.includes('[[ "$expected" =~ ^[0-9a-f]{40}$ ]]'));
   });
 }
+
+test('verificação de produção segue a lista exata de conexões da Vercel', () => {
+  const config = JSON.parse(readFileSync(new URL('../vercel.json', import.meta.url), 'utf8'));
+  const rule = config.headers.find((entry: {source: string}) => entry.source === '/(.*)');
+  const csp = rule.headers.find((header: {key: string}) => header.key.toLowerCase() === 'content-security-policy').value;
+  const directive = csp.split(';').map((item: string) => item.trim()).find((item: string) => item.startsWith('connect-src '));
+  assert.ok(directive);
+  assert.ok(read('production-security-headers.yml').includes(`[ "$connect_src" = "${directive}" ]`));
+});

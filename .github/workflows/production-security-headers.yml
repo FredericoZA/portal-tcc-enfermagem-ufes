@@ -70,9 +70,13 @@ jobs:
 
           csp="$(grep -Ei '^content-security-policy:' "$root_headers" | tr -d '\r' || true)"
           [ -n "$csp" ] || { echo 'Content-Security-Policy ausente.' >&2; exit 1; }
-          printf '%s\n' "$csp" | grep -Fq "connect-src 'self' https://vvgdmycmotazqjvpywmk.supabase.co https://nominatim.openstreetmap.org" || { echo 'CSP não restringe connect-src ao Supabase esperado.' >&2; exit 1; }
-          if printf '%s\n' "$csp" | grep -Fq '*.supabase.co'; then
-            echo 'CSP voltou a permitir wildcard de Supabase.' >&2
+          connect_src="$(printf '%s\n' "$csp" | tr ';' '\n' | awk '$1 == "connect-src" { $1=$1; print }')"
+          [ "$connect_src" = "connect-src 'self' blob: https://www.googleapis.com" ] || {
+            echo 'CSP de conexões divergente da política do Portal e das transferências para o Drive.' >&2
+            exit 1
+          }
+          if printf '%s\n' "$csp" | grep -Fqi '.supabase.co'; then
+            echo 'CSP permite conexão direta do navegador ao Supabase.' >&2
             exit 1
           fi
           printf '%s\n' "$csp" | grep -Fq "object-src 'none'" || { echo 'CSP sem object-src none.' >&2; exit 1; }
