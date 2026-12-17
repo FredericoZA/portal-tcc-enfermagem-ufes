@@ -1,4 +1,5 @@
 import type { Express, Request, RequestHandler, Response } from 'express';
+import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
 import { recordedRestriction } from '../src/utils/publicationRestriction';
 import { randomUUID } from 'node:crypto';
 import type { AuditLog, ProcessData, SignatureJob } from '../src/types';
@@ -33,6 +34,13 @@ interface Ports {
 }
 export function installPublicationChoiceRoutes(app: Pick<Express, 'get' | 'post'>, ports: Ports) {
   const running = new Set<string>();
+  // Reads and PDF generation must not exhaust the author's separate amendment quota.
+  const readOptions = {
+    windowMs: 60_000,
+    standardHeaders: 'draft-8' as const,
+    legacyHeaders: false,
+    keyGenerator: (req: Request) => ports.email(req) || ipKeyGenerator(req.ip || ''),
+  };
   const acting = (res: Response, email: string) => {
     const roles: AuditLog['actorRoles'] = ports.master?.(email) ? ['MASTER_ADMIN'] : ['STUDENT'];
     return ports.operator?.(res,email,roles) ?? {email,roles,context:{}};
@@ -50,7 +58,7 @@ export function installPublicationChoiceRoutes(app: Pick<Express, 'get' | 'post'
       ),
     };
   };
-  app.get('/api/processes/:id/publication-choice', ports.authenticate, (req, res) => {
+  app.get('/api/processes/:id/publication-choice', ports.authenticate, rateLimit({ ...readOptions, limit: 60 }), (req, res) => {
     res.setHeader('Cache-Control', 'private, no-store');
     const { email, p, allowed } = resolve(req,res);
     if (!email) return res.status(401).json({ error: 'Entre no Portal para continuar.' });
@@ -58,7 +66,7 @@ export function installPublicationChoiceRoutes(app: Pick<Express, 'get' | 'post'
       return res.status(404).json({ error: 'Solicitação não disponível para este usuário.' });
     return res.json(publicationView(p,acting(res,email)));
   });
-  app.get('/api/processes/:id/publication-choice/:requestId/declaration', ports.authenticate, async (req, res) => {
+  app.get('/api/processes/:id/publication-choice/:requestId/declaration', ports.authenticate, rateLimit({ ...readOptions, limit: 10 }), async (req, res) => {
     res.setHeader('Cache-Control','private, no-store');
     const {p,allowed} = resolve(req,res);
     const change = p?.acervo?.publicationChange;

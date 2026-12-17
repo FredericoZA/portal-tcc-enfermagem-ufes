@@ -438,3 +438,32 @@ test('o aviso do termo acompanha somente os arquivos públicos restringidos e n�
     }
   }
 });
+
+test('consultas e declarações têm limites independentes por conta antes de consultar o processo', async t => {
+  const app = express();
+  let reads = 0;
+  installPublicationChoiceRoutes(app, {
+    authenticate: (_req, _res, next) => next(), email: req => req.get('x-user'),
+    process: () => { reads++; return undefined; }, access: () => false,
+    replace: () => {}, jobs: () => [], audit: () => {}, persist: async () => {},
+    revoke: async () => {}, destroyPreviousTerms: async () => {}, term: async () => {},
+  });
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise<void>(resolve => server.once('listening', resolve));
+  t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
+  const address = server.address();
+  if (!address || typeof address === 'string') throw Error('address');
+  const get = async (path: string, email = 'alice@example.com') => {
+    const response = await fetch(`http://127.0.0.1:${address.port}/api/processes/p1/publication-choice${path}`,
+      { headers: { 'x-user': email } });
+    await response.text();
+    return response.status;
+  };
+  for (const [path, limit] of [['/change/declaration', 10], ['', 60]] as const) {
+    for (let i = 0; i < limit; i++) assert.equal(await get(path), 404);
+    const before = reads;
+    assert.equal(await get(path), 429);
+    assert.equal(reads, before);
+    assert.equal(await get(path, 'bob@example.com'), 404);
+  }
+});
