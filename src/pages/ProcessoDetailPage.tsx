@@ -616,6 +616,9 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
   const hasReservationReceipt = Boolean(process.defesa.departmentResponse || process.defesa.reservationHistory?.some(item=>item.departmentResponse||item.localConfirmedAt) || (process.defesa as { hasReservationReceipt?: boolean }).hasReservationReceipt);
   const canSubmitAcervo = isAuthenticated && isStudent && !accountView && !isMasterAdmin;
   const canChangePublication=canSubmitAcervo && !process.legacyRecord && process.status==='CONCLUIDO' && isAcervoSubmitted;
+  const abstractAttached = publicationEditing && publicationView
+    ? publicationView.availableExpandedAbstract
+    : Boolean(process.acervo?.resumoExpandidoFileId?.trim());
   const restriction = publicationEditing && publicationView
     ? publicationRestriction(publicationView.previouslyPublic,{publishFullWork:acervoIsPublic,publishExpandedAbstract:acervoExpandedPublic,publicationNotBefore})
     : undefined;
@@ -948,7 +951,7 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
       portalNotice('O anexo do Trabalho Completo / Monografia é obrigatório.');
       return;
     }
-    if(acervoExpandedPublic&&!acervoResumoExpandido.trim()){
+    if(acervoExpandedPublic&&!abstractAttached){
       portalNotice('Anexe o resumo expandido antes de autorizar sua publicação.');
       return;
     }
@@ -1521,21 +1524,21 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
                     {renderRepositoryAttachment('trabalho-completo', acervoTrabalhoCompleto)}
                   </div>
                   {/* Card 3: Resumo Expandido */}
-                  <div className="portal-repository-file-card bg-white p-3 rounded-xl border border-slate-200/90 shadow-2xs">
+                  <div data-abstract-missing={!abstractAttached || undefined} className="portal-repository-file-card bg-white p-3 rounded-xl border border-slate-200/90 shadow-2xs">
                     <div className="space-y-3">
                       <div className="flex items-start justify-between gap-2">
-                        <label className="text-xs font-extrabold normal-case tracking-wider text-slate-800 flex items-center gap-1.5">
+                        <label className="portal-repository-file-label text-xs font-extrabold normal-case tracking-wider text-slate-800 flex items-center gap-1.5">
                           <Upload className="w-3.5 h-3.5 shrink-0 text-[var(--portal-brand-header)]" />
                           <span>Arquivo do Resumo Expandido</span>
                         </label>
-                        <span className={`shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full border ${acervoResumoExpandido.trim() ? 'bg-[var(--portal-surface-inner)] text-[var(--portal-brand-header)] border-[var(--portal-border)]' : 'bg-slate-100 text-slate-600 border-slate-200'}`}>
-                          {acervoResumoExpandido.trim() ? 'Anexado' : 'Opcional'}
+                        <span className={`shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full border ${abstractAttached ? 'bg-[var(--portal-surface-inner)] text-[var(--portal-brand-header)] border-[var(--portal-border)]' : 'bg-slate-100 text-slate-600 border-slate-200'}`}>
+                          {abstractAttached ? 'Anexado' : 'Opcional'}
                         </span>
                       </div>
                       {!acervoFieldsLocked&&<><button type="button" className="portal-action w-full" onClick={()=>document.getElementById('repository-upload-resumo-expandido')?.click()}><Upload className="h-4 w-4"/>Escolher arquivo</button><input id="repository-upload-resumo-expandido" aria-label="Enviar PDF do resumo expandido" type="file" accept="application/pdf,.pdf" className="hidden" disabled={acervoFieldsLocked} onChange={(e)=>{void handleAcervoPdfUpload('resumo-expandido',e.target.files?.[0]);e.target.value='';}}/></>}
                     </div>
 
-                    <AbstractPublicationField authorized={acervoExpandedPublic} attached={Boolean(acervoResumoExpandido.trim())}
+                    <AbstractPublicationField authorized={acervoExpandedPublic} attached={abstractAttached}
                       locked={acervoFieldsLocked} onChange={authorized=>{editingSectionRef.current='acervo';setAcervoExpandedPublic(authorized);}}/>
                     {renderRepositoryAttachment('resumo-expandido', acervoResumoExpandido)}
                   </div>

@@ -2562,6 +2562,12 @@ button:has(svg[class*="lucide-trash"]) svg[class*="lucide-trash"] {
 
 
 /* Align publication choices before the optional attachment rows. */
+[data-abstract-missing] .portal-publication-options { color: var(--portal-text-muted); }
+[data-abstract-missing] .portal-repository-choice {
+  background-color: var(--portal-surface-panel);
+  opacity: .65;
+}
+[data-abstract-missing] .portal-repository-file-label { opacity: .65; }
 .portal-repository-file-card { display: grid; align-content: start; gap: 12px; }
 @media (min-width: 640px) {
   @supports (grid-template-rows: subgrid) {
