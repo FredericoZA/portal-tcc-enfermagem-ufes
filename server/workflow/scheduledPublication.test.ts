@@ -138,3 +138,44 @@ test('resumo independente exige autorização, sincronização, termo vigente e 
  jobs[1].status='CANCELED';
  assert.equal(summary(),false);
 });
+
+test('execução coletiva respeita cada prazo e cada termo, inclusive após a troca de ano',async()=>{
+ const {ports}=fixture();
+ const processes:any[]=[],jobs:any[]=[],opened:string[]=[];
+ for(const [id,day] of [['primeiro','2027-12-30'],['segundo','2028-01-01'],['terceiro','2028-03-01'],['retirado','2027-11-01']]){
+  const data=fixture();
+  data.p.id=id;
+  data.p.acervo.publicationNotBefore=day;
+  if(id==='retirado')data.p.acervo.publicationWithdrawnAt='2027-10-01';
+  processes.push(data.p);
+  jobs.push(...data.jobs.map(j=>({...j,processId:id})));
+ }
+ const run=(now:Date)=>releaseScheduledPublications({...ports,processes:()=>processes,jobs:()=>jobs,now:()=>now,
+   publish:async(p,current)=>{assert.ok(current());opened.push(p.id);}});
+ assert.equal((await run(before)).released,1);
+ assert.equal((await run(midnight)).released,1);
+ assert.equal((await run(new Date('2028-03-01T02:59:59Z'))).released,0);
+ assert.equal((await run(new Date('2028-03-01T03:00:00Z'))).released,1);
+ assert.deepEqual(opened,['primeiro','segundo','terceiro']);
+});
+
+test('edição, troca de termo e fechamento mantêm embargo e ocultam os vínculos privados',async()=>{
+ const {fullWorkBlocked,fullWorkBlockNotice}=await import('../../src/utils/publicationDate');
+ const {withoutBlockedWork}=await import('../../src/utils/documentSignatureState');
+ const {p,jobs}=fixture();
+ const edit=beginPublicationChoice(p,p.acervo,jobs,'author@example.invalid','choice','2027-12-30T00:00:00Z',true);
+ const a=edit.acervo;
+ assert.equal(a.publicationNotBefore,undefined);
+ assert.equal(fullWorkBlocked(a,before),true);
+ assert.match(fullWorkBlockNotice(a,before)!,/31\/12\/2027/);
+ a.publicationChange!.status='EDITING';
+ assert.equal(fullWorkBlocked(a,midnight),true);
+ a.publicationChange!.publicationNotBefore='2091-03-02';
+ assert.equal(withoutBlockedWork(a).trabalhoCompletoFileId,undefined);
+ assert.deepEqual(withoutBlockedWork(a).publicationChange!.revokeFileIds,[]);
+ assert.ok(a.publicationChange!.revokeFileIds.includes('private'));
+ a.publicationChange!.status='REVOKING_DRIVE';
+ finishPublicationRevocation(edit,'2028-01-01T04:00:00Z');
+ assert.equal(fullWorkBlocked(a,new Date('2091-03-03')),true);
+ assert.equal(publicFileAuthorized(edit,jobs,'trabalho-completo'),false);
+});

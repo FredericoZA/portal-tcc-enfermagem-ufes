@@ -19,6 +19,7 @@ export interface PublicationChoiceRequest extends PublicationChoice {
   previousTermFileIds?: string[];
   previousTermsDestroyedAt?: string;
   signatureJobId?: string;
+  termModelFailure?: { version:number; at:string; studioRevision:number; attemptedAt?:string };
   signedTermFileId?: string;
   completedAt?: string;
   lastError?: string;

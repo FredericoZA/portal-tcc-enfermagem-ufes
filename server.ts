@@ -124,7 +124,7 @@ import {evaluationPreviewToken,readEvaluationPreview} from './server/security/ev
 import {isAccountViewProcessOperation} from './src/utils/accountViewOperations';
 import {processOperator} from './server/processOperator';
 import {bindReservationContact,reservationDepartmentEnabled} from './src/utils/reservationContact';
-import {canRecoverRepositorySignature,repositorySignatureEvent,safeRepositorySignatureError} from './server/workflow/automaticRepositorySignatureRecovery';
+import {canRecoverRepositorySignature,recoverableTermRenewal,repositorySignatureEvent,safeRepositorySignatureError} from './server/workflow/automaticRepositorySignatureRecovery';
 import {reservationDepartmentEmail,reservationCopies,reservationReceiptRecipients} from './server/workflow/reservationEmail';
 import {localDocumentModelsEnabled,storeLocalDocumentModel,readLocalDocumentModel} from './server/localDocumentModels';
 import {studentImportTemplateXlsx} from './src/utils/studentImport';
@@ -2265,6 +2265,36 @@ function workflowOperationsOverview(processId?:string,view='recovery'){
   catch(error){planningError=error instanceof Error?error.message:'Não foi possível calcular os prazos publicados.';}
   return {processId,protocol:selectedProcesses[0]?.protocolo,pendingReservation:processId&&selectedProcesses[0]?pendingReservationRecovery(selectedProcesses[0]):null,studioRevision:studio?.revision||0,queueTotal:queue.length,queue:queue.slice(0,500),deadlineTotal:deadlines.length,deadlineOverdueTotal:deadlines.filter(item=>item.overdue).length,deadlines:deadlines.slice(0,500),reminders:scoped(reminderRecordsStore).slice().sort((a,b)=>(b.createdAt||'').localeCompare(a.createdAt||'')).slice(0,200).map(item=>({...item,protocol:selectedProcesses.find(process=>process.id===item.processId)?.protocolo})),planningError};
 }
+async function sendRenewedTerm(p:ProcessData,email:string){
+  const historical=legacyAcademicRecordsStore.find(r=>r.id===p.id);
+  if(historical&&!legacyPublicationScopeAllowed(historical,p))throw Object.assign(Error('Este PDF não consta no conjunto histórico autorizado.'),{code:'LEGACY_PUBLICATION_SCOPE_RESTRICTED'});
+  const request=p.acervo!.publicationChange!;
+  if(request.status!=='AWAITING_SIGNATURE'||!request.previousTermsDestroyedAt||
+      !publicationRequested(p)||request.revision!==p.dataRevision||!currentPublicationProcess(p))
+    throw Error('A renovação do termo aguarda a conclusão da retirada anterior.');
+  let job=request.signatureJobId?signatureJobsStore.find(j=>j.id===request.signatureJobId):undefined;
+  if(!job&&p.legacyRecord){const r=legacyAcademicRecordsStore.find(r=>r.id===p.id)!;const contacts=r.provenance.verifiedPublicationParticipants as any;if(!contacts?.verifiedBy||r.autores.length>2||contacts.authors?.length!==r.autores.length||!contacts.advisor?.email||contacts.authors.some((a:any)=>!a.email))throw Object.assign(Error('Contatos históricos não confirmados.'),{code:'PUBLICATION_CONTACTS_UNVERIFIED'});}
+  if(request.signatureJobId&&!job)throw Error('A versão do novo termo precisa ser conferida.');
+  if(!job){
+    try{job=await createSignatureJob(p,'TERMO',email);}
+    catch(error){
+      if(error instanceof DocumentModelError){
+        request.termModelFailure={version:currentSettings.documentModels?.TERMO?.activeVersion??0,
+          at:new Date().toISOString(),studioRevision:currentSettings.integrationStudio?.revision||0};
+      }
+      throw error;
+    }
+    delete request.termModelFailure;
+    request.signatureJobId=job.id;
+    await persistPortalStateDurably();
+  }
+  if(job.processId!==p.id||job.documentType!=='TERMO'||job.provider!=='ASTEN'||job.status==='CANCELED'||
+     request.previousTermJobIds.includes(job.id)||job.sourceDataRevision!==request.revision||
+     p.dataRevision!==request.revision||!currentPublicationProcess(p))throw Error('Versão da assinatura divergente.');
+  if(job.status==='ARCHIVED'){await finishArchivedSignature(job,email);return;}
+  await dispatchSignatureJobAutomatically(job);
+  if(!acceptedAstenSignature(job))throw Error('A assinatura do novo termo aguarda confirmação.');
+}
 async function runWorkflowMaintenance(processId?:string){
   const selectedProcesses=processId?processesStore.filter(process=>process.id===processId):processesStore;
   const now=new Date(),studio=currentSettings.integrationStudio,policy=workflowPolicy(studio);
@@ -2315,7 +2345,7 @@ async function runWorkflowMaintenance(processId?:string){
       const intent=process.astenSignatureIntent;
       if(!intent||!automaticAstenEnabled(intent.documentType))return false;
       if(intent.documentType==='ATA')return true;
-      if(!canRecoverRepositorySignature(process,signatureJobsStore,true,Date.now(),currentSettings.documentModels?.[intent.documentType]?.activeVersion??0))return false;
+      if(!canRecoverRepositorySignature(process,signatureJobsStore,true,Date.now(),currentSettings.documentModels?.[intent.documentType]))return false;
       const revision=studio?.revision||0;
       if(intent.studioRevision!==undefined&&intent.studioRevision!==revision)return false;
       try{assertSignatureEligibility(process,intent.documentType);return true;}catch{return false;}
@@ -2328,7 +2358,7 @@ async function runWorkflowMaintenance(processId?:string){
       const intent=process.astenSignatureIntent!;
       try{
         if(intent.documentType!=='ATA'){
-          if(!canRecoverRepositorySignature(process,signatureJobsStore,automaticAstenEnabled(intent.documentType),Date.now(),currentSettings.documentModels?.[intent.documentType||'']?.activeVersion??0))continue;
+          if(!canRecoverRepositorySignature(process,signatureJobsStore,automaticAstenEnabled(intent.documentType),Date.now(),currentSettings.documentModels?.[intent.documentType||'']))continue;
           const event=repositorySignatureEvent(intent.documentType);
           const recorded=workflowRunsStore.filter(run=>run.processId===process.id&&run.eventCode===event&&run.sourceDataRevision===process.dataRevision)
             .slice().sort((a,b)=>b.startedAt.localeCompare(a.startedAt))[0];
@@ -2358,6 +2388,26 @@ async function runWorkflowMaintenance(processId?:string){
         await persistPortalStateDurably();
       }
     }
+  }
+  // Only resume explicitly confirmed renewals stopped before envelope creation.
+  for(const p of selectedProcesses){
+    if(!p.acervo?.publicationChange?.termModelFailure||!automaticAstenEnabled('TERMO'))continue;
+    const request=recoverableTermRenewal(p,signatureJobsStore,currentSettings.documentModels?.TERMO,currentSettings.integrationStudio?.revision||0);
+    if(!request||!canAccessProcess(request.requestedBy,p.id)||!isReservationAuthor(request.requestedBy,p))continue;
+    if(Date.now()-workStartedAt>20_000){result.deferred=true;break;}
+    // Commit the claim before calling any provider, as for the initial delivery.
+    request.termModelFailure!.attemptedAt=new Date().toISOString();
+    await persistPortalStateDurably();
+    if(!processesStore.includes(p)||p.acervo.publicationChange!==request||request.revision!==p.dataRevision)continue;
+    try{
+      await sendRenewedTerm(p,request.requestedBy);
+      request.lastError=undefined;
+    }catch(error){
+      request.lastError=error instanceof DocumentModelError?safeRepositorySignatureError(error).lastError:
+        'A escolha foi registrada. Confira a situação do novo termo antes de tentar novamente.';
+      result.configurationErrors.push(p.protocolo+' · '+request.lastError);
+    }
+    await persistPortalStateDurably();
   }
   if(!studio)return result;
   const validation=validateCourseStudio(studio);if(!validation.ready){result.configurationErrors.push(...validation.issues.filter(issue=>issue.severity==='ERROR'&&(issue.area==='WORKFLOW'||issue.area==='EMAIL'||issue.area==='OPERATIONS')).slice(0,20).map(issue=>issue.message));return result;}
@@ -3542,24 +3592,7 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
       const record=legacyAcademicRecordsStore.find(r=>r.id===p.id);
       if(record&&!legacyPublicationScopeAllowed(record,p))throw Error('Este PDF não consta no conjunto histórico autorizado. Mantenha-o privado.');
     },
-    term:async(p,email)=>{
-      const historical=legacyAcademicRecordsStore.find(r=>r.id===p.id);
-      if(historical&&!legacyPublicationScopeAllowed(historical,p))throw Object.assign(Error('Este PDF não consta no conjunto histórico autorizado.'),{code:'LEGACY_PUBLICATION_SCOPE_RESTRICTED'});
-      const request=p.acervo!.publicationChange!;
-      if(request.status!=='AWAITING_SIGNATURE'||!request.previousTermsDestroyedAt||
-          !publicationRequested(p)||request.revision!==p.dataRevision||!currentPublicationProcess(p))
-        throw Error('A renovação do termo aguarda a conclusão da retirada anterior.');
-      let job=request.signatureJobId?signatureJobsStore.find(j=>j.id===request.signatureJobId):undefined;
-      if(!job&&p.legacyRecord){const r=legacyAcademicRecordsStore.find(r=>r.id===p.id)!;const contacts=r.provenance.verifiedPublicationParticipants as any;if(!contacts?.verifiedBy||r.autores.length>2||contacts.authors?.length!==r.autores.length||!contacts.advisor?.email||contacts.authors.some((a:any)=>!a.email))throw Object.assign(Error('Contatos históricos não confirmados.'),{code:'PUBLICATION_CONTACTS_UNVERIFIED'});}
-      if(request.signatureJobId&&!job)throw Error('A versão do novo termo precisa ser conferida.');
-      if(!job){job=await createSignatureJob(p,'TERMO',email);request.signatureJobId=job.id;await persistPortalStateDurably();}
-      if(job.processId!==p.id||job.documentType!=='TERMO'||job.provider!=='ASTEN'||job.status==='CANCELED'||
-         request.previousTermJobIds.includes(job.id)||job.sourceDataRevision!==request.revision||
-         p.dataRevision!==request.revision||!currentPublicationProcess(p))throw Error('Versão da assinatura divergente.');
-      if(job.status==='ARCHIVED'){await finishArchivedSignature(job,email);return;}
-      await dispatchSignatureJobAutomatically(job);
-      if(!acceptedAstenSignature(job))throw Error('A assinatura do novo termo aguarda confirmação.');
-    },
+    term:sendRenewedTerm,
   });
 
   // Variação pública sem contagem de processos, IDs ou campos privados.
@@ -3886,7 +3919,7 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
   const scheduledRepositorySignatureRecoveries=new Set<string>();
   function scheduleRepositorySignatureRecovery(portalProcess:ProcessData,actorEmail:string):void{
     if(scheduledRepositorySignatureRecoveries.has(portalProcess.id)||scheduledRepositorySignatureRecoveries.size>=2
-      ||!canRecoverRepositorySignature(portalProcess,signatureJobsStore,automaticAstenEnabled(portalProcess.astenSignatureIntent?.documentType),Date.now(),currentSettings.documentModels?.[portalProcess.astenSignatureIntent?.documentType||'']?.activeVersion??0))return;
+      ||!canRecoverRepositorySignature(portalProcess,signatureJobsStore,automaticAstenEnabled(portalProcess.astenSignatureIntent?.documentType),Date.now(),currentSettings.documentModels?.[portalProcess.astenSignatureIntent?.documentType||'']))return;
     const processId=portalProcess.id;
     scheduledRepositorySignatureRecoveries.add(processId);
     // A separate lease starts after this GET releases its own lease. Attaching
@@ -3899,7 +3932,7 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
         if(getSupabaseRuntimeStatus().durablePersistenceReady){const remote=await refreshPortalRuntimeState<PersistedPortalState>();if(!remote)return;applyPersistedState(remote);}
         const current=processesStore.find(item=>item.id===processId);
         if(!current||!canAccessProcess(actorEmail,current.id)
-          ||!canRecoverRepositorySignature(current,signatureJobsStore,automaticAstenEnabled(current.astenSignatureIntent?.documentType),Date.now(),currentSettings.documentModels?.[current.astenSignatureIntent?.documentType||'']?.activeVersion??0))return;
+          ||!canRecoverRepositorySignature(current,signatureJobsStore,automaticAstenEnabled(current.astenSignatureIntent?.documentType),Date.now(),currentSettings.documentModels?.[current.astenSignatureIntent?.documentType||'']))return;
         const intent=current.astenSignatureIntent!;
         const event=repositorySignatureEvent(intent.documentType);
         const recorded=workflowRunsStore.filter(run=>run.processId===current.id&&run.eventCode===event&&run.sourceDataRevision===current.dataRevision)
@@ -5581,6 +5614,7 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
     const record=legacyAcademicRecordsStore.find(r=>r.id===req.params.id);
     const index=/^(0|[1-9]\d?)$/.test(req.params.index)?Number(req.params.index):-1;
     const file=record?.attachments[index];
+    if(file?.kind==='TRABALHO_COMPLETO'&&denyEmbargoedFile(res,record?.provenance.publicationProcess as ProcessData|undefined,'trabalho-completo'))return;
     // Denied, missing and conflicting consent never reach the storage provider.
     if(!record||!file||!legacyFileIsPublic(record,file))return res.status(404).json({error:'Arquivo não disponível para publicação.'});
     if(req.query.delivery==='drive-links'){
@@ -5694,6 +5728,7 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
     const index=/^(0|[1-9]\d?)$/.test(req.params.index)?Number(req.params.index):-1;
     const file=record?.attachments[index];
     if(!record||!file)return res.status(404).json({error:'Arquivo histórico não encontrado.'});
+    if(file.kind==='TRABALHO_COMPLETO'&&denyEmbargoedFile(res,record.provenance.publicationProcess as ProcessData|undefined,'trabalho-completo'))return;
     try{
       if(req.query.delivery==='drive-links')return res.json({links:canonicalDriveOriginalLinks(file.driveFileId,file.sha256)});
       const pdf=await readLegacyAcademicPdf(file);

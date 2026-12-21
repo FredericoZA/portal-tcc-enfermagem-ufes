@@ -118,3 +118,14 @@ test('historical publication revalidation rejects a replacement authorization ob
   await context.finishArchivedSignature(job,'master@example.invalid');assert.equal(checks,1);assert.equal(job.postArchivePending,true);assert.match(job.lastError,/aguarda retomada/);
  }
 });
+
+test('prazo registrado no histórico prevalece sobre a permissão de origem',()=>{
+ const record=fixture();
+ record.provenance.publicationProcess={acervo:{publicationState:'SCHEDULED',publicationNotBefore:'2098-05-31'}};
+ const view=publicLegacyAcademicView(canonicalLegacyRecord(record));
+ assert.equal(view.fullWorkBlocked,true);
+ assert.equal(view.publicationNotBefore,'2098-05-31');
+ assert.deepEqual(view.publicFiles,[]);
+ assert.equal(legacyPublicationScopeAllowed(record,{acervo:{...record.provenance.publicationProcess.acervo,publishFullWork:true,
+  trabalhoCompletoFileId:record.attachments[0].driveFileId,trabalhoCompletoSha256:record.attachments[0].sha256}} as any),false);
+});

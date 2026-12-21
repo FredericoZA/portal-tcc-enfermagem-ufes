@@ -112,6 +112,8 @@ export function repositoryStageFields(process:ProcessData,jobs:readonly Signatur
 export function withoutBlockedWork(a:ProcessData['acervo']):ProcessData['acervo']{
  if(!a||!fullWorkBlocked(a))return a;
  const {trabalhoCompletoFileId,trabalhoCompletoFileUrl,repositoryFullWorkDriveUrl,publicFullWorkFileId,publicFullWorkFileUrl,publicationAuthorizationFileIds,...visible}=a;
+ // A renewal also records Drive IDs for revocation. Keep them server-side.
+ if(visible.publicationChange)visible.publicationChange={...visible.publicationChange,revokeFileIds:[],previousTermFileIds:undefined};
  return visible;
 }
 

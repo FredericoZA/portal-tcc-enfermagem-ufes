@@ -1444,7 +1444,7 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
                       {file.fileName&&<p className="mt-1 break-all text-xs text-slate-600">{file.fileName}</p>}
                     </div>
                   </div>
-                  {embargo && !restrictedOriginal ? (
+                  {embargo ? (
                     <ProcessDocumentActions available={false} disabledReason={embargo}/>
                   ) : file.url && file.isPublic ? (
                     <PublicRepositoryFileActions url={file.privateIndex!==undefined?`/api/legacy-academic-records/${encodeURIComponent(process.id)}/files/${file.privateIndex}/download`:file.url}/>

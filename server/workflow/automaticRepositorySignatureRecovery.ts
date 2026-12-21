@@ -1,5 +1,5 @@
 import type {WorkflowRun} from '../../src/types/automation';
-import type {ProcessData,SignatureJob} from '../../src/types';
+import type {GlobalSettings,ProcessData,SignatureJob} from '../../src/types';
 import {workflowRetryBlocker} from './retryEligibility';
 
 export const AUTOMATIC_REPOSITORY_SIGNATURE_RETRY_MS=2*60_000;
@@ -14,14 +14,42 @@ function canInspectInterruptedPreparation(job:SignatureJob,now:number){
    (job.providerCreationState==='CONFIRMED'&&Boolean(job.providerEnvelopeId)&&job.providerDispatchState==='PENDING');
 }
 
+type Model = NonNullable<GlobalSettings['documentModels']>[string];
+
+// A version number can be missing in older failures or reused after replacing
+// the catalog entry. Only a subsequent reviewed publication can clear that block.
+function reviewedAfterFailure(model:Model|number|undefined,failedVersion:number|undefined,failedAt?:string){
+ const version=typeof model==='number'?model:model?.activeVersion;
+ if(!version||version<1)return false;
+ if(typeof model==='object'&&(!model.driveFileId||!/^[a-f0-9]{64}$/.test(model.contentSha256||'')))return false;
+ if(failedVersion!==undefined&&version!==failedVersion)return true;
+ return typeof model==='object'&&!!failedAt&&Date.parse(model.uploadedAt)>Date.parse(failedAt);
+}
+
+/** A renewal is an author's separate request. Never replay the initial delivery,
+ * revoke files again or replace an envelope already prepared for this revision. */
+export function recoverableTermRenewal(p:ProcessData,jobs:SignatureJob[],model:Model|undefined,studioRevision:number){
+ const a=p.acervo,request=a?.publicationChange,block=request?.termModelFailure;
+ if(!request||!block||p.legacyRecord||p.status!=='CONCLUIDO'||request.status!=='AWAITING_SIGNATURE'||
+    request.revision!==p.dataRevision||request.signatureJobId||!request.previousTermsDestroyedAt||
+    !a.authorizationConfirmedAt||a.publicationWithdrawnAt||a.publicationState!=='PENDING_SYNC'||
+    !a.submittedAt||!request.requestedBy||p.signatureProviderPreferences?.TERMO!=='ASTEN'||
+    !(a.publishFullWork||a.publishExpandedAbstract)||a.publishFullWork!==request.publishFullWork||
+    a.publishExpandedAbstract!==request.publishExpandedAbstract||a.publicationNotBefore!==request.publicationNotBefore||
+    block.studioRevision!==studioRevision||!reviewedAfterFailure(model,block.version,block.at)||
+    jobs.some(j=>j.processId===p.id&&j.documentType==='TERMO'&&j.sourceDataRevision===p.dataRevision))return;
+ if(block.attemptedAt&&!(Date.now()-Date.parse(block.attemptedAt)>=AUTOMATIC_REPOSITORY_SIGNATURE_RETRY_MS))return;
+ return request;
+}
+
 /** Eligibility only: refresh, recheck access and durably claim attemptedAt with
  * the normal runtime CAS before invoking any workflow or provider. */
-export function canRecoverRepositorySignature(process:ProcessData,jobs:SignatureJob[],enabled:boolean,now=Date.now(),activeVersion?:number):boolean{
+export function canRecoverRepositorySignature(process:ProcessData,jobs:SignatureJob[],enabled:boolean,now=Date.now(),model?:Model|number):boolean{
  const intent=process.astenSignatureIntent;
  if(!enabled||process.legacyRecord||!intent||!['TERMO','DECLARACAO'].includes(intent.documentType)
    ||intent.revision!==process.dataRevision||process.signatureProviderPreferences?.[intent.documentType]==='GOV_BR')return false;
  if(intent.lastErrorCode?.startsWith('DOCUMENT_MODEL_')&&
-   (intent.failedModelVersion===undefined||activeVersion===undefined||intent.failedModelVersion===activeVersion))return false;
+   !reviewedAfterFailure(model,intent.failedModelVersion,intent.attemptedAt))return false;
  // Also leave the original deferred invocation its normal preparation window.
  const at=Date.parse(intent.attemptedAt||intent.queuedAt);
  if(!Number.isFinite(at)||now-at<AUTOMATIC_REPOSITORY_SIGNATURE_RETRY_MS)return false;

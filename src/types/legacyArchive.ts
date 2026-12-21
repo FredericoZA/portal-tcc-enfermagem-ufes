@@ -150,5 +150,7 @@ export type PublicLegacyAcademicRecord = Pick<LegacyAcademicRecord,
     examinadores: (Omit<LegacyAcademicRecord['examinadores'][number], keyof LegacyAcademicMetadata> & LegacyAcademicPresentation)[];
     filesRestricted: boolean;
     authorizationDecision: LegacyAcademicRecord['authorizationDecision'];
+    fullWorkBlocked?: boolean;
+    publicationNotBefore?: string;
     publicFiles: { index: number; kind: LegacyAttachment['kind']; downloadUrl: string }[];
   };

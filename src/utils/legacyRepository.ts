@@ -29,7 +29,8 @@ export function legacyRepositoryProcess(record: PublicLegacyAcademicRecord): Pro
     }),
     defesa:{startAt:record.horaDefesa?`${record.dataDefesa}T${record.horaDefesa}-03:00`:record.dataDefesa,endAt:'',local:record.localDefesa},
     avaliacao:{status:'PENDENTE'},
-    acervo:{resumoSintese:record.resumo,palavrasChave:record.palavrasChave,
+    acervo:{resumoSintese:record.resumo,
+      ...(record.fullWorkBlocked?{publicationState:'SCHEDULED' as const,publicationNotBefore:record.publicationNotBefore}:{}),palavrasChave:record.palavrasChave,
       trabalhoCompletoFileUrl:full?.downloadUrl,resumoExpandidoFileUrl:summary?.downloadUrl,
       publishFullWork:Boolean(full),publishExpandedAbstract:Boolean(summary),isPublic:Boolean(full||summary)}
   };

@@ -92,3 +92,20 @@ test('a recuperação distingue uma criação interrompida de um encaminhamento 
     assert.equal(allowed(change),false);
  }
 });
+
+test('falha antiga ou número de versão reutilizado exige evidência de nova publicação',()=>{
+ const {process,jobs}=fixture();
+ const model:any={activeVersion:2,driveFileId:'model',contentSha256:'e'.repeat(64),uploadedAt:'2026-02-12T00:00:00Z'};
+ const now=Date.parse('2026-02-15T00:00:00Z');
+ for(const version of [undefined,2]){
+  Object.assign(process.astenSignatureIntent,safeRepositorySignatureError({code:'DOCUMENT_MODEL_CONTENT_CHANGED'},false,undefined,version),
+    {attemptedAt:'2026-02-11T00:00:00Z'});
+  const eligible=(patch:object)=>canRecoverRepositorySignature(process,jobs,true,now,{...model,...patch});
+  assert.equal(eligible({uploadedAt:'2026-02-10T00:00:00Z'}),false);
+  assert.equal(eligible({contentSha256:undefined}),false);
+  assert.equal(eligible({}),true);
+  process.signatureProviderPreferences.TERMO='GOV_BR';
+  assert.equal(eligible({}),false);
+  process.signatureProviderPreferences.TERMO='ASTEN';
+ }
+});

@@ -50,7 +50,14 @@ type Publication = import('../types').ProcessData['acervo'];
 /** A dated work stays unavailable through every Portal route until release.
  * A scheduled release has to complete, even if the date has already passed. */
 export function fullWorkBlocked(a:Publication,now=new Date()):boolean {
-  return !!a && (a.publicationState==='SCHEDULED' || !publicationDue(a.publicationNotBefore,now));
+  if(!a)return false;
+  // Editing temporarily moves the date into the request. Keep the restriction
+  // until the signed choice is synchronized, including the revocation step.
+  const change=a.publicationChange;
+  if(change?.publicationNotBefore!==undefined &&
+    (change.status!=='COMPLETED'||change.publicationNotBefore!==a.publicationNotBefore))return true;
+  return a.publicationState==='SCHEDULED'||!publicationDue(a.publicationNotBefore,now)||
+    (a.publicationNotBefore!==undefined&&a.publicationState==='PENDING_SYNC');
 }
 
 /** Public projections expose the date, never the private full-work reference. */
@@ -62,7 +69,8 @@ export function activeEmbargoDate(a:Publication,now=new Date()){
 
 export function fullWorkBlockNotice(a:Publication,now=new Date()):string|undefined {
   if(!fullWorkBlocked(a,now))return;
-  const release=activeEmbargoDate(a,now);
+  const pending=a?.publicationChange?.publicationNotBefore;
+  const release=activeEmbargoDate(a,now)??(validPublicationDate(pending)&&!publicationDue(pending,now)?pending:undefined);
   return release ? embargoNotice(release) : 'O trabalho completo aguarda liberação para publicação.';
 }
 
