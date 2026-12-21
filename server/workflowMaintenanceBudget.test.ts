@@ -65,3 +65,49 @@ test('maintenance resumes repository workflow identity before dispatch and prese
  }
  const denied=await run({eligibilityDenied:true});assert.equal(denied.actions,0);assert.equal(denied.dispatches,0);assert.equal(denied.commits,1,'only existing maintenance housekeeping persists; no signature claim/error write');assert.equal(denied.process.astenSignatureIntent.attemptedAt,undefined);
 });
+
+test('renovação após conclusão retoma somente a solicitação bloqueada por modelo já revisado',async()=>{
+ const {recoverableTermRenewal}=await import('./workflow/automaticRepositorySignatureRecovery');
+ const {DocumentModelError}=await import('../src/utils/documentModelErrors');
+ const source=readFileSync(new URL('../server.ts',import.meta.url),'utf8');
+ const start=source.indexOf('async function sendRenewedTerm('),end=source.indexOf('\n}\n',source.indexOf('async function runWorkflowMaintenance('))+2;
+ const actor='student@example.invalid';
+ const request:any={id:'choice',status:'AWAITING_SIGNATURE',revision:8,requestedBy:actor,previousTermsDestroyedAt:'2026-03-01',
+   previousTermJobIds:['old'],publishFullWork:true,publishExpandedAbstract:false,publicationNotBefore:'2098-02-04'};
+ const p:any={id:'renewal',dataRevision:8,status:'CONCLUIDO',signatureProviderPreferences:{TERMO:'ASTEN'},
+   acervo:{submittedAt:'2026-02-01',authorizationConfirmedAt:'2026-03-01',publicationState:'PENDING_SYNC',publicationChange:request,
+    publishFullWork:true,publishExpandedAbstract:false,publicationNotBefore:request.publicationNotBefore}};
+ const model={activeVersion:3,uploadedAt:'2026-01-01',driveFileId:'reviewed',contentSha256:'a'.repeat(64)};
+ let sent=0,claims=0,access=true;
+ const jobs:any[]=[];
+ const ports:any={Date,DocumentModelError,currentSettings:{documentModels:{TERMO:model}},workflowPolicy:()=>({}),
+   configuredRoomReservationDepartmentEmail:()=>'',registrationDraftsStore:{},pruneDrafts:(s:any)=>s,pruneFinalizedEvaluationDrafts:()=>0,
+   evaluationDraftsStore:new Map(),legalHoldsStore:[],reminderRecordsStore:[],emailDeliveriesStore:[],signatureJobsStore:jobs,
+   processesStore:[p],workflowRunsStore:[],formArchiveJobsStore:[],legacyAcademicRecordsStore:[],selectConfirmedInvitationRecovery:()=>undefined,
+   automaticAstenEnabled:()=>true,recoverableTermRenewal,canAccessProcess:()=>access,isReservationAuthor:()=>true,
+   currentPublicationProcess:()=>true,publicationRequested:()=>true,safeRepositorySignatureError,
+   persistPortalStateDurably:async()=>{if(request.termModelFailure?.attemptedAt)claims++;},
+   createSignatureJob:async(process:any,type:string,email:string)=>{
+     if(model.activeVersion===3)throw new DocumentModelError('DOCUMENT_MODEL_CONTENT_CHANGED');
+     assert.equal(email,actor);assert.equal(claims,1);
+     const job={processId:process.id,documentType:type,provider:'ASTEN',status:'QUEUED',sourceDataRevision:8,id:'new'};
+     jobs.push(job);return job;
+   },acceptedAstenSignature:()=>true,dispatchSignatureJobAutomatically:async()=>{sent++;}};
+ runInNewContext(ts.transpile(source.slice(start,end),{target:ts.ScriptTarget.ES2022}),ports);
+ await assert.rejects(ports.sendRenewedTerm(p,actor),DocumentModelError);
+ assert.equal(request.termModelFailure.version,3);
+ await ports.runWorkflowMaintenance();
+ assert.equal(sent,0);
+ model.activeVersion++;
+ for(const edit of [(x:any)=>x.dataRevision++,(x:any)=>x.acervo.publicationWithdrawnAt='now',
+   (x:any)=>x.acervo.publicationNotBefore='2099-01-01',(x:any)=>x.signatureProviderPreferences.TERMO='GOV_BR',
+   (x:any)=>x.acervo.publicationChange.signatureJobId='old']){
+   const copy=structuredClone(p);edit(copy);
+   assert.equal(recoverableTermRenewal(copy,[],model as any,0),undefined);
+ }
+ assert.equal(recoverableTermRenewal(p,[],model as any,1),undefined);
+ assert.equal(recoverableTermRenewal(p,[{processId:p.id,documentType:'TERMO',sourceDataRevision:8} as any],model as any,0),undefined);
+ access=false;await ports.runWorkflowMaintenance();assert.equal(sent,0);
+ access=true;await ports.runWorkflowMaintenance();await ports.runWorkflowMaintenance();
+ assert.equal(sent,1);assert.equal(request.signatureJobId,'new');assert.equal(request.termModelFailure,undefined);
+});

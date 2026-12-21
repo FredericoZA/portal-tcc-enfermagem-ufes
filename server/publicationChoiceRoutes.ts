@@ -1,6 +1,8 @@
 import type { Express, Request, RequestHandler, Response } from 'express';
 import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
 import { recordedRestriction } from '../src/utils/publicationRestriction';
+import { DocumentModelError } from '../src/utils/documentModelErrors';
+import { safeRepositorySignatureError } from './workflow/automaticRepositorySignatureRecovery';
 import { randomUUID } from 'node:crypto';
 import type { AuditLog, ProcessData, SignatureJob } from '../src/types';
 import {
@@ -234,7 +236,7 @@ export function installPublicationChoiceRoutes(app: Pick<Express, 'get' | 'post'
             await ports.term(p, operator.email);
             request.lastError = undefined;
           } catch (error) {
-            request.lastError =
+            request.lastError = error instanceof DocumentModelError ? safeRepositorySignatureError(error).lastError :
               (error as { code?: string })?.code === 'LEGACY_PUBLICATION_SCOPE_RESTRICTED'
                 ? 'Este PDF não consta no conjunto histórico autorizado. A publicação permanece privada.'
                 : (error as { code?: string })?.code === 'PUBLICATION_CONTACTS_UNVERIFIED'

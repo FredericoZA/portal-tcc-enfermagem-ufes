@@ -1,3 +1,4 @@
+import { fullWorkBlocked,activeEmbargoDate } from '../src/utils/publicationDate';
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { normalizePersonName } from '../src/utils/personNameCase';
@@ -68,7 +69,11 @@ export function legacyAuthorization(provenance: Record<string, unknown>): Legacy
   if (normalized.includes('sim') && normalized.includes('nao')) return 'CONFLICT';
   return normalized.every(v => v === 'sim') ? 'AUTHORIZED' : 'DENIED';
 }
+function historicalConsent(record:LegacyAcademicRecord){
+  return (record.provenance.publicationProcess as ProcessData|undefined)?.acervo;
+}
 export function legacyFileIsPublic(record: LegacyAcademicRecord, file: LegacyAttachment): boolean {
+  if(file.kind==='TRABALHO_COMPLETO'&&fullWorkBlocked(historicalConsent(record)))return false;
   return legacyAuthorization(record.provenance) === 'AUTHORIZED' &&
     legacyHistoricalFileApproved(record, file) &&
     (file.kind === 'TRABALHO_COMPLETO' ? record.publishFullWork : file.kind === 'RESUMO_EXPANDIDO' && record.publishExpandedAbstract) && /^[a-f0-9]{64}$/.test(file.sha256 || '');
@@ -104,6 +109,7 @@ export function legacyPublicationScopeAllowed(record: LegacyAcademicRecord, proc
     ['RESUMO_EXPANDIDO',request?.publishExpandedAbstract??process.acervo.publishExpandedAbstract,process.acervo.resumoExpandidoFileId,process.acervo.resumoExpandidoSha256],
   ]) {
     if (!wanted) continue;
+    if(kind==='TRABALHO_COMPLETO'&&fullWorkBlocked(process.acervo))return false;
     const file=record.attachments.find(f=>f.kind===kind&&f.driveFileId===id&&f.sha256===sha);
     if (!file || !legacyHistoricalFileApproved(record,file)) return false;
   }
@@ -141,7 +147,7 @@ export function canonicalLegacyRecord(record: LegacyAcademicRecord): LegacyAcade
   const authorizationDecision = legacyAuthorization(record.provenance);
   const authorized = authorizationDecision === 'AUTHORIZED';
   const override=record.provenance.publicationOverride as any;
-  const publishFullWork = authorized && (!override||override.publishFullWork===true) && attachments.some(f => f.kind === 'TRABALHO_COMPLETO' && /^[a-f0-9]{64}$/.test(f.sha256) && legacyHistoricalFileApproved(record,f));
+  const publishFullWork = authorized && !fullWorkBlocked(historicalConsent(record)) && (!override||override.publishFullWork===true) && attachments.some(f => f.kind === 'TRABALHO_COMPLETO' && /^[a-f0-9]{64}$/.test(f.sha256) && legacyHistoricalFileApproved(record,f));
   const publishExpandedAbstract = authorized && (!override||override.publishExpandedAbstract===true) && attachments.some(f => f.kind === 'RESUMO_EXPANDIDO' && /^[a-f0-9]{64}$/.test(f.sha256) && legacyHistoricalFileApproved(record,f));
   const isPublic = publishFullWork || publishExpandedAbstract;
   const { examinadores, provenance } = legacy011Board(record);
@@ -216,7 +222,10 @@ export function mergeLegacyBatch(existing: LegacyAcademicRecord[], incoming: Leg
 export function publicLegacyAcademicView(r: LegacyAcademicRecord): PublicLegacyAcademicRecord {
   // The introductory catalog text is public metadata. Publication consent applies
   // to the attached full work / expanded abstract PDFs, never to this cell.
+  const consent=historicalConsent(r);
+  const release=activeEmbargoDate(consent);
   return {id:r.id,protocolo:r.protocolo,titulo:r.titulo,autores:r.autores,
+    ...(fullWorkBlocked(consent)?{fullWorkBlocked:true,...(release?{publicationNotBefore:release}:{})}:{}),
     orientador:r.orientador,
     ...legacyFacultyPresentation(r),resumo:r.resumo,
     palavrasChave:r.palavrasChave.map(normalizeAcademicKeyword).filter(word => /[\p{L}\p{N}]/u.test(word) && !/^nenhum(?:a)?$/i.test(word)),
