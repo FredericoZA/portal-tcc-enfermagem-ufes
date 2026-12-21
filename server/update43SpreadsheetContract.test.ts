@@ -49,7 +49,7 @@ test('etapa permanece disponível e planilhas removem decoração infantil', () 
   const progress = read('src/components/ProgressIndicator.tsx');
   const runtime = read('src/utils/portalTableDom.ts');
   assert.match(progress, /portal-progress-number/);
-  assert.match(progress, /function stageLabel/);
+  assert.match(progress, /function repositoryStage/);
   assert.doesNotMatch(progress, /<svg|circle/i);
   assert.doesNotMatch(runtime, /Progresso|portal-core-stage-label/);
 });

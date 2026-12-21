@@ -13,14 +13,13 @@ export function projectPublicCalendarData(snapshot:CalendarSnapshot):PublicCalen
  if(!Array.isArray(snapshot.processes))throw new Error('Calendário sem estado confirmado.');
  const processes=snapshot.processes.filter(p=>p.status!=='EM_RASCUNHO'&&isDefenseOnCalendar(p));
  const fallbackLocation=resolveInstallationProfile(snapshot.settings).defaultDefenseLocation;
- const ataJobsByProcess = new Map<string, SignatureJob[]>();
+ const jobsByProcess = new Map<string, SignatureJob[]>();
  for (const job of snapshot.signatureJobs ?? []) {
-  if (job.documentType !== 'ATA') continue;
-  const jobs = ataJobsByProcess.get(job.processId);
+  const jobs = jobsByProcess.get(job.processId);
   if (jobs) jobs.push(job);
-  else ataJobsByProcess.set(job.processId, [job]);
+  else jobsByProcess.set(job.processId, [job]);
  }
- return {processes:processes.map(p=>publicCalendarView(p,ataJobsByProcess.get(p.id))),googleEvents:processes.filter(p=>p.defesa.localStatus==='CONFIRMADO'&&!isDefenseReservationDeclined(p)).map(p=>({
+ return {processes:processes.map(p=>publicCalendarView(p,jobsByProcess.get(p.id))),googleEvents:processes.filter(p=>p.defesa.localStatus==='CONFIRMADO'&&!isDefenseReservationDeclined(p)).map(p=>({
   id:`gcal-${p.protocolo}`,portalTccProtocol:p.protocolo,summary:`Defesa de TCC - Apresentação: ${formatStudentsString(p.aluno1,p.aluno2,p.aluno3)}`,
   description:`Trabalho: ${p.titulo}\nOrientador: ${p.orientador?.nome||'Não definido'}${p.coorientador?`\nCoorientador: ${p.coorientador.nome}`:''}${p.banca?.length?`\nBanca: ${p.banca.map(b=>b.nome).join(', ')}`:''}\nProtocolo: ${p.protocolo}`,
   location:p.defesa.local||fallbackLocation,start:p.defesa.startAt,end:defenseEndAt(p.defesa.startAt),syncedAt:p.updatedAt||p.createdAt,

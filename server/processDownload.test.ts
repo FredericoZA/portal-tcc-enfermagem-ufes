@@ -89,3 +89,12 @@ test('o relatório administrativo segue o cartão do termo na consulta pública 
     }
   }
 });
+
+test('ZIP de participante e Master não inclui a monografia sob embargo',()=>{
+  for (const master of [false,true]) {
+    const input={...fixture(),readOnly:false,master};
+    assert.ok(!processFiles(input).some(file=>file.key==='TRABALHO_COMPLETO'));
+    delete input.process.acervo!.publicationNotBefore;
+    assert.ok(processFiles(input).some(file=>file.key==='TRABALHO_COMPLETO'));
+  }
+});

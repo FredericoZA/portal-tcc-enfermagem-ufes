@@ -1,6 +1,6 @@
 import {activeEmbargoDate,embargoNotice,publicationReleased} from '../src/utils/publicationDate';
 import {publicationDeclined} from '../src/utils/finalDeliveryPresentation';
-import {processPhase} from '../src/utils/documentSignatureState';
+import {repositoryStageFields} from '../src/utils/documentSignatureState';
 import {isDeepStrictEqual} from 'node:util';
 import type {LegacyAcademicRecord} from '../src/types/legacyArchive';
 import {legacyFileIsPublic,publicLegacyAcademicView} from './legacyArchive';
@@ -84,10 +84,7 @@ export function publicCalendarView(process: ProcessData, jobs: readonly Signatur
     id: process.protocolo,
     protocolo: process.protocolo,
     titulo: correctUppercaseTitlePassages(process.titulo || ''),
-    etapaAtual: process.etapaAtual,
-    displayPhase:processPhase(process,jobs),
-    ...(process.closureEmailPending ? {closureEmailPending:true} : {}),
-    status: process.status,
+    ...repositoryStageFields(process,jobs),
     aluno1: personName(process.aluno1),
     aluno2: personName(process.aluno2),
     ...(process.aluno3?{aluno3:personName(process.aluno3)}:{}),
@@ -155,12 +152,9 @@ export function publicRepositoryView(process: ProcessData, jobs: readonly Signat
     id: process.protocolo,
     protocolo: process.protocolo,
     titulo: correctUppercaseTitlePassages(process.titulo || ''),
-    etapaAtual: process.etapaAtual,
-    displayPhase: processPhase(process,jobs),
-    ...(process.closureEmailPending ? {closureEmailPending:true} : {}),
+    ...repositoryStageFields(process,jobs),
     ...(publicationDeclined(process) ? {publicationDeclined:true} : {}),
     ...(process.acervo?.submittedAt && !process.acervo.publishFullWork && !process.acervo.publishExpandedAbstract ? {termWaived:true} : {}),
-    status: process.status,
     aluno1: personName(process.aluno1),
     aluno2: personName(process.aluno2),
     ...(process.aluno3?{aluno3:personName(process.aluno3)}:{}),
@@ -292,7 +286,10 @@ export function buildPublicRepository(
     const abstract = acervo && abstractId && row.acervo.resumoExpandidoFileUrl && abstractId === acervo.publicExpandedAbstractFileId &&
       publicFileAuthorized(process, jobs, 'resumo-expandido')
       ? canonicalDriveOriginalLinks(abstractId, acervo.resumoExpandidoSha256)?.view : undefined;
-    return { ...row, acervo: { ...row.acervo, repositoryFullWorkDriveUrl: work, repositoryExpandedAbstractDriveUrl: abstract } };
+    const termAvailable = row.acervo.publicationNotBefore && jobs.some(job =>
+      job.documentType==='TERMO' && job.status==='ARCHIVED' && job.sourceDataRevision===process.dataRevision &&
+      job.driveSignedFileId && job.signedSha256);
+    return { ...row, acervo: { ...row.acervo, ...(termAvailable?{repositoryTermAvailable:true}:{}), repositoryFullWorkDriveUrl: work, repositoryExpandedAbstractDriveUrl: abstract } };
    }),
   ...[...legacyGroups.values()].flatMap(records => records.map(record => {
    const view = publicLegacyAcademicView(record);

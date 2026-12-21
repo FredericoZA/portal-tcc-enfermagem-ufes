@@ -1,5 +1,5 @@
 import {publicationAuthorizationVariables,termMatchesAuthorization} from './src/utils/publicationAuthorization';
-import {embargoNotice,publicationDateError,publicationDue,validPublicationDate} from './src/utils/publicationDate';
+import {fullWorkBlocked,activeEmbargoDate,embargoNotice,publicationDateError,publicationDue,validPublicationDate} from './src/utils/publicationDate';
 import {releaseScheduledPublications} from './server/workflow/scheduledPublication';
 import {documentChecklists, visibleSignatureCards} from './server/documentChecklists';
 import { isDeepStrictEqual } from 'node:util';
@@ -65,7 +65,7 @@ import {displayDefenseLocation,isManagedDefenseLocation,knownDefenseLocation,pro
 import {changeDefenseVenueCatalog,readDefenseVenueCatalog} from './server/workflow/defenseVenueCatalog';
 import {createPublicationDeclaration,prepareRegistrationSnapshot,renderRegistrationSnapshot,registrationSnapshotWithVenueNames,createBrandedTextPdf} from './server/documents/registrationSnapshot';
 import {beginProcessClosure,confirmClosureEmail,closureDates} from './server/workflow/processClosure';
-import {processWithDisplayPhase,documentSignatureCompleted,defenseAtaGenerated} from './src/utils/documentSignatureState';
+import {withoutBlockedWork,processWithDisplayPhase,documentSignatureCompleted,defenseAtaGenerated} from './src/utils/documentSignatureState';
 import {createReservationReceiptPdf,reservationReceiptPresentation} from './server/documents/reservationReceipt';
 import {renderReservationArchivePdf,renderReservationReceiptTemplate,reservationReceiptTemplate,type ReservationReceiptTemplate} from './server/documents/reservationReceiptTemplate';
 import {receiptDesign} from './src/utils/receiptDesign';
@@ -145,7 +145,7 @@ import { saveRegistrationDraft, pruneDrafts, DraftConflict } from './server/work
 import {CONTACT_CONFIRMATION_PATH, CONTACT_RESEND_INTERVAL_MS, contactConfirmationDigest, contactConfirmationPage, findContactCheck, prepareContactCheck} from './server/workflow/registrationContactVerification';
 import {REGISTRATION_CONTACT_FIELDS, draftContactAddresses, processContactAddresses, retainContactChecks, type RegistrationContactField} from './src/utils/registrationContactVerification';
 import { workflowPolicy } from './src/utils/workflowOperations';
-import { buildPublicRepository, publicCalendarView, publicEmbargo, publicInstitutionalContacts, publicLegacyProcessView, publicRepositoryView } from './server/publicViews';
+import { buildPublicRepository, publicCalendarView, publicInstitutionalContacts, publicLegacyProcessView, publicRepositoryView } from './server/publicViews';
 import { buildPublicIndicatorsFromState } from './server/publicIndicators';
 import type { RegistrationDraft, ReminderRecord } from './src/types/workflowOperations';
 import { buildAdvancedAnalytics, analyticsCsv } from './server/advancedAnalytics';
@@ -1456,13 +1456,18 @@ async function archiveStudioFormSubmission(process:ProcessData,form:any,submissi
 }
 async function createInstitutionalDossier(process:ProcessData,actorEmail:string,selectedTypes?:string[]):Promise<{zip:Buffer;fileName:string;manifestHash:string;included:number;missing:string[]}>{
   const zip=new JSZip();const files:Array<{path:string;sha256:string;bytes:number;kind:string}> = [];const missing:string[]=[];
+  // Do not put the protected PDF or a shortcut to it in the institutional ZIP.
+  if(fullWorkBlocked(process.acervo)){
+    process={...process,acervo:withoutBlockedWork(process.acervo)};
+    missing.push('Trabalho completo indisponível durante o embargo.');
+  }
   const publicAcademicRead={FULL_WORK:publicFileAuthorized(process,signatureJobsStore,'trabalho-completo'),EXPANDED_ABSTRACT:publicFileAuthorized(process,signatureJobsStore,'resumo-expandido')};
   const addBuffer=(filePath:string,buffer:Buffer,kind:string)=>{zip.file(filePath,buffer);files.push({path:filePath,sha256:createHash('sha256').update(buffer).digest('hex'),bytes:buffer.length,kind});};
   const processSnapshot=Buffer.from(JSON.stringify({...process,createdByEmail:process.createdByEmail},null,2),'utf8');addBuffer('00_MANIFESTO/processo.json',processSnapshot,'PROCESS_SNAPSHOT');
   const processLogs=auditLogsStore.filter(log=>log.processId===process.id).map(log=>JSON.stringify(log)).join('\n');addBuffer('00_MANIFESTO/auditoria.jsonl',Buffer.from(processLogs,'utf8'),'AUDIT_LOG');
   let accessToken='';try{accessToken=await getGoogleWorkspaceAccessToken();}catch{missing.push('Conexão Google indisponível para copiar os PDFs.');}
   const candidates:Array<{path:string;fileId?:string;kind:string;expected?:Parameters<typeof downloadDrivePdf>[2]}>=[
-    {path:`01_TRABALHO_COMPLETO/${process.acervo?.trabalhoCompletoFileName||'trabalho-completo.pdf'}`,fileId:process.acervo?.trabalhoCompletoFileId,kind:'FULL_WORK'},
+    ...(fullWorkBlocked(process.acervo)?[]:[{path:`01_TRABALHO_COMPLETO/${process.acervo?.trabalhoCompletoFileName||'trabalho-completo.pdf'}`,fileId:process.acervo?.trabalhoCompletoFileId,kind:'FULL_WORK'}]),
     {path:`02_RESUMO_EXPANDIDO/${process.acervo?.resumoExpandidoFileName||'resumo-expandido.pdf'}`,fileId:process.acervo?.resumoExpandidoFileId,kind:'EXPANDED_ABSTRACT'},
     {path:'03_CARTA_CONVITE/carta-convite.pdf',fileId:process.defesa.invitationDriveFileId,kind:'INVITATION',expected:{artifactType:'CONVITE',allowPublicRead:true}}
   ];
@@ -7109,16 +7114,20 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
     return Number.isSafeInteger(captured)&&captured>0&&await readPortalRuntimeRevision()===captured;
   };
 
+  function denyEmbargoedFile(res:express.Response,process:ProcessData|undefined,kind:string){
+    if(kind!=='trabalho-completo'||!fullWorkBlocked(process?.acervo))return false;
+    const release=activeEmbargoDate(process?.acervo);
+    res.setHeader('Cache-Control','private, no-store');
+    res.status(403).json({code:'FULL_WORK_EMBARGO',error:release?embargoNotice(release):'O trabalho completo aguarda liberação para publicação.'});
+    return true;
+  }
+
   app.get('/api/public/processes/:id/files/:kind/download',async(req,res)=>{
     if(!allowPublicDownload(req.ip||''))return res.status(429).json({error:'Limite temporário de downloads atingido. Tente novamente em instantes.'});
     const process=processesStore.find(item=>item.id===req.params.id||item.protocolo===req.params.id);
     const isFull=req.params.kind==='trabalho-completo';
     const isExpanded=req.params.kind==='resumo-expandido';
-    const release=isFull&&process&&publicEmbargo(process);
-    if(release){
-      res.setHeader('Cache-Control','private, no-store');
-      return res.status(403).json({code:'FULL_WORK_EMBARGO',error:embargoNotice(release)});
-    }
+    if(denyEmbargoedFile(res,process,req.params.kind))return;
     const allowed=publicFileAuthorized(process,signatureJobsStore,req.params.kind);
     if(!process||!allowed)return res.status(404).json({error:'Arquivo não encontrado.'});
     const fileId=isFull?process.acervo?.trabalhoCompletoFileId:isExpanded?process.acervo?.resumoExpandidoFileId:'';
@@ -7139,6 +7148,7 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
     const identity=getPortalIdentity(req)!;
     const process=publicationProcessById(String(req.params.id));
     if(!process||!(hasFullAdministration(identity.email)||canAccessProcess(identity.email,process.id))||(process.legacyRecord&&!hasFullAdministration(identity.email)))return res.status(404).json({error:'Arquivo não encontrado.'});
+    if(denyEmbargoedFile(res,process,req.params.kind))return;
     const fileId=req.params.kind==='trabalho-completo'?process.acervo?.trabalhoCompletoFileId:req.params.kind==='resumo-expandido'?process.acervo?.resumoExpandidoFileId:'';
     if(!fileId)return res.status(404).json({error:'Arquivo não encontrado.'});
     const expectedSha256=req.params.kind==='trabalho-completo'?process.acervo?.trabalhoCompletoSha256:process.acervo?.resumoExpandidoSha256;
@@ -7152,6 +7162,7 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
       const accessToken=await sourceFilesAccessToken(),artifactType=req.params.kind==='trabalho-completo'?'TRABALHO_COMPLETO':'RESUMO_EXPANDIDO';
       const file=await downloadSourceFile(accessToken,fileId,{processId:process.id,artifactType,allowPublicRead:publicFileAuthorized(process,signatureJobsStore,req.params.kind),expectedSha256});
       const current=publicationProcessById(String(req.params.id));
+      if(denyEmbargoedFile(res,current,req.params.kind))return;
       const currentFileId=req.params.kind==='trabalho-completo'?current?.acervo?.trabalhoCompletoFileId:current?.acervo?.resumoExpandidoFileId;
       const currentHash=req.params.kind==='trabalho-completo'?current?.acervo?.trabalhoCompletoSha256:current?.acervo?.resumoExpandidoSha256;
       if(!current||currentFileId!==fileId||currentHash!==expectedSha256||!(hasFullAdministration(identity.email)||canAccessProcess(identity.email,current.id)))return res.status(404).json({error:'Arquivo não encontrado.'});

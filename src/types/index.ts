@@ -222,6 +222,7 @@ export interface ProcessAcervoInfo {
   publishFullWork?: boolean;
   /** Native links confirmed by the public repository projection. */
   repositoryFullWorkDriveUrl?: string;
+  repositoryTermAvailable?: boolean;
   repositoryExpandedAbstractDriveUrl?: string;
   publishExpandedAbstract?: boolean;
   publicationNotBefore?: string;

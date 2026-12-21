@@ -12,11 +12,12 @@ test('Drive link resolver preserves authentication, process access and local PDF
  const bytes=Buffer.from('%PDF-1.4\nfixture for byte transfer test\n%%EOF');
  const hash=createHash('sha256').update(bytes).digest('hex'),key='d'.repeat(64);
  const p=structuredClone(DEMO_PROCESSES[0]);p.status='CONCLUIDO';p.defesa.localStatus='CONFIRMADO';p.defesa.invitationDriveFileId='local_review_'+key;p.defesa.invitationSentAt='2026-11-15T00:00:00Z';p.dataRevision=2;p.acervo={...p.acervo,submittedAt:'2026-11-15T00:00:00Z',authorizationConfirmedAt:'2026-11-15T00:00:00Z',publishFullWork:true,publishExpandedAbstract:false,publicationState:'PUBLIC',publicationSyncedAt:'2026-11-15T00:00:00Z',publicationWithdrawnAt:undefined,trabalhoCompletoFileId:'exact_drive_work_original_123',publicFullWorkFileId:'public-copy',trabalhoCompletoSha256:hash};
+ const blocked={...p,id:'embargo',protocolo:'TCC - 90007',acervo:{...p.acervo,publicationState:'SCHEDULED',publicationNotBefore:'2099-01-01'}};
  const jobs:any[]=[];
  await mkdir(path.join(directory,'arquivos-demonstrativos'));
  const file=path.join(directory,'arquivos-demonstrativos',key+'.pdf');await writeFile(file,bytes);
  await writeFile(path.join(directory,'arquivos-demonstrativos',key+'.json'),JSON.stringify({processId:p.id,artifactType:'CONVITE',fileName:'fixture.pdf',sha256:hash}));
- await writeFile(path.join(directory,'portal-state.json'),JSON.stringify({settings:INITIAL_SETTINGS,processes:[p],signatureJobs:jobs,auditLogs:[],memberships:[{id:'advisor-fixture',processId:p.id,email:p.orientador.email,roles:['ADVISOR'],active:true}],authorizedStudents:[{id:'access-advisor',email:p.orientador.email,nome:p.orientador.nome,active:true,origin:'TCC_FORM',processIds:[p.id]}]}));
+ await writeFile(path.join(directory,'portal-state.json'),JSON.stringify({settings:INITIAL_SETTINGS,processes:[p,blocked],signatureJobs:jobs,auditLogs:[],memberships:[{id:"advisor-blocked",processId:blocked.id,email:p.orientador.email,roles:["ADVISOR"],active:true},{id:'advisor-fixture',processId:p.id,email:p.orientador.email,roles:['ADVISOR'],active:true}],authorizedStudents:[{id:'access-advisor',email:p.orientador.email,nome:p.orientador.nome,active:true,origin:'TCC_FORM',processIds:[p.id,blocked.id]}]}));
  const port=49000+Math.floor(Math.random()*500),base=`http://127.0.0.1:${port}`,route=base+`/api/processes/${p.id}/documents/doc-convite/download`;
  let child:ReturnType<typeof spawn>|undefined;let startupLog='';
  const start=async()=>{
@@ -42,5 +43,15 @@ test('Drive link resolver preserves authentication, process access and local PDF
   assert.equal((await fetch(academic+'?delivery=drive-links',{headers:{'x-demo-user-email':'outsider@fixture.invalid'}})).status,404);
   assert.deepEqual(await (await fetch(academic+'?delivery=drive-links',{headers})).json(),{links:{view:'https://drive.google.com/file/d/exact_drive_work_original_123/view',download:'https://drive.google.com/uc?export=download&id=exact_drive_work_original_123'}});
   const opened=await fetch(academic+'?view=1',{headers,redirect:'manual'});assert.equal(opened.status,302);assert.equal(opened.headers.get('location'),'https://drive.google.com/file/d/exact_drive_work_original_123/view');
+  for(const suffix of ['','?view=1','?delivery=drive-links']){
+   for(const email of [undefined,p.orientador.email,INITIAL_SETTINGS.masterEmail]){
+    const url=base+(email?'/api/processes/embargo':'/api/public/processes/'+encodeURIComponent(blocked.protocolo))+'/files/trabalho-completo/download'+suffix;
+    const denied=await fetch(url,{headers:email?{'x-demo-user-email':email}:{},redirect:'manual'});
+    assert.equal(denied.status,403,url);
+    assert.equal(denied.headers.get('location'),null);
+    assert.match(denied.headers.get('cache-control')||'',/no-store/);
+    assert.equal((await denied.json()).code,'FULL_WORK_EMBARGO');
+   }
+  }
  }finally{await stop();await rm(directory,{recursive:true,force:true});}
 });

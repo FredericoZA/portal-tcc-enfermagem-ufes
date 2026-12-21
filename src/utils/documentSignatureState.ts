@@ -1,3 +1,4 @@
+import {fullWorkBlocked} from './publicationDate';
 import {validateSignatureRecipientRoles} from './signatureRecipientRoles';
 import type {ProcessData} from '../types';
 import type {SignatureJob} from '../types/signatures';
@@ -98,6 +99,22 @@ export function processPhase(p:ProcessData,jobs:readonly SignatureJob[]):number 
  return 10;
 }
 
+// All tables take their stage from the repository workflow, never from a percentage.
+export function repositoryStageFields(process:ProcessData,jobs:readonly SignatureJob[]){
+ return {
+   etapaAtual:process.etapaAtual,
+   status:process.status,
+   displayPhase:processPhase(process,jobs),
+   ...(process.closureEmailPending ? {closureEmailPending:true} : {}),
+ };
+}
+
+export function withoutBlockedWork(a:ProcessData['acervo']):ProcessData['acervo']{
+ if(!a||!fullWorkBlocked(a))return a;
+ const {trabalhoCompletoFileId,trabalhoCompletoFileUrl,repositoryFullWorkDriveUrl,publicFullWorkFileId,publicFullWorkFileUrl,publicationAuthorizationFileIds,...visible}=a;
+ return visible;
+}
+
 export function processWithDisplayPhase(p:ProcessData,jobs:SignatureJob[]):ProcessData {
  const process=processWithPendingAtaStage(p,jobs);
  const a=process.acervo;
@@ -105,5 +122,5 @@ export function processWithDisplayPhase(p:ProcessData,jobs:SignatureJob[]):Proce
  // Reconcile legacy display values without modifying authorizations on unrelated writes.
  const acervo=a?.submittedAt&&!a.publicationWithdrawnAt&&(!a.publicationState||a.publicationState==='NOT_REQUESTED')
    ? {...a,publicationState:requested?'PENDING_SYNC' as const:'NOT_REQUESTED' as const}:a;
- return {...process,acervo,displayPhase:processPhase(process,jobs),termWaived:Boolean(a?.submittedAt&&!requested)};
+ return {...process,acervo:withoutBlockedWork(acervo),...repositoryStageFields(process,jobs),termWaived:Boolean(a?.submittedAt&&!requested)};
 }

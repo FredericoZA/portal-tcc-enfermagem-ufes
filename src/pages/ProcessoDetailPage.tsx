@@ -1,5 +1,5 @@
 import {FullWorkPublicationField,AbstractPublicationField} from '../components/PublicationDateField';
-import {publicationDateError,embargoNotice,activeEmbargoDate,publicationDue} from '../utils/publicationDate';
+import {publicationDateError,embargoNotice,activeEmbargoDate,fullWorkBlocked} from '../utils/publicationDate';
 import {contactCheckLabel, type RegistrationContactField} from '../utils/registrationContactVerification';
 import {isEmailHeaderAddress} from '../utils/emailAddress';
 import { finalDeliveryBlocker } from '../utils/finalDeliveryGate';
@@ -850,6 +850,9 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
   const renderRepositoryAttachment = (kind: 'trabalho-completo' | 'resumo-expandido', fileName: string) => {
     const isFullWork = kind === 'trabalho-completo';
     const fileId = isFullWork ? process.acervo?.trabalhoCompletoFileId : process.acervo?.resumoExpandidoFileId;
+    if(isFullWork && fullWorkBlocked(process.acervo)){
+      return <p role="status" className="portal-instruction p-3 text-sm">{release ? embargoNotice(release) : 'O trabalho completo aguarda liberação para publicação.'}</p>;
+    }
     if (!fileName && !fileId) return null;
 
     const documentLabel = isFullWork ? 'trabalho completo' : 'resumo expandido';
@@ -1410,7 +1413,7 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
                   ) : <p className={repositoryAnswer}>Palavras-chave ainda não informadas.</p>}
                 </section>
                 {[
-                  {kind:'TRABALHO_COMPLETO',title:'Trabalho completo',url:publicationDue(process.acervo?.publicationNotBefore)?process.acervo?.trabalhoCompletoFileUrl:undefined},
+                  {kind:'TRABALHO_COMPLETO',title:'Trabalho completo',url:!fullWorkBlocked(process.acervo)?process.acervo?.trabalhoCompletoFileUrl:undefined},
                   {kind:'RESUMO_EXPANDIDO',title:'Resumo expandido',url:process.acervo?.resumoExpandidoFileUrl},
                   ...(privateLegacyData?.files.some(file=>file.kind==='DOCUMENTO_ACADEMICO')?[{kind:'DOCUMENTO_ACADEMICO',title:'Documento acadêmico',url:undefined}]:[]),
                 ].flatMap(definition=>{

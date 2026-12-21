@@ -1,6 +1,7 @@
 import type { ProcessData, ProcessDocument, ProcessRole, SignatureJob } from '../src/types';
 import type { LegacyAcademicRecord } from '../src/types/legacyArchive';
 import type { RepositoryDocumentAvailability } from '../src/utils/repositoryDocuments';
+import { fullWorkBlocked } from '../src/utils/publicationDate';
 import { canonicalDriveOriginalLinks } from './driveOriginalLinks';
 import { legacyAdministrativeRoutes, legacyFileIsPublic, publicLegacyAdministrativeDocuments } from './legacyArchive';
 import { publicAcademicDocuments } from './publicAcademicDocuments';
@@ -41,6 +42,7 @@ export function currentRepositoryDocuments(input:{
 
   for (const kind of ['trabalho-completo','resumo-expandido'] as const) {
     const isWork = kind === 'trabalho-completo';
+    if (isWork && fullWorkBlocked(process.acervo)) continue;
     const key = isWork ? 'docTccCompleto' : 'docResumoExpandido';
     const file = isWork ? process.acervo?.trabalhoCompletoFileId : process.acervo?.resumoExpandidoFileId;
     const hash = isWork ? process.acervo?.trabalhoCompletoSha256 : process.acervo?.resumoExpandidoSha256;

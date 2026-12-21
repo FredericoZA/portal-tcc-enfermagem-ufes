@@ -47,6 +47,12 @@ export function embargoNotice(release:string):string {
 
 type Publication = import('../types').ProcessData['acervo'];
 
+/** A dated work stays unavailable through every Portal route until release.
+ * A scheduled release has to complete, even if the date has already passed. */
+export function fullWorkBlocked(a:Publication,now=new Date()):boolean {
+  return !!a && (a.publicationState==='SCHEDULED' || !publicationDue(a.publicationNotBefore,now));
+}
+
 /** Public projections expose the date, never the private full-work reference. */
 export function activeEmbargoDate(a:Publication,now=new Date()){
   return a && !a.publicationWithdrawnAt && a.publicationState!=='WITHDRAWN' &&

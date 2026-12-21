@@ -1,3 +1,4 @@
+import {fullWorkBlocked} from '../utils/publicationDate';
 import { EmbargoNote } from '../components/EmbargoNote';
 import { displayParticipantInstitution, matchesParticipantInstitution } from '../utils/institutionName';
 import {academicName} from '../utils/personPresentation';
@@ -840,6 +841,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
       const driveUrl = repositoryDriveOriginalView(published[key]);
       if (driveUrl && documents[key] !== false) documents[key] = driveUrl;
     }
+    if(fullWorkBlocked(process.acervo))delete documents.docTccCompleto;
     return [process, documents];
   })), [repositoryProcesses,authorizedRepositoryDocuments]);
   const openRepositoryDocument = (path:string) => {
@@ -1334,7 +1336,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
       );
     };
 
-    const renderDefensesBodyCell = (colKey: string, proc: any, progress: any, defenseState: DefenseState, ev1: any, ev2: any) => {
+    const renderDefensesBodyCell = (colKey: string, proc: any, defenseState: DefenseState, ev1: any, ev2: any) => {
       const widthClass = `${getColWidthClass(colKey, defensesColumnWidths, colKey === 'resumo' ? 'w-[100px] min-w-[88px]' : 'min-w-[95px]')} ${getColumnWeightClass(colKey, defensesTextFormat)}`;
       const alignClass = defStyles.cellAlignClass;
 
@@ -1376,7 +1378,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
         case 'progresso':
           return (
             <td key="progresso" className={`${defStyles.cellPadClass} ${widthClass} ${alignClass} align-middle ${defStyles.borderClass} cursor-grab`}>
-              <ProgressIndicator percent={progress.percent} label={progress.label} textFormat={defensesTextFormat} />
+              <ProgressIndicator process={proc} />
             </td>
           );
         case 'titulo':
@@ -1520,7 +1522,6 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
         </thead>
         <tbody className="divide-y divide-slate-200">
           {listProcesses.map((proc) => {
-            const progress = proc.legacyRecord?{percent:100,label:'Registro histórico',color:'text-emerald-700'}:getProcessProgress(proc);
             const defenseState = getDefenseState(proc);
             const evalMembers = (proc.banca || []).filter(b => b.funcao !== 'ORIENTADOR');
             const ev1 = evalMembers[0];
@@ -1531,7 +1532,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
                 key={proc.id}
                 className={`transition-all duration-200 ${defStyles.rowZebraClass} ${defStyles.cellTextColorClass}`}
               >
-                {columnOrder.map((colKey) => renderDefensesBodyCell(colKey, proc, progress, defenseState, ev1, ev2))}
+                {columnOrder.map((colKey) => renderDefensesBodyCell(colKey, proc, defenseState, ev1, ev2))}
               </tr>
             );
           })}
@@ -2409,12 +2410,13 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
             );
           };
 
-          const renderAcervoBodyCell = (colKey: string, proc: ProcessData, progress: any, ev1: any, ev2: any) => {
+          const renderAcervoBodyCell = (colKey: string, proc: ProcessData, ev1: any, ev2: any) => {
             const widthClass = `${getColWidthClass(colKey, acervoColumnWidths, colKey === 'resumo' ? 'w-[100px] min-w-[88px]' : 'min-w-[95px]')} ${getColumnWeightClass(colKey, acervoTextFormat)}`;
             const alignClass = acervoStyles.cellAlignClass;
 
             if (isRepositoryDocumentKey(colKey)) {
-              const value = repositoryDocumentRows.get(proc)?.[colKey];
+              const blocked = colKey === 'docTccCompleto' && fullWorkBlocked(proc.acervo);
+              const value = blocked ? undefined : repositoryDocumentRows.get(proc)?.[colKey];
               const label = REPOSITORY_DOCUMENT_COLUMNS.find(column => column.key === colKey)!.label;
               const status = repositoryDocumentStatus(value);
               const driveUrl = repositoryDriveOriginalView(value);
@@ -2432,8 +2434,8 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
                         onClick={() => openRepositoryDocument(value)}>
                         <DocumentEnvelope status="available" />
                       </button>
-                    : <span className="portal-abstract-unavailable" role="img" title={`${label} · ${status}`}
-                        aria-label={`${label}. ${status}`}>
+                    : <span className="portal-abstract-unavailable" role="img" title={blocked ? 'TCC completo sob embargo' : `${label} · ${status}`}
+                        aria-label={blocked ? 'TCC completo sob embargo' : `${label}. ${status}`}>
                         <DocumentEnvelope status={status === 'Presente' ? 'available' : status === 'Ausente' ? 'absent' : 'restricted'} />
                       </span>}
                   {(colKey==='docTccCompleto'||colKey==='docTermo')&&<EmbargoNote compact process={proc}/>}
@@ -2464,7 +2466,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
               case 'progresso':
                 return (
                   <td key="progresso" className={`${acervoStyles.cellPadClass} ${widthClass} ${alignClass} align-middle ${acervoStyles.borderClass}`}>
-                    <ProgressIndicator percent={progress.percent} label={progress.label} textFormat={acervoTextFormat} />
+                    <ProgressIndicator process={proc} />
                   </td>
                 );
               case 'titulo':
@@ -2624,7 +2626,6 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
               </thead>
               <tbody className="divide-y divide-slate-200">
                 {records.map((proc) => {
-                  const progress = proc.legacyRecord?{percent:100,label:'Registro histórico',color:'text-emerald-700'}:getProcessProgress(proc);
                   const evalMembers = (proc.banca || []).filter(b => b.funcao !== 'ORIENTADOR');
                   const ev1 = evalMembers[0];
                   const ev2 = evalMembers[1];
@@ -2634,7 +2635,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, initialPublicTab
                       key={proc.id}
                       className={`${acervoStyles.rowZebraClass} hover:bg-slate-100/60 transition-colors ${acervoStyles.cellTextColorClass}`}
                     >
-                      {columnOrder.map((colKey) => renderAcervoBodyCell(colKey, proc, progress, ev1, ev2))}
+                      {columnOrder.map((colKey) => renderAcervoBodyCell(colKey, proc, ev1, ev2))}
                     </tr>
                   );
                 })}
