@@ -17,8 +17,9 @@ test('planilhas usam um único menu por coluna para ordenar e filtrar',()=>{
 test('progresso é apresentado como etapa diretamente pelo componente React',()=>{
   const progress=read('src/components/ProgressIndicator.tsx');
   const runtime=read('src/utils/portalTableDom.ts');
-  assert.match(progress,/function stageLabel/);
-  assert.match(progress,/`Etapa \$\{match\[1\]/);
+  assert.match(progress,/function repositoryStage/);
+  assert.match(progress,/PROCESS_PHASES/);
+  assert.equal(read('src/pages/HomePage.tsx').split('<ProgressIndicator process={proc}').length-1,2);
   assert.match(progress,/portal-progress-number/);
   assert.doesNotMatch(runtime,/Progresso|marker\.textContent/);
 });

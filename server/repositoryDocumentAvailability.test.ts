@@ -115,3 +115,37 @@ test('repository file status does not retry an authorization denial',async t=>{
   await assert.rejects(apiClient.getRepositoryDocumentAvailability(),{status:401});
   assert.equal(request.mock.callCount(),1);
 });
+
+import {fullWorkBlocked} from '../src/utils/publicationDate';
+import {processWithDisplayPhase} from '../src/utils/documentSignatureState';
+import {buildPublicRepository} from './publicViews';
+
+test('embargo impede atalhos e mantém o termo arquivado disponível',()=>{
+  const process=structuredClone(DEMO_PROCESSES[0]);
+  process.status='CONCLUIDO';
+  process.acervo={...process.acervo,publicationNotBefore:'2099-01-01',publicationState:'SCHEDULED',
+    publishFullWork:true,submittedAt:'2026-01-01',authorizationConfirmedAt:'2026-01-01',
+    trabalhoCompletoFileId:'private-fixture-work',trabalhoCompletoSha256:hash,
+    trabalhoCompletoFileUrl:'/private-fixture-work',repositoryFullWorkDriveUrl:'https://drive.google.com/file/d/private-fixture-work/view'};
+  const jobs=[{processId:process.id,documentType:'TERMO',sourceDataRevision:process.dataRevision,status:'ARCHIVED',
+    driveSignedFileId:'private-fixture-term',signedSha256:hash}] as SignatureJob[];
+  for(const access of [{master:true,participant:false},{master:false,participant:true},{master:false,participant:false}]){
+    const docs=currentRepositoryDocuments({...access,process,jobs,forms:[],documents:[],publicDocuments:[],roles:[],presidencyDeclaration:false});
+    assert.equal(docs.docTccCompleto,undefined);
+  }
+  assert.doesNotMatch(JSON.stringify(processWithDisplayPhase(process,jobs)),/private-fixture-work/);
+  assert.equal(publishedRepositoryDocuments(process).docTccCompleto,undefined);
+  const row=buildPublicRepository([process],[],jobs)[0];
+  assert.doesNotMatch(JSON.stringify(row),/private-fixture-|@/);
+  assert.deepEqual(publishedRepositoryDocuments(row as unknown as typeof process),
+    {docTermo:'/api/public/processes/'+encodeURIComponent(process.protocolo)+'/documents/doc-termo/download'});
+});
+
+test('embargo inclui o último dia em Brasília e aguarda sincronização',()=>{
+  const a={publicationNotBefore:'2029-01-01',publicationState:'PUBLIC'} as typeof DEMO_PROCESSES[number]['acervo'];
+  assert.equal(fullWorkBlocked(a,new Date('2029-01-01T02:59:59.999Z')),true);
+  const release=new Date('2029-01-01T03:00:00Z');
+  assert.equal(fullWorkBlocked(a,release),false);
+  assert.equal(fullWorkBlocked({...a,publicationState:'SCHEDULED'},release),true);
+  assert.equal(fullWorkBlocked({...a,publicationNotBefore:'invalid'},release),true);
+});

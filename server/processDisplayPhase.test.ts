@@ -66,3 +66,49 @@ test('a faixa termina em Concluído e nunca oferece o envio automático como eta
  assert.match(finished,/Processo concluído/);
  assert.match(finished,/aria-current="step" aria-label="Concluído\./);
 });
+
+import {repositoryStage} from '../src/components/ProgressIndicator';
+import {PROCESS_PHASES} from '../src/utils/processStagePresentation';
+import {DEMO_PROCESSES} from '../src/services/demoSeed';
+import {projectPublicCalendarData} from './publicCalendarData';
+import {buildPublicRepository} from './publicViews';
+
+test('as três tabelas acompanham a mesma revisão em todas as 12 etapas',()=>{
+ const p=structuredClone(DEMO_PROCESSES[0]);
+ p.defesa.localStatus='CONFIRMADO';
+ p.status='AGUARDANDO_ASSINATURA';
+ p.avaliacao={status:'CONCLUIDO'};
+ p.dataRevision=3;
+ delete p.acervo.submittedAt;
+ const jobs:any[]=[];
+ const check=(phase:number)=>{
+  const repository=buildPublicRepository([p],[],jobs)[0] as unknown as typeof p;
+  const calendar=projectPublicCalendarData({processes:[p],signatureJobs:jobs}).processes[0];
+  const mine=processWithDisplayPhase(p,jobs);
+  const stage=repositoryStage(repository);
+  assert.equal(repository.displayPhase,phase);
+  assert.deepEqual(repositoryStage(mine),stage);
+  assert.deepEqual(repositoryStage(calendar),stage);
+  if(phase<12)assert.equal(stage.text,phase+' · '+PROCESS_PHASES[phase-1].label);
+  return stage.text;
+ };
+ for(const [index,stage] of (['CADASTRO','AGENDAMENTO','CONVITE','DEFESA','AVALIACAO','ASSINATURA'] as const).entries()){
+  p.etapaAtual=stage;
+  check(index+1);
+ }
+ jobs.push({processId:p.id,documentType:'ATA',sourceDataRevision:2,status:'ARCHIVED',driveSignedFileId:'arquivo'});
+ check(7);
+ p.acervo={...p.acervo,submittedAt:'2026-12-15',publishFullWork:true};
+ check(8);
+ jobs.push({processId:p.id,documentType:'TERMO',sourceDataRevision:3,status:'SENT'});
+ check(9);
+ Object.assign(jobs[1],{status:'ARCHIVED',driveSignedFileId:'arquivo'});
+ check(10);
+ jobs.push({processId:p.id,documentType:'DECLARACAO',sourceDataRevision:3,status:'SENT'});
+ check(11);
+ jobs[2].status='SIGNED';
+ assert.equal(check(12),'Em encerramento');
+ p.status='CONCLUIDO';
+ assert.equal(check(12),'Concluído');
+ assert.equal(repositoryStage({...p,legacyRecord:true}).text,'Registro histórico');
+});

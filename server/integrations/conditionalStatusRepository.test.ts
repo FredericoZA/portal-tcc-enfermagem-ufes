@@ -172,6 +172,26 @@ test('catalog v2 isolates signature evidence and preserves the installed v1 cont
   assert.equal(catalog.revision, 7);
   assert.deepEqual(catalog.payload.repositorySignatures.map((job:{id:string}) => job.id), ['ata', 'term']);
   assert.deepEqual((await read(catalog.fingerprint)).rows[0], { ...catalog, payload: null });
+  await db.exec('reset role');
+  await db.exec(await readFile('supabase/migrations/20261221153924_repository_phase_evidence.sql','utf8'));
+  const updated = {...state,processes:[...state.processes,
+    {id:'active',status:'AGUARDANDO_ASSINATURA'}, {id:'closing',status:'CONCLUIDO',closureEmailPending:true},
+    {id:'draft',status:'EM_RASCUNHO'}],
+    signatureJobs:['ATA','TERMO','DECLARACAO'].map(documentType=>({documentType,processId:'active',status:'SENT',sourceDataRevision:3,
+      providerEnvelopeHash:'secret',artifactBase64:'secret',signers:[{role:'ADVISOR',email:'fixture@example.org',status:'WAITING',phone:'secret'}]}))};
+  await db.query("update public.portal_runtime_state set revision=8,payload=$1", [JSON.stringify({...updated,signatureJobs:[
+    ...updated.signatureJobs,{processId:'draft',documentType:'ATA',status:'SENT'},{processId:'active',documentType:'ATA',status:'CANCELED'}]})]);
+  for(const role of ['anon','authenticated']){
+   await db.exec('set role '+role);
+   await assert.rejects(read(), /permission denied/);
+   await db.exec('reset role');
+  }
+  await db.exec('set role service_role');
+  const phases=(await read(catalog.fingerprint)).rows[0];
+  assert.deepEqual(phases.payload.repositorySignatures.map((job:any)=>job.documentType),['ATA','TERMO','DECLARACAO']);
+  assert.equal(phases.payload.processes.find((p:any)=>p.id==='closing').closureEmailPending,true);
+  assert.doesNotMatch(JSON.stringify(phases.payload.repositorySignatures),/secret/);
+  assert.equal((await read(phases.fingerprint)).rows[0].payload,null);
   const installed = (await db.query<any>('select * from public.portal_read_repository_projection_v1()')).rows[0];
   assert.equal(installed.payload.repositorySignatures, undefined);
  } finally {

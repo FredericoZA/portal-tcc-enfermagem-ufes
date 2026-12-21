@@ -16,8 +16,7 @@ import {
   formatProfessorName,
   formatStudentsString,
   normalizeEmail,
-  getProcessProgress,
-  getStepNumberLabel
+  getProcessProgress
 } from '../utils/formatters';
 import {correctUppercaseTitlePassages} from '../utils/reviewedTccTitle';
 import { TableScrollWrapper } from '../components/TableScrollWrapper';
@@ -28,7 +27,7 @@ import { loadTableConfig, ColumnDef } from '../components/TableColumnSelectorPan
 import { HeaderSettingsPopover } from '../components/HeaderSettingsPopover';
 import { SearchPopover } from '../components/SearchPopover';
 import { TccAbstractPopover } from '../components/TccAbstractPopover';
-import { ProgressIndicator } from '../components/ProgressIndicator';
+import { ProgressIndicator, repositoryStage } from '../components/ProgressIndicator';
 import {
   TableTextFormat,
   DEFAULT_TABLE_TEXT_FORMAT,
@@ -58,17 +57,7 @@ import {
   RotateCcw
 } from 'lucide-react';
 import { resolveInstallationProfile } from '../utils/installationProfile';
-import { getPortalToneStyle, PORTAL_SEMANTIC_COLORS } from '../utils/portalSemanticTokens';
-
-function getTableStage(proc: Pick<ProcessData, 'status' | 'etapaAtual' | 'displayPhase' | 'closureEmailPending'>) {
-  if (!proc.closureEmailPending && (proc.status === 'CONCLUIDO' || proc.etapaAtual === 'CONCLUIDO')) {
-    return { text: 'Concluído', title: 'Processo concluído', completed: true };
-  }
-  const progress = getProcessProgress(proc);
-  const stageNumber = getStepNumberLabel(progress.label).replace('Fase ', '');
-  if (!stageNumber) return { text: progress.label, title: progress.label, completed: false };
-  return { text: proc.displayPhase ? stageNumber+' · '+progress.label.split(': ')[1] : stageNumber, title: progress.label, completed: false };
-}
+import { PORTAL_SEMANTIC_COLORS } from '../utils/portalSemanticTokens';
 
 interface MeusProcessosPageProps {
   onSelectProcess: (processId: string) => void;
@@ -389,7 +378,7 @@ export const MeusProcessosPage: React.FC<MeusProcessosPageProps> = ({
           switch (k) {
             case 'protocolo': return `"${p.protocolo}"`;
             case 'defesaDataHora': return `"${p.defesa?.startAt ? `${formatDateNumericWithWeekday(p.defesa.startAt)} ${formatTime24h(p.defesa.startAt)}` : 'A definir'}"`;
-            case 'progresso': return `"${getTableStage(p).text}"`;
+            case 'progresso': return `"${repositoryStage(p).text}"`;
             case 'titulo': return `"${correctUppercaseTitlePassages(p.titulo || '').replace(/"/g, '""')}"`;
             case 'aluno1': return `"${cleanPersonName(p.aluno1?.nome || '').replace(/"/g, '""')}"`;
             case 'aluno2':
@@ -495,19 +484,9 @@ export const MeusProcessosPage: React.FC<MeusProcessosPageProps> = ({
           </td>
         );
       case 'progresso': {
-        const stage = getTableStage(proc);
         return (
           <td key="progresso" className={`${styles.cellPadClass} ${widthClass} text-center align-middle ${styles.borderClass}`}>
-            <span
-              className={stage.completed
-                ? 'inline-flex whitespace-nowrap rounded-full border px-1.5 py-0.5 text-[11px] font-bold'
-                : 'portal-stage-number inline-flex min-w-[24px] items-center justify-center text-[11px] font-semibold tabular-nums text-slate-600'}
-              style={stage.completed ? getPortalToneStyle('signed') : undefined}
-              title={stage.title}
-              aria-label={stage.title}
-            >
-              {stage.text || '—'}
-            </span>
+            <ProgressIndicator process={proc} />
           </td>
         );
       }

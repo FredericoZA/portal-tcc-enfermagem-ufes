@@ -7,7 +7,7 @@ import { administrativeDocumentLabels, administrativeDownloadOptions, administra
 import { formatDateNumeric, formatTime24h, normalizeEmail } from './formatters';
 import { displayParticipantInstitution } from './institutionName';
 import { normalizeAcademicKeyword } from './academicTextCase';
-import { embargoNotice, publicationDue, activeEmbargoDate } from './publicationDate';
+import { embargoNotice, fullWorkBlocked, activeEmbargoDate } from './publicationDate';
 import { participantRole } from './officialParticipants';
 import type { TableExportSnapshot } from './tableExportFiles';
 
@@ -82,12 +82,13 @@ export function processFiles(input:ProcessExportSource):ProcessFile[]{
     ['TRABALHO_COMPLETO','trabalho-completo',a?.trabalhoCompletoFileId,a?.trabalhoCompletoFileUrl],
     ['RESUMO_EXPANDIDO','resumo-expandido',a?.resumoExpandidoFileId,a?.resumoExpandidoFileUrl],
   ] as const){
+    if(key==='TRABALHO_COMPLETO' && fullWorkBlocked(a))continue;
     if(originals?.some(item=>item.kind===key))continue;
     const entry={key,title:academicLabels[key],section:'acervo' as const,detail:readOnly?available:'Arquivo do repositório'};
     if(p.legacyRecord){
       const index=legacyIndex(url,p.id,false);
       if(index!==undefined)files.push({...entry,source:{kind:'legacyPublicFile',index}});
-    }else if(readOnly ? url && (key==='RESUMO_EXPANDIDO'||publicationDue(a?.publicationNotBefore)) : id){
+    }else if(readOnly ? url : id){
       files.push({...entry,source:{kind:'academic',file}});
     }
   }

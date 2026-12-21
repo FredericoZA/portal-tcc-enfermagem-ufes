@@ -1,3 +1,4 @@
+import {fullWorkBlocked} from './publicationDate';
 import type {ProcessData} from '../types';
 
 export interface RepositorySubmissionFields {
@@ -21,7 +22,8 @@ export function repositorySubmissionConfirmed(previous:ProcessData,current:Proce
     &&Boolean(saved.publishExpandedAbstract)===fields.publishExpandedAbstract
     &&saved.publicationNotBefore===fields.publicationNotBefore
     &&saved.workType===fields.workType
-    &&saved.trabalhoCompletoFileId===previous.acervo?.trabalhoCompletoFileId
+    &&(saved.trabalhoCompletoFileId===previous.acervo?.trabalhoCompletoFileId ||
+       (fullWorkBlocked(saved)&&!saved.trabalhoCompletoFileId&&Boolean(saved.trabalhoCompletoSha256&&saved.trabalhoCompletoVersion)))
     &&saved.resumoExpandidoFileId===previous.acervo?.resumoExpandidoFileId
     &&saved.trabalhoCompletoSha256===previous.acervo?.trabalhoCompletoSha256
     &&saved.trabalhoCompletoVersion===previous.acervo?.trabalhoCompletoVersion

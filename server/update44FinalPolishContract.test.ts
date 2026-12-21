@@ -27,8 +27,8 @@ test('cabeçalhos usam somente o runtime estrutural canônico',()=>{
 test('Meus TCCs usa Etapa em vez de progresso percentual',()=>{
   const p=read('src/pages/MeusProcessosPage.tsx');
   assert.match(p,/key: 'progresso', label: 'Etapa'/);
-  assert.match(p,/portal-stage-number/);
-  assert.match(p,/stageNumber = getStepNumberLabel/);
+  assert.match(read('src/components/ProgressIndicator.tsx'),/portal-stage-number/);
+  assert.match(p,/<ProgressIndicator process=\{proc\}/);
 });
 
 test('popup e logs preservam o contrato canônico na release 1.0.78',()=>{
