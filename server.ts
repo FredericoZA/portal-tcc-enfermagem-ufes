@@ -1,5 +1,5 @@
 import {publicationAuthorizationVariables,termMatchesAuthorization} from './src/utils/publicationAuthorization';
-import {fullWorkBlocked,activeEmbargoDate,embargoNotice,publicationDateError,publicationDue,validPublicationDate} from './src/utils/publicationDate';
+import {fullWorkBlocked,fullWorkBlockNotice,publicationDateError,publicationDue,validPublicationDate} from './src/utils/publicationDate';
 import {releaseScheduledPublications} from './server/workflow/scheduledPublication';
 import {documentChecklists, visibleSignatureCards} from './server/documentChecklists';
 import { isDeepStrictEqual } from 'node:util';
@@ -7120,10 +7120,10 @@ export async function createPortalApp({isolatedReads=false}:{isolatedReads?:bool
   };
 
   function denyEmbargoedFile(res:express.Response,process:ProcessData|undefined,kind:string){
-    if(kind!=='trabalho-completo'||!fullWorkBlocked(process?.acervo))return false;
-    const release=activeEmbargoDate(process?.acervo);
+    const error=kind==='trabalho-completo' ? fullWorkBlockNotice(process?.acervo) : undefined;
+    if(!error)return false;
     res.setHeader('Cache-Control','private, no-store');
-    res.status(403).json({code:'FULL_WORK_EMBARGO',error:release?embargoNotice(release):'O trabalho completo aguarda liberação para publicação.'});
+    res.status(403).json({code:'FULL_WORK_EMBARGO',error});
     return true;
   }
 

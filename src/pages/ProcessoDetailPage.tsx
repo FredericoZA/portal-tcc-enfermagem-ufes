@@ -1,5 +1,5 @@
 import {FullWorkPublicationField,AbstractPublicationField} from '../components/PublicationDateField';
-import {publicationDateError,embargoNotice,activeEmbargoDate,fullWorkBlocked} from '../utils/publicationDate';
+import {publicationDateError,fullWorkBlockNotice} from '../utils/publicationDate';
 import {contactCheckLabel, type RegistrationContactField} from '../utils/registrationContactVerification';
 import {isEmailHeaderAddress} from '../utils/emailAddress';
 import { finalDeliveryBlocker } from '../utils/finalDeliveryGate';
@@ -601,7 +601,7 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
   const repositoryKeywords = readOnly
     ? (privateLegacyData?.palavrasChave ?? process.acervo?.palavrasChave ?? []).map(normalizeAcademicKeyword).filter(Boolean)
     : [];
-  const release=activeEmbargoDate(process.acervo);
+  const workNotice=fullWorkBlockNotice(process.acervo);
   const repositoryAnswer = 'min-w-0 rounded-lg border border-[var(--portal-border)] bg-[var(--portal-surface-inner)] p-3 text-sm [overflow-wrap:anywhere]';
   const isAcervoSubmitted = Boolean(process.acervo?.submittedAt);
   const visibleTabs = ([
@@ -850,29 +850,43 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
   const renderRepositoryAttachment = (kind: 'trabalho-completo' | 'resumo-expandido', fileName: string) => {
     const isFullWork = kind === 'trabalho-completo';
     const fileId = isFullWork ? process.acervo?.trabalhoCompletoFileId : process.acervo?.resumoExpandidoFileId;
-    if(isFullWork && fullWorkBlocked(process.acervo)){
-      return <p role="status" className="portal-instruction p-3 text-sm">{release ? embargoNotice(release) : 'O trabalho completo aguarda liberação para publicação.'}</p>;
-    }
-    if (!fileName && !fileId) return null;
+    const notice = isFullWork ? workNotice : undefined;
+    if (!fileName && !fileId && !notice) return null;
 
     const documentLabel = isFullWork ? 'trabalho completo' : 'resumo expandido';
-    const downloadUrl = `/api/processes/${encodeURIComponent(process.id)}/files/${kind}/download`;
+    const access = async (action: 'view' | 'download') => {
+      if (notice) {
+        portalNotice(notice);
+        return;
+      }
+      if (action === 'view') return openAcademicDocument(kind);
+      const scope = legacyAccessScope.current;
+      try {
+        const file = await apiClient.downloadProcessAcademicFile(process.id, kind);
+        if (scope === legacyAccessScope.current) savePortalDocument(file);
+      } catch (error) {
+        if (scope === legacyAccessScope.current) {
+          portalNotice(error instanceof Error ? error.message : 'Não foi possível baixar o arquivo.');
+        }
+      }
+    };
     return (
       <div className="portal-repository-file-attachment flex items-center gap-2">
         <p className="m-0 min-w-0 text-[11px] font-semibold text-[var(--portal-brand-header)] [overflow-wrap:anywhere]">
           {fileName || (isFullWork ? 'Trabalho completo (PDF)' : 'Resumo expandido (PDF)')}
         </p>
-        {fileId && (
+        {(fileId || notice) && (
           <div className="flex shrink-0 gap-2">
-            <a className="portal-toolbar-icon-button hover:bg-[var(--portal-brand-sage)]" href={`${downloadUrl}?view=1`} target="_blank" rel="noopener noreferrer"
-              aria-label={`Ver PDF do ${documentLabel}`} title={`Ver PDF do ${documentLabel}`}
-              onClick={(event) => { event.preventDefault(); void openAcademicDocument(kind); }}>
+            <button type="button" className="portal-toolbar-icon-button hover:bg-[var(--portal-brand-sage)]"
+              aria-label={`Ver PDF do ${documentLabel}`} title={notice || `Ver PDF do ${documentLabel}`}
+              onClick={() => void access('view')}>
               <Eye className="h-4 w-4" aria-hidden="true" />
-            </a>
-            <a className="portal-toolbar-icon-button hover:bg-[var(--portal-brand-sage)]" href={downloadUrl} target="_blank" rel="noreferrer"
-              aria-label={`Baixar PDF do ${documentLabel}`} title={`Baixar PDF do ${documentLabel}`}>
+            </button>
+            <button type="button" className="portal-toolbar-icon-button hover:bg-[var(--portal-brand-sage)]"
+              aria-label={`Baixar PDF do ${documentLabel}`} title={notice || `Baixar PDF do ${documentLabel}`}
+              onClick={() => void access('download')}>
               <Download className="h-4 w-4" aria-hidden="true" />
-            </a>
+            </button>
           </div>
         )}
       </div>
@@ -1413,14 +1427,14 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
                   ) : <p className={repositoryAnswer}>Palavras-chave ainda não informadas.</p>}
                 </section>
                 {[
-                  {kind:'TRABALHO_COMPLETO',title:'Trabalho completo',url:!fullWorkBlocked(process.acervo)?process.acervo?.trabalhoCompletoFileUrl:undefined},
+                  {kind:'TRABALHO_COMPLETO',title:'Trabalho completo',url:!workNotice?process.acervo?.trabalhoCompletoFileUrl:undefined},
                   {kind:'RESUMO_EXPANDIDO',title:'Resumo expandido',url:process.acervo?.resumoExpandidoFileUrl},
                   ...(privateLegacyData?.files.some(file=>file.kind==='DOCUMENTO_ACADEMICO')?[{kind:'DOCUMENTO_ACADEMICO',title:'Documento acadêmico',url:undefined}]:[]),
                 ].flatMap(definition=>{
                   const originals=privateLegacyData?.files.filter(file=>file.kind===definition.kind)||[];
                   return originals.length?originals.map(file=>({...definition,url:file.downloadUrl,fileName:file.fileName,privateIndex:file.index,isPublic:file.isPublic})):[{...definition,fileName:undefined,privateIndex:undefined,isPublic:Boolean(definition.url)}];
                 }).map(file=>{
-                  const embargo = file.kind === 'TRABALHO_COMPLETO' && release ? embargoNotice(release) : undefined;
+                  const embargo = file.kind === 'TRABALHO_COMPLETO' ? workNotice : undefined;
                   const restrictedOriginal = file.privateIndex !== undefined && !file.isPublic;
                   return <section key={`${file.kind}-${file.privateIndex??'public'}`} className="portal-tcc-document-card flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4">
                   <div className="min-w-0">
@@ -1450,7 +1464,7 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
                 {repositoryReopenNotice&&<aside role="status" className="portal-instruction p-3 text-sm"><p>{repositoryReopenNotice}</p><button type="button" disabled={isSubmittingAcervo} className="portal-action mt-2" onClick={()=>void retryRepositoryDocuments()}>Atualizar documentos</button></aside>}
                 {!isAcervoSubmitted&&!publicationEditing&&deliveryBlocker&&<p role="status" className="portal-instruction p-3 text-sm">{deliveryBlocker.error}</p>}
                 {!isAcervoSubmitted&&!publicationEditing&&!deliveryBlocker&&<aside role="status" className="portal-instruction mx-auto w-fit max-w-[calc(100%_-_1rem)] p-3 text-left text-sm sm:max-w-[calc(100%_-_2rem)]"><p className="font-semibold">Orientações</p><ul className="mt-1 list-disc space-y-1 pl-5">{ataIsArchived&&<li>A entrega final está liberada. Qualquer um dos autores pode enviar os documentos.</li>}<li>Preencha o resumo e as palavras-chave e anexe o PDF do trabalho completo. O envio do TCC é obrigatório.</li><li>Para o TCC, escolha “Não autorizar”, “Autorizar” ou “Autorizar com embargo”. O resumo expandido tem autorização independente, sem embargo.</li><li>Confirme a entrega. O termo incluirá somente os arquivos autorizados. Se nenhum for autorizado, não haverá termo. Quando houver termo, a Asten enviará o pedido de assinatura aos autores e ao orientador. Cada signatário deverá assinar pelo link recebido.</li></ul></aside>}
-                <fieldset disabled={acervoFieldsLocked} className={`portal-repository-grid ${acervoFieldsLocked?'portal-repository-locked':''}`}>
+                <div className={`portal-repository-grid ${acervoFieldsLocked?'portal-repository-locked':''}`}>
                                   {/* Card 2: Resumo Síntese */}
                   <div className="bg-white p-3 rounded-xl border border-slate-200/90 shadow-2xs space-y-3">
                     <div className="flex items-center justify-between">
@@ -1466,7 +1480,7 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
 
                     <textarea
                       required
-                      disabled={!ataIsArchived||publicationEditing} value={acervoResumo}
+                      disabled={acervoFieldsLocked||!ataIsArchived||publicationEditing} value={acervoResumo}
                       aria-label="Resumo síntese do TCC"
                       aria-describedby="acervo-resumo-limit"
                       maxLength={2000}
@@ -1490,7 +1504,7 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
                       </span>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-5 gap-2">{Array.from({length:5},(_,index)=><input key={index} aria-label={`Palavra-chave ${index+1}`} required disabled={!ataIsArchived||publicationEditing} className="portal-input" value={acervoKeywords.split(',')[index]||''} onChange={event=>{editingSectionRef.current='acervo';const words=Array.from({length:5},(_,i)=>acervoKeywords.split(',')[i]||'');words[index]=event.target.value.replaceAll(',','');setAcervoKeywords(words.join(','));}}/>)}</div>
+                    <div className="grid grid-cols-1 sm:grid-cols-5 gap-2">{Array.from({length:5},(_,index)=><input key={index} aria-label={`Palavra-chave ${index+1}`} required disabled={acervoFieldsLocked||!ataIsArchived||publicationEditing} className="portal-input" value={acervoKeywords.split(',')[index]||''} onChange={event=>{editingSectionRef.current='acervo';const words=Array.from({length:5},(_,i)=>acervoKeywords.split(',')[i]||'');words[index]=event.target.value.replaceAll(',','');setAcervoKeywords(words.join(','));}}/>)}</div>
                     {/* Preview of Tags */}
                     {acervoKeywords.trim() && (
                       <div className="flex flex-wrap justify-center gap-1.5 pt-1">
@@ -1547,7 +1561,7 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
                   </div>
 
 
-                </fieldset>
+                </div>
                 <div className="space-y-3">
                   {restriction && <aside role="status" className="portal-instruction p-4 text-sm">
                     <strong>{restriction.heading}</strong>

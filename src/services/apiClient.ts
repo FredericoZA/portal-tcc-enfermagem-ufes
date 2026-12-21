@@ -314,6 +314,8 @@ export const apiClient = {
     return fetchApi<DriveDocumentAccess>(u.pathname+u.search);
   },
   getDocumentDriveLinks:(processId:string,documentId:string)=>fetchApi<DriveDocumentAccess>(`/api/processes/${encodeURIComponent(processId)}/documents/${encodeURIComponent(documentId)}/download?delivery=drive-links`),
+  downloadProcessAcademicFile:(processId:string,kind:'trabalho-completo'|'resumo-expandido')=>
+    downloadApiFile(`/api/processes/${encodeURIComponent(processId)}/files/${kind}/download`),
   getProcessAcademicDriveLinks:(processId:string,kind:'trabalho-completo'|'resumo-expandido')=>fetchApi<DriveDocumentAccess>(`/api/processes/${encodeURIComponent(processId)}/files/${kind}/download?delivery=drive-links`),
   getLegacyAcademicDriveLinks:(id:string,index:number)=>fetchApi<DriveDocumentAccess>(`/api/admin/legacy-academic-records/${encodeURIComponent(id)}/files/${index}/download?delivery=drive-links`),
   getLegacyAdministrativeDriveLinks:(id:string,index:number)=>fetchApi<DriveDocumentAccess>(`/api/admin/legacy-academic-records/${encodeURIComponent(id)}/documents/${index}/download?delivery=drive-links`),

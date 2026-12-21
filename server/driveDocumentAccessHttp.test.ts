@@ -50,7 +50,10 @@ test('Drive link resolver preserves authentication, process access and local PDF
     assert.equal(denied.status,403,url);
     assert.equal(denied.headers.get('location'),null);
     assert.match(denied.headers.get('cache-control')||'',/no-store/);
-    assert.equal((await denied.json()).code,'FULL_WORK_EMBARGO');
+    assert.deepEqual(await denied.json(),{
+      code:'FULL_WORK_EMBARGO',
+      error:'Embargo de publicação até 31/12/2098 (inclusive). Acesso público permitido somente a partir de 01/01/2099 (horário de Brasília).'
+    });
    }
   }
  }finally{await stop();await rm(directory,{recursive:true,force:true});}
