@@ -1457,17 +1457,22 @@ async function archiveStudioFormSubmission(process:ProcessData,form:any,submissi
 async function createInstitutionalDossier(process:ProcessData,actorEmail:string,selectedTypes?:string[]):Promise<{zip:Buffer;fileName:string;manifestHash:string;included:number;missing:string[]}>{
   const zip=new JSZip();const files:Array<{path:string;sha256:string;bytes:number;kind:string}> = [];const missing:string[]=[];
   // Do not put the protected PDF or a shortcut to it in the institutional ZIP.
-  if(fullWorkBlocked(process.acervo)){
+  const blocked=fullWorkBlocked(process.acervo);
+  const hiddenIds=blocked?[process.acervo?.trabalhoCompletoFileId,process.acervo?.publicFullWorkFileId].filter((id):id is string=>Boolean(id)):[];
+  if(blocked){
     process={...process,acervo:withoutBlockedWork(process.acervo)};
     missing.push('Trabalho completo indisponível durante o embargo.');
   }
   const publicAcademicRead={FULL_WORK:publicFileAuthorized(process,signatureJobsStore,'trabalho-completo'),EXPANDED_ABSTRACT:publicFileAuthorized(process,signatureJobsStore,'resumo-expandido')};
   const addBuffer=(filePath:string,buffer:Buffer,kind:string)=>{zip.file(filePath,buffer);files.push({path:filePath,sha256:createHash('sha256').update(buffer).digest('hex'),bytes:buffer.length,kind});};
   const processSnapshot=Buffer.from(JSON.stringify({...process,createdByEmail:process.createdByEmail},null,2),'utf8');addBuffer('00_MANIFESTO/processo.json',processSnapshot,'PROCESS_SNAPSHOT');
-  const processLogs=auditLogsStore.filter(log=>log.processId===process.id).map(log=>JSON.stringify(log)).join('\n');addBuffer('00_MANIFESTO/auditoria.jsonl',Buffer.from(processLogs,'utf8'),'AUDIT_LOG');
+  const processLogs=auditLogsStore.filter(log=>log.processId===process.id)
+    .map(log=>JSON.stringify(log,(_key,value)=>typeof value==='string'
+      ?hiddenIds.reduce((text,id)=>text.replaceAll(id,'[embargo]'),value):value)).join('\n');
+  addBuffer('00_MANIFESTO/auditoria.jsonl',Buffer.from(processLogs,'utf8'),'AUDIT_LOG');
   let accessToken='';try{accessToken=await getGoogleWorkspaceAccessToken();}catch{missing.push('Conexão Google indisponível para copiar os PDFs.');}
   const candidates:Array<{path:string;fileId?:string;kind:string;expected?:Parameters<typeof downloadDrivePdf>[2]}>=[
-    ...(fullWorkBlocked(process.acervo)?[]:[{path:`01_TRABALHO_COMPLETO/${process.acervo?.trabalhoCompletoFileName||'trabalho-completo.pdf'}`,fileId:process.acervo?.trabalhoCompletoFileId,kind:'FULL_WORK'}]),
+    ...(blocked?[]:[{path:`01_TRABALHO_COMPLETO/${process.acervo?.trabalhoCompletoFileName||'trabalho-completo.pdf'}`,fileId:process.acervo?.trabalhoCompletoFileId,kind:'FULL_WORK'}]),
     {path:`02_RESUMO_EXPANDIDO/${process.acervo?.resumoExpandidoFileName||'resumo-expandido.pdf'}`,fileId:process.acervo?.resumoExpandidoFileId,kind:'EXPANDED_ABSTRACT'},
     {path:'03_CARTA_CONVITE/carta-convite.pdf',fileId:process.defesa.invitationDriveFileId,kind:'INVITATION',expected:{artifactType:'CONVITE',allowPublicRead:true}}
   ];
