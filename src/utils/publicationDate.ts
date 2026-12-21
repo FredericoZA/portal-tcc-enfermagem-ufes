@@ -60,6 +60,12 @@ export function activeEmbargoDate(a:Publication,now=new Date()){
     ? a.publicationNotBefore : undefined;
 }
 
+export function fullWorkBlockNotice(a:Publication,now=new Date()):string|undefined {
+  if(!fullWorkBlocked(a,now))return;
+  const release=activeEmbargoDate(a,now);
+  return release ? embargoNotice(release) : 'O trabalho completo aguarda liberação para publicação.';
+}
+
 export function publicationReleased(a:Publication,kind:string){
   if(!a || a.publicationWithdrawnAt || (a.publicationChange &&
     (a.publicationChange.status!=='COMPLETED'||a.publicationChange.publicationNotBefore!==a.publicationNotBefore)))return false;
