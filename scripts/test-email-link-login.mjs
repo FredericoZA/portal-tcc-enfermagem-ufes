@@ -111,7 +111,8 @@ try{
  await page.goto(base+'/');await page.getByRole('button',{name:'Repositório',exact:true}).click();
  const repositoryCode=page.locator('#home-page-container td[title="Clique aqui no Nº do Processo para abrir o TCC"]').filter({hasText:/TCC\s*-\s*2026\s*-\s*9001/}).first();
  await repositoryCode.click();
- const tcc=page.getByRole('dialog',{name:'Detalhes do Trabalho de TCC',exact:true});
+ const tcc=page.getByRole('dialog',{name:/^Detalhe do TCC /});
+ await tcc.getByRole('heading',{name:'Detalhe do TCC 2026-9001',exact:true}).waitFor();
  await tcc.getByRole('button',{name:'Dados do processo',exact:true}).click();
  assert.equal(privateRequests,0);
  assert.equal(await login.count(),0);
