@@ -50,7 +50,7 @@ test('editor de e-mail usa o próprio modelo como editor direto',()=>{
 
 test('detalhes do TCC seguem a nova hierarquia visual',()=>{
   const detail=read('src/pages/ProcessoDetailPage.tsx')+read('src/components/ProcessSummaryCard.tsx');
-  assert.match(detail,/>Detalhes do TCC</);
+  assert.match(detail,/Detalhe do TCC \{normalizeProcessNumber\(process\.protocolo\)\}/);
   assert.doesNotMatch(detail,/Enfermagem e Obstetrícia UFES, Maruípe UFES/);
   assert.doesNotMatch(detail,/Painel de Gestão e Detalhes do TCC/);
   assert.match(detail,/EtapaProgressBar currentEtapa/);

@@ -60,7 +60,13 @@ try{
  async function login(email:string){const now=Math.floor(Date.now()/1000),value=Buffer.from(JSON.stringify({sessionId:'guide_session_fixture_1234567890',uid:`email:${email}`,email,emailVerified:true,authTime:now-300,issuedAt:now-300,expiresAt:now+3600,isDemo:false,method:'EMAIL_OTP'})).toString('base64url');await context.clearCookies();await context.addCookies([{name:'portal_tcc_session',value:`${value}.${createHmac('sha256',environment.PORTAL_SESSION_SECRET).update(value).digest('base64url')}`,domain:'127.0.0.1',path:'/',httpOnly:true,sameSite:'Lax'}]);}
  async function save(id:string,locator:any,scenario:string){await locator.waitFor();await page.evaluate(()=>document.fonts.ready);await page.waitForTimeout(250);const file=path.join(root,'public/manual',`${id}.jpg`);await locator.screenshot({path:file,type:'jpeg',quality:91,animations:'disabled'});const bytes=await readFile(file),sharp=createRequire(import.meta.url)(path.join(root,'node_modules/sharp'));const metadata=await sharp(bytes).metadata();images.push({id,file:`/manual/${id}.jpg`,scenario,sha256:createHash('sha256').update(bytes).digest('hex'),width:metadata.width,height:metadata.height});console.log('CAPTURE',id,metadata.width,metadata.height);}
  async function home(){await page.goto(base+'/');await page.getByRole('button',{name:'Calendário',exact:true}).waitFor();}
- async function open(section:string){await page.goto(base+`/?tcc=${fixture.id}&secao=${section}`);await page.getByRole('dialog').filter({has:page.getByText('Detalhes do TCC',{exact:true})}).waitFor();await page.waitForTimeout(500);return page.getByRole('dialog').filter({has:page.getByText('Detalhes do TCC',{exact:true})});}
+ async function open(section:string){
+   await page.goto(base+`/?tcc=${fixture.id}&secao=${section}`);
+   const detail=page.getByRole('dialog',{name:/^Detalhe do TCC /});
+   await detail.waitFor();
+   await page.waitForTimeout(500);
+   return detail;
+ }
  await home();await page.getByRole('button',{name:'Entrar no Portal',exact:true}).click();await save('acesso',page.getByRole('dialog').last(),'Acesso público por e-mail; nenhum código real solicitado');
  await page.route(base+'/api/auth/request-code',r=>r.fulfill({json:{sent:true,expiresInMinutes:10,message:'Exemplo isolado; nenhum e-mail enviado.'}}));
  await page.getByRole('dialog').last().getByRole('textbox',{name:'E-mail',exact:true}).fill('alice@example.invalid');

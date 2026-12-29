@@ -221,6 +221,7 @@ export default function App() {
               role="dialog"
               aria-modal="true"
               aria-label="Detalhes do Trabalho de TCC"
+              aria-labelledby="process-detail-title"
               tabIndex={-1}
               className="portal-standard-modal portal-process-dialog relative my-2 min-w-0 w-full overflow-hidden animate-in zoom-in-95 duration-150 sm:my-4"
               style={{ backgroundColor: 'var(--portal-surface-panel)' }}

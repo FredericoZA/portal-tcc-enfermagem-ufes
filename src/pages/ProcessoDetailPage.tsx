@@ -17,6 +17,7 @@ import type {PublicationChoiceView} from '../types/publicationChoice';
 import {formatDateTimeWithWeekday} from '../utils/formatters';
 import {participantRole} from '../utils/officialParticipants';
 import {WorkflowRecoveryPanel} from '../components/WorkflowRecoveryPanel';
+import {normalizeProcessNumber} from '../components/PortalProcessPill';
 import {ProcessSummaryCard} from '../components/ProcessSummaryCard';
 import {processDataReviewBlocker} from '../utils/processDataReview';
 import {LegacyAdministrativeDocuments} from '../components/LegacyAdministrativeDocuments';
@@ -1229,7 +1230,12 @@ export const ProcessoDetailPage: React.FC<ProcessoDetailPageProps> = ({
       {isModal ? (
         <header className="portal-modal-header sticky top-0 z-30 flex items-center justify-between gap-3 px-4" style={{ backgroundColor: 'var(--portal-brand-header)', color: '#ffffff' }}>
 
-          <div className="flex min-w-0 items-center gap-2"><FileText className="h-4 w-4 shrink-0 text-white" aria-hidden="true"/><div className="min-w-0"><h1 className="truncate text-[12px] font-black normal-case tracking-wide">Detalhes do TCC</h1></div></div>
+          <div className="flex min-w-0 items-center gap-2">
+            <FileText className="h-4 w-4 shrink-0 text-white max-[360px]:hidden" aria-hidden="true" />
+            <h1 id="process-detail-title" className="min-w-0 text-balance text-[12px] font-black normal-case tracking-wide [overflow-wrap:anywhere]">
+              Detalhe do TCC {normalizeProcessNumber(process.protocolo)}
+            </h1>
+          </div>
           <div className="flex shrink-0 items-center gap-1.5">
             {exportTabs.length > 0 && (
               <>

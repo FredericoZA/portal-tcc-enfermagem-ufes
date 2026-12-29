@@ -5,6 +5,7 @@ import {mkdtemp,mkdir,writeFile,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert/strict';
+import {OPERATIONAL_EMAIL_ROUTING} from '../src/utils/studioOperationalCatalog.ts';
 import {DEMO_PROCESSES,INITIAL_SETTINGS} from '../src/services/demoSeed.ts';
 let chromium;
 try{({chromium}=createRequire(import.meta.url)('playwright'));}catch{
@@ -110,7 +111,8 @@ try{
  await page.goto(base+'/');await page.getByRole('button',{name:'Repositório',exact:true}).click();
  const repositoryCode=page.locator('#home-page-container td[title="Clique aqui no Nº do Processo para abrir o TCC"]').filter({hasText:/TCC\s*-\s*2026\s*-\s*9001/}).first();
  await repositoryCode.click();
- const tcc=page.getByRole('dialog',{name:'Detalhes do Trabalho de TCC',exact:true});
+ const tcc=page.getByRole('dialog',{name:/^Detalhe do TCC /});
+ await tcc.getByRole('heading',{name:'Detalhe do TCC 2026-9001',exact:true}).waitFor();
  await tcc.getByRole('button',{name:'Dados do processo',exact:true}).click();
  assert.equal(privateRequests,0);
  assert.equal(await login.count(),0);
@@ -159,7 +161,10 @@ try{
  const deleteDialog=page.getByRole('dialog',{name:'Exclusão de Trabalho de TCC',exact:true});await deleteDialog.waitFor();assert.ok(!(await deleteDialog.innerText()).includes('não pode ser excluído'));assert.ok(!(await deleteDialog.innerText()).includes('novo login'));
  assert.equal(await deleteDialog.getByRole('checkbox').count(),0);assert.match(await deleteDialog.innerText(),/Exclusão completa do TCC/);await deleteDialog.getByRole('textbox').fill('EXCLUIR');assert.equal(await deleteDialog.getByRole('button',{name:'Confirmar exclusão definitiva',exact:true}).isEnabled(),true);await page.screenshot({path:path.join(output,'master-delete-options.png')});await deleteDialog.getByRole('button',{name:'Cancelar',exact:true}).click();
  await page.goto(base+'/');await page.getByRole('button',{name:'Configurações',exact:true}).click();await page.getByRole('button',{name:'E-mails Mensagens institucionais',exact:false}).click();
- const emailSelect=page.getByRole('combobox',{name:'Selecionar e-mail',exact:true});await emailSelect.waitFor();assert.equal(await emailSelect.locator('option').count(),8);await page.screenshot({path:path.join(output,'settings-email-templates.png')});await page.keyboard.press('Escape');
+ const emailSelect=page.getByRole('combobox',{name:'Selecionar e-mail',exact:true});await emailSelect.waitFor();
+ const templateIds=await emailSelect.locator('option').evaluateAll(options=>options.map(option=>option.value));
+ assert.deepEqual(templateIds.sort(),Object.keys(OPERATIONAL_EMAIL_ROUTING).sort());
+ await page.screenshot({path:path.join(output,'settings-email-templates.png')});await page.keyboard.press('Escape');
  await page.getByRole('button',{name:'Formulários Formulários, campos',exact:false}).click();const formSelect=page.getByRole('combobox',{name:'Selecionar formulário',exact:true});await formSelect.waitFor();assert.equal(await formSelect.locator('option').count(),2);await formSelect.selectOption('form-reserva-departamento');await page.screenshot({path:path.join(output,'settings-department-form.png')});await page.keyboard.press('Escape');
  await page.getByRole('button',{name:'Meus TCCs',exact:true}).click();
  await page.getByRole('button',{name:'Vincular e-mails',exact:true}).click();
